@@ -1,5 +1,6 @@
 import type http from "node:http";
 import type { UserProfile } from "@vrm/platform-contracts";
+import { MemoryDomainError } from "../memory/domain.js";
 import { globalRateLimiter } from "../rate-limiter.js";
 
 const MAX_BODY_SIZE = 100 * 1024; // 100 KiB
@@ -277,6 +278,13 @@ export function mapDomainError(err: unknown): {
   code: string;
   message: string;
 } {
+  if (err instanceof MemoryDomainError) {
+    return {
+      status: err.httpStatus,
+      code: err.code,
+      message: err.message,
+    };
+  }
   const errMsg = err instanceof Error ? err.message : "internal_server_error";
   return (
     DOMAIN_ERROR_MAP[errMsg] || {

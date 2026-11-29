@@ -368,6 +368,8 @@ export type AIRuntimeMessageType =
   | "tool_call_result"
   | "memory_rank_request"
   | "memory_rank_result"
+  | "memory_extract_request"
+  | "memory_extract_result"
   | "cancel_request"
   | "error"
   | "shutdown"
@@ -452,6 +454,7 @@ export interface AIRuntimeHealthStatus {
   failedRequests?: number;
   rssMb?: number;
   cpuPercent?: number;
+  memoryMetrics?: import("./neural-memory").MemoryRuntimeMetrics;
 }
 
 export interface DesktopAuthResult {

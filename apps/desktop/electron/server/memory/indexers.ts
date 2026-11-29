@@ -99,6 +99,7 @@ export class LexicalIndexer {
     }
 
     const neuronTokenSet = new Set(tokenizeMemoryText(contentLower));
+    neuronTokenSet.add(neuron.category.toLowerCase());
     for (const tag of neuron.topicTags) {
       neuronTokenSet.add(tag.toLowerCase());
     }

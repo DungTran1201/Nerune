@@ -20,6 +20,8 @@ MessageType = Literal[
     "tool_call_result",
     "memory_rank_request",
     "memory_rank_result",
+    "memory_extract_request",
+    "memory_extract_result",
     "cancel_request",
     "error",
     "shutdown",
@@ -190,6 +192,13 @@ class MemoryRankRequestPayload(StrictModel):
     candidates: list[CandidateMemory] = Field(default_factory=list)
     topK: int = Field(default=4, ge=1, le=20)
     maxChars: int = Field(default=2000, ge=100, le=16000)
+
+
+class MemoryExtractRequestPayload(StrictModel):
+    text: str = Field(default="", max_length=16000)
+    conversationId: str | None = None
+    messageId: str | None = None
+    agentId: str | None = None
 
 
 class CancelRequestPayload(StrictModel):

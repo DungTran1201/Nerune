@@ -173,6 +173,56 @@ onMounted(() => {
         </div>
       </div>
 
+      <div
+        v-if="store.state.memoryRuntimeMetrics"
+        id="neural-memory-telemetry-section"
+        class="details-section"
+      >
+        <h3>Neural Memory Graph Telemetry</h3>
+        <div class="os-info-box">
+          <div class="info-item">
+            <span class="info-k">Active / Total Neurons:</span>
+            <span class="info-v mono">
+              {{ store.state.memoryRuntimeMetrics.activeNeurons }} /
+              {{ store.state.memoryRuntimeMetrics.totalNeurons }}
+            </span>
+          </div>
+          <div class="info-item">
+            <span class="info-k">Active Synapses:</span>
+            <span class="info-v mono">{{
+              store.state.memoryRuntimeMetrics.totalSynapses
+            }}</span>
+          </div>
+          <div class="info-item">
+            <span class="info-k">Embedded Vectors:</span>
+            <span class="info-v mono">{{
+              store.state.memoryRuntimeMetrics.embeddedNeurons
+            }}</span>
+          </div>
+          <div class="info-item">
+            <span class="info-k">Outbox (Pending / Failed):</span>
+            <span class="info-v mono">
+              {{ store.state.memoryRuntimeMetrics.pendingOutboxCount }} /
+              {{ store.state.memoryRuntimeMetrics.failedOutboxCount }}
+            </span>
+          </div>
+          <div class="info-item">
+            <span class="info-k">Ingestions / Deduplicated:</span>
+            <span class="info-v mono">
+              {{ store.state.memoryRuntimeMetrics.ingestionCount }} /
+              {{ store.state.memoryRuntimeMetrics.deduplicatedCount }}
+            </span>
+          </div>
+          <div class="info-item">
+            <span class="info-k">Avg / Last Retrieval Latency:</span>
+            <span class="info-v mono">
+              {{ store.state.memoryRuntimeMetrics.avgRetrievalLatencyMs }}ms /
+              {{ store.state.memoryRuntimeMetrics.lastRetrievalLatencyMs }}ms
+            </span>
+          </div>
+        </div>
+      </div>
+
       <div class="details-section">
         <h3>Inter-Process Communication (IPC) Health</h3>
         <div class="ipc-card">

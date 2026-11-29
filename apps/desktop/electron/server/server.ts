@@ -35,8 +35,11 @@ import { handleProvidersRoutes } from "./routes/providers.routes.js";
 import { handleChatRoutes } from "./routes/chat.routes.js";
 import { handleConversationsRoutes } from "./routes/conversations.routes.js";
 import { handleCompanionCrudRoutes } from "./routes/companion.routes.js";
+import { handleMemoryGraphRoutes } from "./routes/memory-graph.routes.js";
 import { handleToolsRoutes } from "./routes/tools.routes.js";
 import { handleRuntimeRoutes } from "./routes/runtime.routes.js";
+import { MemoryIngestionService } from "./memory/ingestion.service.js";
+import { HybridMemoryRetrievalService } from "./memory/retrieval.service.js";
 
 const logger = createLogger("HttpServer");
 
@@ -107,6 +110,18 @@ class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
       : this.fallbackLocal.rankMemories(input);
   }
 
+  public async extractMemories(
+    input: NonNullable<
+      Parameters<NonNullable<AIRuntimeGateway["extractMemories"]>>[0]
+    >,
+    signal?: AbortSignal,
+  ) {
+    const gw = await this.pick();
+    return gw.extractMemories
+      ? gw.extractMemories(input, signal)
+      : this.fallbackLocal.extractMemories(input);
+  }
+
   public async dispose() {
     await this.sidecar.dispose();
     await this.fallbackLocal.dispose();
@@ -173,6 +188,22 @@ export function createManagedServer(
     toolExecutor,
   );
   const conversationService = new ConversationService(companionRepo);
+  const memoryIngestion = new MemoryIngestionService(
+    companionRepo.neuralMemory,
+    gateway,
+  );
+  const memoryRetrieval = new HybridMemoryRetrievalService(
+    companionRepo.neuralMemory,
+  );
+
+  // Startup self-healing index reconciliation
+  try {
+    companionRepo.neuralMemory.consistency.reconcile();
+  } catch (err: any) {
+    logger.warn("startup_memory_reconcile_failed", {
+      meta: { error: err?.message || "Startup reconcile warning" },
+    });
+  }
 
   const allowedOrigins = options.corsOrigins || [
     "http://localhost:5173",
@@ -331,6 +362,16 @@ export function createManagedServer(
           contextComposer,
           conversationService,
           runtime: runtimeLifecycle,
+          memoryIngestion,
+        })
+      ) {
+        return;
+      }
+      if (
+        await handleMemoryGraphRoutes(baseCtx, {
+          companionRepo,
+          memoryIngestion,
+          memoryRetrieval,
         })
       ) {
         return;
@@ -344,7 +385,7 @@ export function createManagedServer(
       if (await handleToolsRoutes(baseCtx, companionRepo, toolExecutor)) {
         return;
       }
-      if (await handleRuntimeRoutes(baseCtx, runtimeLifecycle)) {
+      if (await handleRuntimeRoutes(baseCtx, runtimeLifecycle, companionRepo)) {
         return;
       }
 

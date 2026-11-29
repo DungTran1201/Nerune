@@ -11,6 +11,7 @@ import { RequestOverloadedError } from "../runtime/request-registry.js";
 import type { RuntimeLifecycleManager } from "../runtime/runtime-lifecycle.js";
 import type { ContextComposerService } from "../services/context-composer.service.js";
 import type { ConversationService } from "../services/conversation.service.js";
+import type { MemoryIngestionService } from "../memory/ingestion.service.js";
 import { fetchWebsiteAttachment } from "../services/url-context.service.js";
 import { createLogger } from "../services/logger.js";
 
@@ -173,6 +174,7 @@ export async function handleChatRoutes(
     contextComposer: ContextComposerService;
     conversationService: ConversationService;
     runtime: RuntimeLifecycleManager;
+    memoryIngestion?: MemoryIngestionService;
   },
 ): Promise<boolean> {
   const {
@@ -301,6 +303,27 @@ export async function handleChatRoutes(
       requestedModel: body.model,
       requestedProvider: body.provider,
     });
+
+    if (
+      agent.behaviorPreferences?.memoryRetention !== false &&
+      rawText &&
+      deps.memoryIngestion
+    ) {
+      try {
+        await deps.memoryIngestion.ingest(userId, {
+          text: rawText,
+          conversationId,
+          messageId: userMsg.id,
+          agentId: agent.id,
+          idempotencyKey: `chat_msg:${userMsg.id}`,
+        });
+      } catch (ingestErr: any) {
+        logger.warn("chat_memory_ingestion_failed", {
+          correlationId,
+          meta: { error: ingestErr?.message || "Ingestion error" },
+        });
+      }
+    }
 
     const decryptedKey = authService.getDecryptedSecret(
       userId,

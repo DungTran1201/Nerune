@@ -28,11 +28,11 @@ Single in-repo technical specification & verification tracker across `P00`–`P0
 | `ARC-003` | P02 | `docs/ARC-001-neural-memory-architecture` | Embedded Markdown Mermaid Diagrams (`D-MEM-001`..`D-MEM-004`) | `DONE` |
 | `DATA-001` | P03 | `feat/DATA-001-neural-memory-foundation` | Typed Neuron/Synapse Domain Models, Invariants & Migration `004` | `DONE` |
 | `DATA-002` | P03 | `feat/DATA-001-neural-memory-foundation` | Repositories, Domain Services, Indexers & Outbox Reconciliation | `DONE` |
-| `MEM-001` | P04 | `feat/MEM-001-neural-memory-graph-and-ui` | `F-MEM-01` & `F-MEM-02`: Idempotent Memory Ingestion & Neural Graph | `READY` |
-| `MEM-002` | P04 | `feat/MEM-001-neural-memory-graph-and-ui` | `F-MEM-03` & `F-MEM-04`: Hybrid Retrieval, Context Compiler & Memory Capsule | `READY` |
-| `UI-001` | P04 | `feat/MEM-001-neural-memory-graph-and-ui` | `F-MEM-05` & `F-MEM-06`: Neural Graph Management UI & End-to-End Integration | `READY` |
-| `SEC-001` | P05 | `test/QA-001-security-benchmarks-and-release` | Security Assessment, Prompt-Injection Guard & Threat Model | `BACKLOG` |
-| `QA-001` | P05 | `test/QA-001-security-benchmarks-and-release` | Fault-Injection Recovery, Performance Benchmarks, Observability & `0.5.0` RC | `BACKLOG` |
+| `MEM-001` | P04 | `feat/MEM-001-neural-memory-graph-and-ui` | `F-MEM-01` & `F-MEM-02`: Idempotent Memory Ingestion & Neural Graph | `DONE` |
+| `MEM-002` | P04 | `feat/MEM-001-neural-memory-graph-and-ui` | `F-MEM-03` & `F-MEM-04`: Hybrid Retrieval, Context Compiler & Memory Capsule | `DONE` |
+| `UI-001` | P04 | `feat/MEM-001-neural-memory-graph-and-ui` | `F-MEM-05` & `F-MEM-06`: Neural Graph Management UI & End-to-End Integration | `DONE` |
+| `SEC-001` | P05 | `test/QA-001-security-benchmarks-and-release` | Security Assessment, Prompt-Injection Guard & Threat Model | `READY` |
+| `QA-001` | P05 | `test/QA-001-security-benchmarks-and-release` | Fault-Injection Recovery, Performance Benchmarks, Observability & `0.5.0` RC | `READY` |
 
 ---
 

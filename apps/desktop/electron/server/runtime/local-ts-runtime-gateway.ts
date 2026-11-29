@@ -16,9 +16,12 @@ import type {
   ChatGatewayCallbacks,
   ChatGatewayInput,
   ChatGatewayResult,
+  MemoryExtractInput,
+  MemoryExtractResult,
   MemoryRankInput,
   MemoryRankResult,
 } from "./ai-runtime-gateway.js";
+import { extractMemoryCandidatesLocal } from "../memory/ingestion.service.js";
 import type { RequestRegistry } from "./request-registry.js";
 
 function mergeUsage(
@@ -367,6 +370,14 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
       items: selected,
       compressedSummary: compressed,
       strategy: "lexical",
+    };
+  }
+
+  public async extractMemories(
+    input: MemoryExtractInput,
+  ): Promise<MemoryExtractResult> {
+    return {
+      candidates: extractMemoryCandidatesLocal(input.text),
     };
   }
 

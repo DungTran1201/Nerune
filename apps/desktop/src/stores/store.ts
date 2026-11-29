@@ -17,6 +17,14 @@ import type {
   ToolExecutionSummary,
   ModelConnection,
   MemoryItem,
+  Neuron,
+  Synapse,
+  MemoryGraphSnapshot,
+  NeuronDetailView,
+  MemoryRuntimeMetrics,
+  CreateNeuronInput,
+  UpdateNeuronInput,
+  CreateSynapseInput,
   ChatAttachment,
   ChatMessage,
   ConversationSummary,
@@ -89,6 +97,11 @@ export interface AppState {
   tools: ToolItem[];
   modelConnections: ModelConnection[];
   memories: MemoryItem[];
+  memoryGraph: MemoryGraphSnapshot | null;
+  memoryGraphLoading: boolean;
+  memoryGraphError: string | null;
+  selectedNeuronDetail: NeuronDetailView | null;
+  memoryRuntimeMetrics: MemoryRuntimeMetrics | null;
   conversations: ConversationSummary[];
   activeConversationId: string | null;
   conversationSidebarOpen: boolean;
@@ -326,6 +339,11 @@ const state = reactive<AppState>({
   activeConversationId: "conv_default",
   conversationSidebarOpen: true,
   pendingAttachments: [],
+  memoryGraph: null,
+  memoryGraphLoading: false,
+  memoryGraphError: null,
+  selectedNeuronDetail: null,
+  memoryRuntimeMetrics: null,
   memories: [
     {
       id: "mem_1",
@@ -673,6 +691,14 @@ export function useAppStore() {
     try {
       const api = getPlatformAPI();
       state.diagnostics = await api.getDiagnostics();
+      if (state.isAuthenticated) {
+        const metricsRes = await apiRequest(
+          "/api/v1/memory-graph/metrics",
+        ).catch(() => null);
+        if (metricsRes?.metrics) {
+          state.memoryRuntimeMetrics = metricsRes.metrics;
+        }
+      }
     } catch (err: unknown) {
       state.errorMessage =
         err instanceof Error ? err.message : "Failed to fetch diagnostics";
@@ -1384,6 +1410,7 @@ export function useAppStore() {
       if (memsRes?.memories) {
         state.memories = memsRes.memories;
       }
+      fetchMemoryGraph().catch(() => {});
 
       if (convsRes?.conversations && Array.isArray(convsRes.conversations)) {
         state.conversations = convsRes.conversations;
@@ -2260,6 +2287,7 @@ export function useAppStore() {
         body: JSON.stringify({ content, category, agentId }),
       });
       if (res?.id) newMemory.id = res.id;
+      fetchMemoryGraph().catch(() => {});
     } catch (err: any) {
       state.memories = prevMemories;
       state.errorMessage = err?.message || "Failed to save memory";
@@ -2272,6 +2300,7 @@ export function useAppStore() {
     state.memories = state.memories.filter((m) => m.id !== id);
     try {
       await apiRequest(`/api/v1/memories/${id}`, { method: "DELETE" });
+      fetchMemoryGraph().catch(() => {});
     } catch (err: any) {
       state.memories = prevMemories;
       state.errorMessage = err?.message || "Failed to delete memory";
@@ -2287,11 +2316,181 @@ export function useAppStore() {
         method: "POST",
         body: "{}",
       });
+      state.memoryGraph = null;
+      state.selectedNeuronDetail = null;
+      fetchMemoryGraph().catch(() => {});
     } catch (err: any) {
       state.memories = prevMemories;
       state.errorMessage = err?.message || "Failed to clear memories";
       throw err;
     }
+  }
+
+  async function fetchMemoryGraph(filters?: {
+    query?: string;
+    category?: string;
+    epistemicStatus?: string;
+    lifecycleStatus?: string;
+    agentId?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<MemoryGraphSnapshot | null> {
+    state.memoryGraphLoading = true;
+    state.memoryGraphError = null;
+    try {
+      const params = new URLSearchParams();
+      if (filters?.query) params.set("query", filters.query);
+      if (filters?.category && filters.category !== "all")
+        params.set("category", filters.category);
+      if (filters?.epistemicStatus && filters.epistemicStatus !== "all")
+        params.set("epistemicStatus", filters.epistemicStatus);
+      if (filters?.lifecycleStatus)
+        params.set("lifecycleStatus", filters.lifecycleStatus);
+      if (filters?.agentId) params.set("agentId", filters.agentId);
+      if (filters?.limit) params.set("limit", String(filters.limit));
+      if (filters?.offset) params.set("offset", String(filters.offset));
+      const qs = params.toString();
+      const snapshot = (await apiRequest(
+        `/api/v1/memory-graph${qs ? `?${qs}` : ""}`,
+      )) as MemoryGraphSnapshot;
+      if (snapshot && Array.isArray(snapshot.neurons)) {
+        state.memoryGraph = snapshot;
+      }
+      return snapshot;
+    } catch (err: any) {
+      state.memoryGraphError =
+        err?.message || "Failed to load Neural Memory Graph";
+      return null;
+    } finally {
+      state.memoryGraphLoading = false;
+    }
+  }
+
+  async function fetchNeuronDetail(
+    neuronId: string,
+  ): Promise<NeuronDetailView | null> {
+    try {
+      const detail = (await apiRequest(
+        `/api/v1/memory-graph/neurons/${encodeURIComponent(neuronId)}`,
+      )) as NeuronDetailView;
+      state.selectedNeuronDetail = detail;
+      return detail;
+    } catch (err: any) {
+      state.memoryGraphError = err?.message || "Failed to load neuron detail";
+      return null;
+    }
+  }
+
+  async function createGraphNeuron(
+    input: CreateNeuronInput,
+  ): Promise<Neuron | null> {
+    const res = await apiRequest("/api/v1/memory-graph/neurons", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    const memsRes = await apiRequest("/api/v1/memories").catch(() => null);
+    if (memsRes?.memories) {
+      state.memories = memsRes.memories;
+    }
+    await fetchMemoryGraph();
+    return (res?.neuron as Neuron) || null;
+  }
+
+  async function updateGraphNeuron(
+    neuronId: string,
+    patch: UpdateNeuronInput,
+  ): Promise<Neuron | null> {
+    const res = await apiRequest(
+      `/api/v1/memory-graph/neurons/${encodeURIComponent(neuronId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      },
+    );
+    const memsRes = await apiRequest("/api/v1/memories").catch(() => null);
+    if (memsRes?.memories) {
+      state.memories = memsRes.memories;
+    }
+    await fetchMemoryGraph();
+    if (state.selectedNeuronDetail?.neuron.id === neuronId) {
+      await fetchNeuronDetail(neuronId);
+    }
+    return (res?.neuron as Neuron) || null;
+  }
+
+  async function confirmGraphNeuron(neuronId: string): Promise<Neuron | null> {
+    const res = await apiRequest(
+      `/api/v1/memory-graph/neurons/${encodeURIComponent(neuronId)}/confirm`,
+      {
+        method: "POST",
+        body: "{}",
+      },
+    );
+    await fetchMemoryGraph();
+    if (state.selectedNeuronDetail?.neuron.id === neuronId) {
+      await fetchNeuronDetail(neuronId);
+    }
+    return (res?.neuron as Neuron) || null;
+  }
+
+  async function deleteGraphNeuron(neuronId: string): Promise<void> {
+    await apiRequest(
+      `/api/v1/memory-graph/neurons/${encodeURIComponent(neuronId)}`,
+      { method: "DELETE" },
+    );
+    if (state.selectedNeuronDetail?.neuron.id === neuronId) {
+      state.selectedNeuronDetail = null;
+    }
+    const memsRes = await apiRequest("/api/v1/memories").catch(() => null);
+    if (memsRes?.memories) {
+      state.memories = memsRes.memories;
+    }
+    await fetchMemoryGraph();
+  }
+
+  async function createGraphSynapse(
+    input: CreateSynapseInput,
+  ): Promise<Synapse | null> {
+    const res = await apiRequest("/api/v1/memory-graph/synapses", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    await fetchMemoryGraph();
+    if (state.selectedNeuronDetail) {
+      await fetchNeuronDetail(state.selectedNeuronDetail.neuron.id);
+    }
+    return (res?.synapse as Synapse) || null;
+  }
+
+  async function deleteGraphSynapse(synapseId: string): Promise<void> {
+    await apiRequest(
+      `/api/v1/memory-graph/synapses/${encodeURIComponent(synapseId)}`,
+      { method: "DELETE" },
+    );
+    await fetchMemoryGraph();
+    if (state.selectedNeuronDetail) {
+      await fetchNeuronDetail(state.selectedNeuronDetail.neuron.id);
+    }
+  }
+
+  async function reconcileMemoryGraph() {
+    const res = await apiRequest("/api/v1/memory-graph/reconcile", {
+      method: "POST",
+      body: "{}",
+    });
+    await fetchMemoryGraph();
+    return res;
+  }
+
+  async function fetchMemoryRuntimeMetrics(): Promise<MemoryRuntimeMetrics | null> {
+    const res = await apiRequest("/api/v1/memory-graph/metrics").catch(
+      () => null,
+    );
+    if (res?.metrics) {
+      state.memoryRuntimeMetrics = res.metrics;
+      return res.metrics;
+    }
+    return null;
   }
 
   function toggleSidebar(collapsed?: boolean) {
@@ -2475,5 +2674,15 @@ export function useAppStore() {
     addMemory,
     deleteMemory,
     clearAllMemories,
+    fetchMemoryGraph,
+    fetchNeuronDetail,
+    createGraphNeuron,
+    updateGraphNeuron,
+    confirmGraphNeuron,
+    deleteGraphNeuron,
+    createGraphSynapse,
+    deleteGraphSynapse,
+    reconcileMemoryGraph,
+    fetchMemoryRuntimeMetrics,
   };
 }

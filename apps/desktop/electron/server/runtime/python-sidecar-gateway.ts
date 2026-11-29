@@ -18,6 +18,8 @@ import type {
   ChatGatewayCallbacks,
   ChatGatewayInput,
   ChatGatewayResult,
+  MemoryExtractInput,
+  MemoryExtractResult,
   MemoryRankInput,
   MemoryRankResult,
 } from "./ai-runtime-gateway.js";
@@ -636,6 +638,28 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
         maxChars: input.maxChars ?? 2000,
       },
       5000,
+      signal,
+    );
+  }
+
+  public async extractMemories(
+    input: MemoryExtractInput,
+    signal?: AbortSignal,
+  ): Promise<MemoryExtractResult> {
+    await this.ensureStarted();
+    const id = `mext_${crypto.randomUUID()}`;
+    return this.rpcCall<MemoryExtractResult>(
+      "memory_extract_request",
+      "memory_extract_result",
+      id,
+      id,
+      {
+        text: input.text,
+        conversationId: input.conversationId ?? null,
+        messageId: input.messageId ?? null,
+        agentId: input.agentId ?? null,
+      },
+      3000,
       signal,
     );
   }

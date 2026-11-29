@@ -1,6 +1,7 @@
 import type {
   AgentProfile,
   AIProviderId,
+  MemoryCapsule,
   MemoryItem,
   RuleItem,
   SkillItem,
@@ -8,6 +9,7 @@ import type {
   ToolItem,
 } from "@vrm/platform-contracts";
 import type { CompanionRepository } from "../companion-repository.js";
+import { HybridMemoryRetrievalService } from "../memory/retrieval.service.js";
 import type { ToolExecutor } from "../tool-executor.js";
 
 export interface PreparedAgentContext {
@@ -18,6 +20,7 @@ export interface PreparedAgentContext {
   skills: SkillItem[];
   memories: MemoryItem[];
   candidateMemories: MemoryItem[];
+  memoryCapsule: MemoryCapsule | null;
   tools: ToolDefinition[];
   systemPrompt: string;
 }
@@ -62,14 +65,33 @@ export function resolveProviderAndModel(
   return { provider, model };
 }
 
+function mapNeuronCategoryToLegacy(cat: string): MemoryItem["category"] {
+  if (
+    cat === "preference" ||
+    cat === "fact" ||
+    cat === "habit" ||
+    cat === "interaction"
+  ) {
+    return cat;
+  }
+  return "fact";
+}
+
 /**
- * Builds deterministic multi-layer system prompts and gathers active companion context.
+ * Builds deterministic multi-layer system prompts and compiles provider-independent
+ * Neural Memory Graph capsules (`F-MEM-03`, `F-MEM-04`, `F-MEM-06`).
  */
 export class ContextComposerService {
+  private readonly hybridRetrieval: HybridMemoryRetrievalService;
+
   constructor(
     private readonly companionRepo: CompanionRepository,
     private readonly toolExecutor: ToolExecutor,
-  ) {}
+  ) {
+    this.hybridRetrieval = new HybridMemoryRetrievalService(
+      companionRepo.neuralMemory,
+    );
+  }
 
   public prepareContext(
     userId: string,
@@ -80,6 +102,7 @@ export class ContextComposerService {
       requestedProvider?: unknown;
       memoryLimit?: number;
       candidateMemoryLimit?: number;
+      maxCapsuleChars?: number;
     },
   ): PreparedAgentContext {
     const { provider, model } = resolveProviderAndModel(
@@ -98,13 +121,32 @@ export class ContextComposerService {
 
     const retentionEnabled =
       agent.behaviorPreferences?.memoryRetention !== false;
-    const memories = retentionEnabled
-      ? this.companionRepo.searchRelevantMemories(
-          userId,
-          userMessage,
-          agent.id,
-          options?.memoryLimit ?? 4,
-        )
+
+    const memoryCapsule = retentionEnabled
+      ? this.hybridRetrieval.retrieve(userId, userMessage, {
+          agentId: agent.id,
+          topK: options?.memoryLimit ?? 6,
+          maxChars: options?.maxCapsuleChars ?? 1600,
+        })
+      : null;
+
+    const memories: MemoryItem[] = retentionEnabled
+      ? memoryCapsule && memoryCapsule.scoredNeurons.length > 0
+        ? memoryCapsule.scoredNeurons.map((sn) => ({
+            id: sn.neuron.legacyMemoryId || sn.neuron.id,
+            category: mapNeuronCategoryToLegacy(sn.neuron.category),
+            content: sn.neuron.content,
+            confidence: sn.neuron.confidence,
+            lastRecalledAt: sn.neuron.lastAccessedAt || undefined,
+            createdAt: sn.neuron.createdAt,
+            agentId: sn.neuron.agentId || undefined,
+          }))
+        : this.companionRepo.searchRelevantMemories(
+            userId,
+            userMessage,
+            agent.id,
+            options?.memoryLimit ?? 4,
+          )
       : [];
 
     const candidateMemories = retentionEnabled
@@ -120,6 +162,7 @@ export class ContextComposerService {
       rules,
       skills,
       memories,
+      memoryCapsule,
       tools,
     });
 
@@ -131,6 +174,7 @@ export class ContextComposerService {
       skills,
       memories,
       candidateMemories,
+      memoryCapsule,
       tools,
       systemPrompt,
     };
@@ -173,6 +217,7 @@ export class ContextComposerService {
     rules: RuleItem[];
     skills: SkillItem[];
     memories: MemoryItem[];
+    memoryCapsule?: MemoryCapsule | null;
     tools: ToolDefinition[];
   }): string {
     const sections: string[] = [
@@ -198,7 +243,11 @@ export class ContextComposerService {
       sections.push(`Active Skills:\n${skillsText}`);
     }
 
-    if (input.memories.length > 0) {
+    if (input.memoryCapsule && input.memoryCapsule.compiledText) {
+      sections.push(
+        `Relevant Context from user's local memory vault:\n${input.memoryCapsule.compiledText}`,
+      );
+    } else if (input.memories.length > 0) {
       const memoryText = input.memories
         .map((m) => `- (${m.category}) ${m.content}`)
         .join("\n");
