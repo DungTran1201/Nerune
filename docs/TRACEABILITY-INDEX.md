@@ -96,6 +96,7 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `PLAN-P00-REPORT` | P00 Completion Report — Project Governance & Baseline | [`docs/planning/P00-COMPLETION-REPORT.md`](planning/P00-COMPLETION-REPORT.md) |
 | `PLAN-P01-REPORT` | P01 Completion Report — Product Scope & Neural Memory Requirements | [`docs/planning/P01-COMPLETION-REPORT.md`](planning/P01-COMPLETION-REPORT.md) |
 | `PLAN-P02-REPORT` | P02 Completion Report — System Architecture, ADRs, Schemas & Diagrams | [`docs/planning/P02-COMPLETION-REPORT.md`](planning/P02-COMPLETION-REPORT.md) |
+| `PLAN-P03-REPORT` | P03 Completion Report — Core Memory Foundation | [`docs/planning/P03-COMPLETION-REPORT.md`](planning/P03-COMPLETION-REPORT.md) |
 | `PLAN-WORK-ITEMS` | Master Work Items Catalog (P00–P05) | [`docs/planning/WORK-ITEMS-CATALOG.md`](planning/WORK-ITEMS-CATALOG.md) |
 | `PROD-INDEX` | Product Domain Index | [`docs/product/README.md`](product/README.md) |
 | `PROD-ROADMAP` | Product & Architecture Roadmap | [`docs/product/product-roadmap.md`](product/product-roadmap.md) |

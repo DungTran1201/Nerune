@@ -625,6 +625,8 @@ export const IPC_CHANNELS = {
 
 export type IPCChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
 
+export * from "./neural-memory";
+
 declare global {
   interface Window {
     desktopAPI?: DesktopAPI;

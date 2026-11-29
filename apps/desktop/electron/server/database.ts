@@ -1,7 +1,20 @@
 import { DatabaseSync } from "node:sqlite";
+import crypto from "node:crypto";
 import * as path from "node:path";
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import {
+  coerceLegacyCategory,
+  computeContentHash,
+  extractTopicTags,
+  normalizeMemoryContent,
+  resolveSubjectSlot,
+  summarizeNeuronContent,
+} from "./memory/domain";
+import {
+  computeDeterministicEmbedding,
+  DEFAULT_EMBEDDING_MODEL,
+} from "./memory/indexers";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -55,6 +68,7 @@ export function closeDatabase(): void {
  * Guarantees preservation of existing user, profile, session, and secret data.
  */
 export function initSchema(db: DatabaseSync): void {
+  db.exec("PRAGMA foreign_keys = ON;");
   // Create schema migrations ledger
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -348,5 +362,271 @@ export function initSchema(db: DatabaseSync): void {
     db.prepare(
       "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
     ).run(3, "003_conversation_manager", new Date().toISOString());
+  }
+
+  // Migration 004: Neural Memory Graph (neurons, synapses, provenance, versions, embeddings, outbox + legacy backfill)
+  if (!appliedVersions.has(4)) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS memory_neurons (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        agent_id TEXT,
+        legacy_memory_id TEXT UNIQUE,
+        content TEXT NOT NULL,
+        normalized_content TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        content_type TEXT NOT NULL DEFAULT 'text',
+        category TEXT NOT NULL DEFAULT 'fact',
+        subject_key TEXT,
+        topic_tags_json TEXT NOT NULL DEFAULT '[]',
+        confidence REAL NOT NULL DEFAULT 1.0,
+        importance REAL NOT NULL DEFAULT 0.65,
+        epistemic_status TEXT NOT NULL DEFAULT 'confirmed',
+        lifecycle_status TEXT NOT NULL DEFAULT 'active',
+        privacy_classification TEXT NOT NULL DEFAULT 'standard',
+        source_type TEXT NOT NULL DEFAULT 'manual_user',
+        version INTEGER NOT NULL DEFAULT 1,
+        access_count INTEGER NOT NULL DEFAULT 0,
+        valid_from TEXT NOT NULL,
+        valid_until TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_accessed_at TEXT,
+        deleted_at TEXT,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY(agent_id) REFERENCES agents(id) ON DELETE SET NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_memory_neurons_user_lifecycle
+        ON memory_neurons(user_id, lifecycle_status, agent_id);
+      CREATE INDEX IF NOT EXISTS idx_memory_neurons_user_hash
+        ON memory_neurons(user_id, content_hash);
+      CREATE INDEX IF NOT EXISTS idx_memory_neurons_user_subject
+        ON memory_neurons(user_id, category, subject_key);
+
+      CREATE TABLE IF NOT EXISTS memory_synapses (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        source_neuron_id TEXT NOT NULL,
+        target_neuron_id TEXT NOT NULL,
+        relationship_type TEXT NOT NULL,
+        direction TEXT NOT NULL DEFAULT 'directed',
+        weight REAL NOT NULL DEFAULT 0.75,
+        confidence REAL NOT NULL DEFAULT 0.85,
+        provenance_summary TEXT NOT NULL DEFAULT '',
+        lifecycle_status TEXT NOT NULL DEFAULT 'active',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK(source_neuron_id <> target_neuron_id),
+        UNIQUE(user_id, source_neuron_id, target_neuron_id, relationship_type),
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY(source_neuron_id) REFERENCES memory_neurons(id) ON DELETE CASCADE,
+        FOREIGN KEY(target_neuron_id) REFERENCES memory_neurons(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_memory_synapses_source
+        ON memory_synapses(user_id, source_neuron_id, lifecycle_status);
+      CREATE INDEX IF NOT EXISTS idx_memory_synapses_target
+        ON memory_synapses(user_id, target_neuron_id, lifecycle_status);
+
+      CREATE TABLE IF NOT EXISTS memory_provenance (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        neuron_id TEXT NOT NULL,
+        source_kind TEXT NOT NULL,
+        conversation_id TEXT,
+        message_id TEXT,
+        idempotency_key TEXT,
+        actor TEXT NOT NULL DEFAULT 'user',
+        excerpt TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY(neuron_id) REFERENCES memory_neurons(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_memory_provenance_neuron
+        ON memory_provenance(user_id, neuron_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_provenance_idem
+        ON memory_provenance(user_id, idempotency_key)
+        WHERE idempotency_key IS NOT NULL;
+
+      CREATE TABLE IF NOT EXISTS memory_neuron_versions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        neuron_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        confidence REAL NOT NULL,
+        epistemic_status TEXT NOT NULL,
+        lifecycle_status TEXT NOT NULL,
+        change_reason TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY(neuron_id) REFERENCES memory_neurons(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_memory_versions_neuron
+        ON memory_neuron_versions(user_id, neuron_id, version DESC);
+
+      CREATE TABLE IF NOT EXISTS memory_embeddings (
+        neuron_id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        model_name TEXT NOT NULL,
+        dimensions INTEGER NOT NULL,
+        vector_json TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY(neuron_id) REFERENCES memory_neurons(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_memory_embeddings_user
+        ON memory_embeddings(user_id);
+
+      CREATE TABLE IF NOT EXISTS memory_index_outbox (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        neuron_id TEXT NOT NULL,
+        operation TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY(neuron_id) REFERENCES memory_neurons(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_memory_outbox_status
+        ON memory_index_outbox(status, created_at ASC);
+    `);
+
+    // Idempotent non-destructive backfill of any existing legacy `memories` rows
+    const legacyRows = db
+      .prepare(
+        `SELECT m.* FROM memories m
+         WHERE NOT EXISTS (
+           SELECT 1 FROM memory_neurons n WHERE n.legacy_memory_id = m.id
+         )`,
+      )
+      .all() as Array<any>;
+
+    if (legacyRows.length > 0) {
+      const insertNeuron = db.prepare(`
+        INSERT INTO memory_neurons (
+          id, user_id, agent_id, legacy_memory_id, content, normalized_content,
+          content_hash, summary, content_type, category, subject_key, topic_tags_json,
+          confidence, importance, epistemic_status, lifecycle_status, privacy_classification,
+          source_type, version, access_count, valid_from, valid_until,
+          created_at, updated_at, last_accessed_at, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'text', ?, ?, ?, ?, 0.7, 'confirmed', 'active', 'standard', 'legacy_migration', 1, 0, ?, NULL, ?, ?, ?, NULL)
+      `);
+      const insertProv = db.prepare(`
+        INSERT INTO memory_provenance (
+          id, user_id, neuron_id, source_kind, conversation_id, message_id,
+          idempotency_key, actor, excerpt, created_at
+        ) VALUES (?, ?, ?, 'legacy_migration', NULL, NULL, ?, 'system', ?, ?)
+      `);
+      const insertVer = db.prepare(`
+        INSERT INTO memory_neuron_versions (
+          id, user_id, neuron_id, version, content, confidence,
+          epistemic_status, lifecycle_status, change_reason, created_at
+        ) VALUES (?, ?, ?, 1, ?, ?, 'confirmed', 'active', 'legacy_migration_004', ?)
+      `);
+      const insertEmb = db.prepare(`
+        INSERT OR REPLACE INTO memory_embeddings (
+          neuron_id, user_id, model_name, dimensions, vector_json, content_hash, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `);
+      const insertOutbox = db.prepare(`
+        INSERT INTO memory_index_outbox (
+          id, user_id, neuron_id, operation, status, attempts, last_error, created_at, updated_at
+        ) VALUES (?, ?, ?, 'upsert_index', 'completed', 1, NULL, ?, ?)
+      `);
+
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        for (const m of legacyRows) {
+          const norm = normalizeMemoryContent(m.content || "");
+          if (!norm) continue;
+          const cat = coerceLegacyCategory(m.category);
+          const hash = computeContentHash(norm);
+          const slot = resolveSubjectSlot(norm, cat);
+          const tags = extractTopicTags(norm);
+          const neuronId = `nrn_${crypto.randomUUID()}`;
+          const createdAt = m.created_at || new Date().toISOString();
+          const updatedAt = m.updated_at || createdAt;
+          const conf =
+            typeof m.confidence === "number"
+              ? Math.max(0, Math.min(1, m.confidence))
+              : 1.0;
+
+          insertNeuron.run(
+            neuronId,
+            m.user_id,
+            m.agent_id ?? null,
+            m.id,
+            norm,
+            norm,
+            hash,
+            summarizeNeuronContent(norm, 140),
+            cat,
+            slot.subjectKey,
+            JSON.stringify(tags),
+            conf,
+            createdAt,
+            createdAt,
+            updatedAt,
+            m.last_recalled_at ?? null,
+          );
+          insertProv.run(
+            `prv_${crypto.randomUUID()}`,
+            m.user_id,
+            neuronId,
+            `legacy_backfill:${m.id}`,
+            norm.slice(0, 500),
+            createdAt,
+          );
+          insertVer.run(
+            `ver_${crypto.randomUUID()}`,
+            m.user_id,
+            neuronId,
+            norm,
+            conf,
+            createdAt,
+          );
+          const vec = computeDeterministicEmbedding(
+            [norm, slot.subjectKey || "", tags.join(" ")]
+              .filter(Boolean)
+              .join(" "),
+          );
+          insertEmb.run(
+            neuronId,
+            m.user_id,
+            DEFAULT_EMBEDDING_MODEL,
+            vec.length,
+            JSON.stringify(vec),
+            hash,
+            updatedAt,
+          );
+          insertOutbox.run(
+            `obx_${crypto.randomUUID()}`,
+            m.user_id,
+            neuronId,
+            createdAt,
+            updatedAt,
+          );
+        }
+        db.exec("COMMIT");
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
+      }
+    }
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(4, "004_neural_memory_graph", new Date().toISOString());
   }
 }

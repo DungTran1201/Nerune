@@ -11,6 +11,8 @@ import type {
   ChatMessage,
   ConversationSummary,
 } from "@vrm/platform-contracts";
+import { coerceLegacyCategory } from "./memory/domain";
+import { NeuralMemoryFoundation } from "./memory/services";
 
 export interface CreateMemoryInput {
   category: MemoryItem["category"];
@@ -20,7 +22,11 @@ export interface CreateMemoryInput {
 }
 
 export class CompanionRepository {
-  constructor(private db: DatabaseSync) {}
+  public readonly neuralMemory: NeuralMemoryFoundation;
+
+  constructor(private db: DatabaseSync) {
+    this.neuralMemory = new NeuralMemoryFoundation(db);
+  }
 
   // ==========================================
   // AGENTS
@@ -821,6 +827,9 @@ export class CompanionRepository {
     const content = data.content.trim();
     if (!content) throw new Error("Memory content cannot be empty");
 
+    const confidence =
+      typeof data.confidence === "number" ? data.confidence : 1.0;
+
     this.db
       .prepare(
         `INSERT INTO memories (id, user_id, agent_id, category, content, confidence, created_at, updated_at)
@@ -832,10 +841,26 @@ export class CompanionRepository {
         data.agentId || null,
         data.category || "fact",
         content,
-        typeof data.confidence === "number" ? data.confidence : 1.0,
+        confidence,
         now,
         now,
       );
+
+    this.neuralMemory.neuronService.createOrReinforce(
+      userId,
+      {
+        content,
+        category: coerceLegacyCategory(data.category),
+        confidence,
+        epistemicStatus: "confirmed",
+        agentId: data.agentId || null,
+        legacyMemoryId: id,
+        sourceKind: "manual_user",
+        actor: "user",
+        idempotencyKey: `legacy_create:${id}`,
+      },
+      { skipLegacySync: true },
+    );
 
     return this.getMemoryById(userId, id)!;
   }
@@ -865,6 +890,25 @@ export class CompanionRepository {
       )
       .run(content, category, confidence, now, userId, id);
 
+    const linkedNeuron = this.neuralMemory.neuronRepo.getByLegacyMemoryId(
+      userId,
+      id,
+    );
+    if (linkedNeuron && linkedNeuron.lifecycleStatus !== "deleted") {
+      this.neuralMemory.neuronService.updateNeuron(
+        userId,
+        linkedNeuron.id,
+        {
+          content,
+          category: coerceLegacyCategory(category),
+          confidence,
+          actor: "user",
+          changeReason: "legacy_api_update",
+        },
+        { skipLegacySync: true },
+      );
+    }
+
     return this.getMemoryById(userId, id)!;
   }
 
@@ -872,12 +916,26 @@ export class CompanionRepository {
     const existing = this.getMemoryById(userId, id);
     if (!existing) throw new Error(`Memory not found: ${id}`);
 
+    const linkedNeuron = this.neuralMemory.neuronRepo.getByLegacyMemoryId(
+      userId,
+      id,
+    );
+    if (linkedNeuron) {
+      this.neuralMemory.lifecycleService.deleteNeuron(userId, linkedNeuron.id, {
+        hard: true,
+        skipLegacySync: true,
+      });
+    }
+
     this.db
       .prepare("DELETE FROM memories WHERE user_id = ? AND id = ?")
       .run(userId, id);
   }
 
   public clearAllMemories(userId: string, agentId?: string): void {
+    this.neuralMemory.lifecycleService.clearVault(userId, agentId, {
+      skipLegacySync: true,
+    });
     if (agentId) {
       this.db
         .prepare("DELETE FROM memories WHERE user_id = ? AND agent_id = ?")
