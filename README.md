@@ -18,7 +18,8 @@ graph TD
     User[User Desktop] -->|Native Electron Shell| MainProcess[Electron Main Process: apps/desktop/electron/main]
     MainProcess -->|IPC Preload Bridge| Workspace[Workspace Window: apps/desktop/src/workspace]
     MainProcess -->|IPC Preload Bridge| Stage[Avatar Stage Window: apps/desktop/src/avatar-stage]
-    MainProcess -->|Embedded SQLite Engine| AuthService[Identity & Auth Service: apps/desktop/server]
+    MainProcess -->|Embedded SQLite Engine| AuthService[Control Plane & Auth: apps/desktop/electron/server]
+    AuthService -->|NDJSON v1.0 stdin/stdout| PythonSidecar[Python AI Runtime: services/ai-runtime]
 
     subgraph "Desktop Application (apps/desktop)"
         Workspace --> VueComponents[UI Components: src/components]
@@ -48,9 +49,12 @@ YourCustomWaifu/
 ├── .npmrc                      # Strict pnpm workspace configuration
 ├── .node-version               # Pinned Node.js runtime (v22 / v24)
 ├── AGENTS.md                   # Operation Dev operating contract
+├── PACK-MANIFEST.json          # Agent pack validation manifest
 ├── README.md                   # Project overview and operational guide
 ├── CHANGELOG.md                # Version history and reset notes
 ├── LICENSE                     # MIT License
+├── docs/                       # Domain technical documentation & ADRs
+├── diagrams/                   # Mermaid (.md) architecture diagrams & catalog.yaml
 ├── package.json                # Root workspace scripts and testing harness
 ├── pnpm-workspace.yaml         # Monorepo declarations (apps/*, packages/*)
 ├── tsconfig.base.json          # Root TypeScript strict compiler settings
@@ -58,26 +62,30 @@ YourCustomWaifu/
 ├── apps/
 │   └── desktop/                # Canonical Desktop Application
 │       ├── package.json        # Desktop Electron package manifest
-│       ├── electron/           # Main process, preload bridge, and embedded server
+│       ├── electron/           # Main process, preload bridge, and TypeScript control plane
 │       │   ├── main/           # Window lifecycles, bounds safety, hardening
 │       │   ├── preload/        # contextBridge safe desktopAPI exposure
 │       │   ├── ipc/            # Typed IPC channels and interfaces
-│       │   └── server/         # Embedded SQLite identity & auth service
+│       │   └── server/         # Embedded SQLite, Auth, AI Gateway & ToolExecutor
 │       ├── src/                # Vue 3 Renderer Application
-│       │   ├── workspace/      # Shell App.vue, main.ts, and 19 companion views
+│       │   ├── workspace/      # Shell App.vue, main.ts, and companion views
 │       │   ├── avatar-stage/   # stage-main.ts Three.js VRM renderer
 │       │   ├── components/     # NavigationBar, ShellLayout, StatusBadge, StateView
 │       │   ├── stores/         # Pinia / reactive state stores and platform bridge
 │       │   ├── assets/         # Dark graphite tokens (tokens.css) & reset (base.css)
 │       │   ├── index.html      # Workspace window HTML entry point
 │       │   └── stage.html      # Transparent Avatar Stage HTML entry point
-│       ├── server/             # Re-exported local identity & authentication engine
+│       ├── server/             # Re-exported local identity & control plane server
 │       ├── resources/          # Windows packaging specifications and installer assets
-│       └── tests/              # Full unit, lifecycle, security, ui, and auth test suites
+│       └── tests/              # TypeScript unit, lifecycle, security, UI, and smoke suites
+├── services/
+│   └── ai-runtime/             # Independent asyncio Python AI Sidecar (NDJSON v1.0)
+│       ├── src/ycw_runtime/    # Providers, AgentRunner, MemoryRetriever, TaskScheduler
+│       └── tests/              # Python pytest unit & protocol integration suites
 ├── packages/                   # Shared Type Contracts and Constants
 │   ├── platform-contracts/     # Pure TypeScript interfaces (DesktopAPI, StageStatus, IPC)
 │   └── shared/                 # Application metadata, default settings, and helpers
-└── schemas/                    # JSON Schema specifications for settings and IPC
+└── schemas/                    # JSON Schema specifications (Desktop, Backend, AI Runtime)
 ```
 
 ---
@@ -163,12 +171,19 @@ pnpm typecheck
 # 4. Run lint code style check
 pnpm lint
 
-# 5. Run automated test suites (37 tests across 7 suites)
+# 5. Run automated TypeScript & Python test suites
 pnpm test
+py -3.12 -m pytest services/ai-runtime/tests -v
 
 # 6. Build production desktop bundles
 pnpm build
 ```
+
+## Documentation & Diagrams
+
+- [Documentation Index](docs/README.md) — Architecture, Product, Security, AI Runtime, and Operations guides
+- [Diagram Catalog](diagrams/README.md) — IDE-previewable Mermaid `.md` architecture diagrams & `diagrams/catalog.yaml`
+- [Agent Operating Contract](AGENTS.md) & [Agent Pack](.agents/README.md)
 
 ---
 
@@ -187,4 +202,4 @@ In compliance with the [Official Electron Security Checklist](https://www.electr
 
 ## License
 
-This project is licensed under the [MIT License](file:///c:/Users/PC/Project/VRMMotionGeneration/LICENSE).
+This project is licensed under the [MIT License](LICENSE).

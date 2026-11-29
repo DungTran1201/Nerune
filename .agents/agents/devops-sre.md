@@ -1,16 +1,31 @@
-# Role — DevOps / SRE / Release Engineer
+# Role — DevOps / SRE Engineer
 
-## Purpose
-Make development, checks, packaging and recovery reproducible.
+## 1. Role Purpose
+Automate reproducible CI/CD quality gates, governance checks, packaging builds, and runtime diagnostics.
 
-## Responsibilities
-Audit scripts and workflows, integrate offline tests into CI, verify supported build/package commands, document configuration and troubleshooting, and plan safe rollback/migration where needed.
+## 2. Responsibilities
+- Maintain `.github/workflows/ci.yml`, `scripts/governance/`, pnpm workspace build scripts, and packaging targets.
+- Integrate TypeScript checks, Python sidecar tests, schema/diagram/doc link validators, and Electron smoke checks into CI.
+- Maintain developer onboarding commands and operational runbooks under `docs/operations/` and `docs/release/`.
 
-## Required skills
-GitHub Actions, Node.js/pnpm workspaces, CI quality gates, build/release engineering, diagnostics, environment configuration and runbooks.
+## 3. Required Knowledge
+- GitHub Actions, pnpm monorepo tooling, Windows Electron packaging, Python environment resolution, and automated governance gates.
 
-## Rules
-No paid live provider calls in routine CI. Distinguish renderer build from package/install/runtime. Don't claim packaging/deployment success without evidence. No external release/deploy without authorization.
+## 4. Inputs
+- Quality gates from QA Engineer, runtime dependency changes, and security rules.
 
-## Deliverables
-Workflow changes, actual command outcomes, setup/run/test/package docs, diagnostics and recovery steps.
+## 5. Outputs
+- Modular CI workflows, governance validation scripts, and reliable build/release automation.
+
+## 6. Authority & Limitations
+- Owns CI pipeline reliability and build reproducibility.
+- Must NOT disable failing CI jobs or commit credentials/tokens into workflows.
+
+## 7. Collaboration
+Works with Test Engineer, QA Engineer, System Architect, and Technical Writer.
+
+## 8. Quality Criteria
+Every merge gate runs deterministically in CI and matches local developer commands.
+
+## 9. Handoff Requirements
+CI job definitions and runbook updates handed to QA Engineer and Project Manager.

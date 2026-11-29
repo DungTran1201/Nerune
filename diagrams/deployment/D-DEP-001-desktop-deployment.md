@@ -1,0 +1,59 @@
+---
+id: D-DEP-001
+title: Desktop Build, Governance & CI Deployment Pipeline
+domain: deployment
+type: deployment
+status: verified
+owner: devops-sre
+related_docs:
+  - docs/release/packaging.md
+  - docs/operations/development-guide.md
+related_features:
+  - F11-SETTINGS
+last_verified: 2026-11-29
+---
+
+# Desktop Build, Governance & CI Deployment Pipeline
+
+## Purpose
+Shows end-to-end validation, TypeScript/Vue compilation, Python runtime testing, and Electron installer packaging.
+
+## Diagram
+
+```mermaid
+flowchart LR
+    subgraph Sources["Repository Workspaces"]
+        Desktop["apps/desktop"]
+        Packages["packages/*"]
+        PyRuntime["services/ai-runtime"]
+        Schemas["schemas/ & docs/ & diagrams/"]
+    end
+
+    subgraph Gates["CI Quality & Governance Gates"]
+        Gov["Governance Checks (Links, Mermaid, Schemas, Agent Pack)"]
+        LintType["pnpm lint & pnpm typecheck"]
+        TsTest["pnpm test (Vitest 31+ suites)"]
+        PyTest["pytest services/ai-runtime/tests"]
+        Build["pnpm build (Main + Preload + Renderer)"]
+    end
+
+    subgraph Targets["Distribution Artifacts"]
+        WinPkg["Windows Portable / NSIS (electron-builder)"]
+        PySide["Bundled / Configured Python >=3.11 Runtime"]
+    end
+
+    Desktop --> Gov
+    Packages --> Gov
+    PyRuntime --> PyTest
+    Schemas --> Gov
+    Gov --> LintType --> TsTest --> Build --> WinPkg
+    PyTest --> PySide
+```
+
+## Components
+- Governance Gates: Validate Markdown diagrams, relative links, JSON Schemas, and `.agents/` pack.
+- Electron Builder: Produces Windows installer packaging desktop shell and bundled sample VRM assets.
+
+## Related Documents
+- [`docs/release/packaging.md`](../../docs/release/packaging.md)
+- [`docs/operations/development-guide.md`](../../docs/operations/development-guide.md)

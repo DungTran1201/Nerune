@@ -1,49 +1,133 @@
-name: CI Quality Gates
+name: CI Quality & Governance Gates
 
 on:
   push:
-    branches:
-      - main
-      - 'chore/**'
-      - 'feat/**'
-      - 'fix/**'
+    branches: [main]
   pull_request:
-    branches:
-      - main
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+    branches: [main]
 
 jobs:
-  validate:
-    name: Verify Quality Gates
+  governance:
+    name: Repository & Agent Governance
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: "22"
 
-      - name: Install pnpm
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python YAML helper
+        run: python -m pip install pyyaml
+
+      - name: Run repository governance & agent pack validation
+        run: node scripts/governance/run.mjs
+
+  quality-ts:
+    name: Lint & Typecheck (TypeScript)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 12
+          version: 9
 
-      - name: Install Dependencies
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Lint
+      - name: Check formatting
         run: pnpm lint
 
-      - name: Typecheck
+      - name: TypeScript typecheck
         run: pnpm typecheck
 
-      - name: Unit & Contract Tests
+  test-ts:
+    name: TypeScript & Sidecar Contract Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Setup Python for sidecar integration tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python sidecar dependencies
+        run: python -m pip install -e ./services/ai-runtime
+
+      - name: Install Node dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run automated TypeScript test suites
         run: pnpm test
 
-      - name: Build Desktop Application (Electron)
+  test-python:
+    name: Python AI Sidecar Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python sidecar & test dependencies
+        run: python -m pip install -e "./services/ai-runtime[dev]"
+
+      - name: Run pytest suite
+        run: python -m pytest services/ai-runtime/tests -v
+
+  build-desktop:
+    name: Desktop Application Production Build
+    needs: [governance, quality-ts, test-ts, test-python]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build desktop application
         run: pnpm build:desktop

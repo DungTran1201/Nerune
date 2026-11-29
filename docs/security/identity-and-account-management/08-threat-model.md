@@ -1,3 +1,11 @@
+---
+title: "08. Threat Model & Abuse Case Analysis"
+domain: security
+owner: security-engineer
+status: proposed
+last_updated: 2026-11-29
+---
+
 # 08. Threat Model & Abuse Case Analysis
 
 This document presents a structured threat model based on the **STRIDE** methodology, analyzing security assets, trust boundaries, abuse cases, threat vectors, mitigations, and residual risks for the Authentication & Account Management platform.

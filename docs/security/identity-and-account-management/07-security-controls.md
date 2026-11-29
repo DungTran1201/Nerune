@@ -1,3 +1,11 @@
+---
+title: "07. Security Controls & Anti-Abuse Policy Matrix"
+domain: security
+owner: security-engineer
+status: proposed
+last_updated: 2026-11-29
+---
+
 # 07. Security Controls & Anti-Abuse Policy Matrix
 
 This document defines the technical security controls, cryptographic primitives, defense-in-depth policies, and rate-limiting matrices implemented to protect the Authentication and Account Management infrastructure.

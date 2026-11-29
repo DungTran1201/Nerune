@@ -1,19 +1,29 @@
-# Engineering Lifecycle Documentation Index
-
-This directory contains human-readable engineering documentation, Architecture Decision Records (ADRs), specifications, and operational runbooks for the Web + Electron Desktop application foundation.
-
+---
+id: DOCS-HOME
+title: YourCustomWaifu Engineering Documentation Hub
+domain: discovery
+status: approved
+owner: technical-writer
+last_verified: 2026-11-29
 ---
 
-## Documentation Sections
+# YourCustomWaifu Engineering Documentation
 
-| Section | Title | Primary Artifacts | Description |
-| :--- | :--- | :--- | :--- |
-| **`00-discovery/`** | Discovery & Audit | [`reset-inventory.md`](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/00-discovery/reset-inventory.md)<br/>[`reset-decisions.md`](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/00-discovery/reset-decisions.md) | Audit of purged experimental code, backup verification, and reset decisions. |
-| **`01-planning/`** | Target Planning | [`target-architecture.md`](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/01-planning/target-architecture.md) | High-level system context, package boundaries, and execution roadmap. |
-| **`02-requirements/`** | Requirements | [`system-requirements.md`](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/02-requirements/system-requirements.md) | Functional and non-functional requirements for the app shell. |
-| **`03-architecture/`** | Architecture & ADRs | [`ADR-0001-web-desktop-monorepo.md`](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/03-architecture/ADRs/ADR-0001-web-desktop-monorepo.md)<br/>[`ADR-0002-backend-and-database.md`](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/03-architecture/ADRs/ADR-0002-backend-and-database.md)<br/>[`ADR-0003-session-and-csrf.md`](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/03-architecture/ADRs/ADR-0003-session-and-csrf.md) | Formal ADRs establishing monorepo topology, SQLite backend, and bifurcated session/CSRF model. |
-| **`04-security/`** | Security Baseline | [`electron-security-baseline.md`](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/04-security/electron-security-baseline.md)<br/>[`docs/security/`](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/security/) | Electron security invariants, CSP policy, IPC hardening, threat models, and OpenAPI 3.1 auth spec. |
-| **`05-testing/`** | Quality Strategy | [`quality-gates.md`](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/05-testing/quality-gates.md) | Automated quality gates (QG-01 to QG-08), test execution matrix, and backend integration test suite. |
-| **`06-operations/`** | Operations & Runbook | [`development-and-release.md`](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/06-operations/development-and-release.md) | Development server launch, builds, packaging, and debugging runbooks. |
-| **`07-governance/`** | Release Governance | [`release-governance.md`](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/07-governance/release-governance.md) | Branch protection, versioning policy, and release acceptance criteria. |
-| **`implementation/`** | Implementation Audit | [`initial-audit.md`](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/implementation/initial-audit.md)<br/>[`reference-review.md`](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/implementation/reference-review.md) | Technology audit, dependency review, and architecture reference analysis. |
+Welcome to the canonical documentation hub for **YourCustomWaifu** — organized by Software Development Lifecycle domain with zero external machine-local links.
+
+| Domain | Path | Scope |
+|---|---|---|
+| **Product** | [`product/`](product/README.md) | Vision, desktop-only scope, roadmap |
+| **Discovery & Audits** | [`discovery/`](discovery/README.md) | Repository audit, doc/dependency inventories, technical debt, restructuring plan |
+| **Requirements** | [`requirements/`](requirements/README.md) | BRD, SRS, NFR, and end-to-end traceability matrix |
+| **UX & UI** | [`ux/`](ux/README.md) | Frosted glass design system, dual-window IA, user flows |
+| **Architecture** | [`architecture/`](architecture/README.md) | Control Plane, Desktop shell, NDJSON protocol, ADRs (`0001`–`0004`) |
+| **Features (`F01`–`F11`)** | [`features/`](features/README.md) | Module specs (`Account`, `Providers`, `Models`, `Skills/Rules`, `Agents`, `Chat`, `Memory`, `Tools`, `Files`, `Stage`, `Settings`) |
+| **AI Runtime** | [`ai/`](ai/README.md) | Streaming adapters, agent orchestration, hybrid memory retrieval, tool boundary |
+| **Data** | [`data/`](data/README.md) | SQLite schema, ER model, migrations, local storage isolation |
+| **Security** | [`security/`](security/README.md) | Electron hardening, threat model, vault controls, OpenAPI 3.1 auth spec |
+| **Quality & Benchmarks** | [`quality/`](quality/README.md) | Quality gates, test plans, AI evaluation, real sidecar benchmarks |
+| **Operations** | [`operations/`](operations/README.md) | Development guide, runtime management, troubleshooting |
+| **Release** | [`release/`](release/README.md) | Release strategy, packaging, acceptance checklists |
+| **Diagrams** | [`../diagrams/`](../diagrams/README.md) | All system/desktop/AI/security diagrams in Mermaid Markdown |
+| **Archive** | [`archive/`](archive/README.md) | Preserved historical audits and superseded Web+Desktop reset docs |

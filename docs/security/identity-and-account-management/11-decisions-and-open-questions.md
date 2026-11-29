@@ -1,3 +1,11 @@
+---
+title: "11. Decisions & Open Questions (ADR Summary)"
+domain: security
+owner: security-engineer
+status: proposed
+last_updated: 2026-11-29
+---
+
 # 11. Decisions & Open Questions (ADR Summary)
 
 This document formalizes the Architecture Decision Records (ADR), architectural trade-off evaluations, and unresolved open questions requiring formal sign-off from the Product Owner and Security Owner.

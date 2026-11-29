@@ -1,3 +1,11 @@
+---
+title: "03. User Flows & Use Cases"
+domain: security
+owner: security-engineer
+status: proposed
+last_updated: 2026-11-29
+---
+
 # 03. User Flows & Use Cases
 
 This document describes the end-to-end user flows, functional use cases, happy paths, failure conditions, and exception recovery sequences for Web and Electron Desktop clients.
@@ -204,7 +212,7 @@ This document describes the end-to-end user flows, functional use cases, happy p
   - If token timestamp expired (> 15 min) or `used_at` is populated:
   - Server returns `HTTP 400 Bad Request` with `{"error": "invalid_or_expired_token", "message": "The password reset link has expired or has already been used. Please request a new one."}`.
 - **AF-5.2: Typo at Signup Trap**:
-  - If user mistyped their email during signup (e.g., `user@gmai.com`), the reset link is dispatched to `gmai.com`. The user will never receive it. This residual risk is documented in [01-business-requirements.md](file:///c:/Users/PC/Project/VRMMotionGeneration/docs/security/identity-and-account-management/01-business-requirements.md).
+  - If user mistyped their email during signup (e.g., `user@gmai.com`), the reset link is dispatched to `gmai.com`. The user will never receive it. This residual risk is documented in [01-business-requirements.md](01-business-requirements.md).
 
 ---
 

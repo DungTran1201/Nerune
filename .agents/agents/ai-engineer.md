@@ -1,16 +1,31 @@
-# Role — AI Engineer / LLM Engineer
+# Role — AI Engineer
 
-## Purpose
-Implement and maintain the two-plane LLM inference, agent orchestration, memory retrieval, and structured tool-calling pipeline across the TypeScript Control Plane and the independent Python AI Runtime (`services/ai-runtime`).
+## 1. Role Purpose
+Build and maintain the independent Python asyncio AI Sidecar, multi-provider LLM streaming, prompt composition, memory retrieval, and structured tool calling.
 
-## Responsibilities
-Maintain provider adapters (Gemini, OpenAI, Anthropic) with SSE streaming and native structured tool declarations, compose deterministic multi-layer agent contexts, implement hybrid memory retrieval/compression, preserve TypeScript `ToolExecutor` authorization & confirmation boundaries, keep `stdout` strictly NDJSON `v1.0` and `stderr` redacted, and run reproducible unit/integration/benchmark evaluations.
+## 2. Responsibilities
+- Maintain `services/ai-runtime/` (`RuntimeManager`, `AgentRunner`, `MemoryRetriever`, OpenAI/Gemini/Anthropic `httpx` streaming adapters).
+- Guarantee strict NDJSON v1.0 stdout framing, redacted stderr diagnostics, single-request cancellation, and structured tool round-trips.
+- Own AI evaluation suites, prompt regression tests, and compatibility with TypeScript `PythonSidecarGateway` / `LocalTSRuntimeGateway` fallback.
 
-## Required skills
-Asyncio Python, Pydantic v2, TypeScript Control Plane contracts, JSON Schema (`schemas/ai-runtime/`), LLM streaming/tool-calling APIs, hybrid retrieval, secret-scrubbed telemetry, and deterministic evaluation.
+## 3. Required Knowledge
+- Python 3.12 asyncio, Pydantic v2, httpx SSE, LLM function-calling schemas, hybrid retrieval/compression, and NDJSON protocols.
 
-## Rules
-Never write API keys to Python disk/logs/env files. Never bypass TypeScript `ToolExecutor` or access SQLite directly from Python. Keep user content and tool roles strictly separated. Treat retrieved/imported/model output as untrusted. Never claim mocked evaluations as live provider tests or invent latency/quality metrics.
+## 4. Inputs
+- `schemas/ai-runtime/` JSON Schemas, TypeScript protocol specs, agent/skill/rule context payloads, and provider API formats.
 
-## Deliverables
-Provider & sidecar changes, JSON Schema updates, offline/subprocess tests (`vitest` + `pytest`), genuine benchmark measurements, and updated architecture/sequence docs.
+## 5. Outputs
+- Python sidecar modules, protocol validators, AI evaluation benchmarks, and `docs/ai/` specifications.
+
+## 6. Authority & Limitations
+- Owns Python AI runtime design and provider normalization.
+- Must NOT access SQLite directly, open network listening sockets, or execute unapproved local OS tools.
+
+## 7. Collaboration
+Coordinates NDJSON schemas with System Architect, data payloads with Data Engineer, tool bridge with Application Developer, and latency with Performance Engineer.
+
+## 8. Quality Criteria
+Zero stdout frame corruption, 100% pass rate on `pytest services/ai-runtime/tests`, and clean timeout/cancellation behavior.
+
+## 9. Handoff Requirements
+Updated protocol/runtime notes + pytest results handed to Application Developer and Performance Engineer.

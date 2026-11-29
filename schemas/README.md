@@ -1,14 +1,13 @@
 # Canonical System Schemas
 
-This directory contains versioned, machine-readable JSON Schema definitions for application contracts, inter-process communication (IPC), settings, system diagnostics, and the cross-runtime AI sidecar protocol.
+This directory contains versioned, machine-readable schema contracts organized across five domains:
 
-> **Note**: This directory was transitioned from `models/` to `schemas/` via ADR-0001 to prevent confusion with machine learning weights or checkpoints.
+| Directory | Scope | Files |
+|---|---|---|
+| [`common/`](common/error-envelope.schema.json) | Shared error & identifier contracts | `error-envelope.schema.json` |
+| [`desktop/`](desktop/app-settings.schema.json) | Desktop preferences & Electron IPC | `app-settings.schema.json`, `desktop-ipc.schema.json` |
+| [`backend/`](backend/system-diagnostics.schema.json) | Node Control Plane diagnostics | `system-diagnostics.schema.json` |
+| [`ai-runtime/`](ai-runtime/README.md) | Bidirectional TS <-> Python NDJSON `v1.0` protocol | `protocol-envelope.schema.json`, `chat-turn.schema.json`, `tool-execution.schema.json`, `memory-retrieval.schema.json`, `runtime-lifecycle.schema.json` |
+| [`openapi/`](openapi/auth-api.yaml) | HTTP REST contract specifications | `auth-api.yaml` |
 
----
-
-## Schema Catalog
-
-1. **`desktop-ipc.schema.json`**: Defines valid IPC channel names, request payloads, and response envelopes for the Electron contextBridge interface.
-2. **`system-diagnostics.schema.json`**: Defines standard operating metrics, runtime environment tags (`web` vs `electron`), and system capabilities.
-3. **`app-settings.schema.json`**: Defines user preferences, theme selection (`dark`, `light`, `system`), and platform behavior options.
-4. **`ai-runtime/`**: Versioned (`v1.0`) JSON Schemas for the TypeScript Control Plane <-> Python AI Runtime NDJSON protocol (envelopes, chat turns/deltas, structured tool execution, memory retrieval, lifecycle & health).
+> All JSON Schemas under `schemas/` are checked by Prettier (`pnpm lint`) and validated automatically in CI (`validate:governance`).

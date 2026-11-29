@@ -1,3 +1,11 @@
+---
+title: "01. Business Requirements: Authentication & Account Management"
+domain: security
+owner: security-engineer
+status: proposed
+last_updated: 2026-11-29
+---
+
 # 01. Business Requirements: Authentication & Account Management
 
 This document establishes the business requirements, user personas, operational scope, and architectural risk analysis for unified Authentication & Account Management across the Web and Electron Desktop applications.

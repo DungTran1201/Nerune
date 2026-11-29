@@ -1,3 +1,11 @@
+---
+title: "09. Quality Assurance & Security Test Plan"
+domain: security
+owner: security-engineer
+status: proposed
+last_updated: 2026-11-29
+---
+
 # 09. Quality Assurance & Security Test Plan
 
 This document establishes the comprehensive test strategy, test case specifications, validation matrices, and acceptance criteria for verifying the Authentication & Account Management implementation.

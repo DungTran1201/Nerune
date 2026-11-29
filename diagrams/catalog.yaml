@@ -1,0 +1,227 @@
+version: 1.0
+generated_for: YourCustomWaifu
+diagrams:
+  - id: D-AI-001
+    title: "Hybrid TypeScript-Python AI Runtime Architecture"
+    domain: ai-runtime
+    type: architecture
+    status: verified
+    owner: ai-engineer
+    path: diagrams/ai-runtime/D-AI-001-runtime-architecture.md
+  - id: D-AI-002
+    title: "Node.js & Python NDJSON v1.0 Streaming & Tool Mediation"
+    domain: ai-runtime
+    type: sequence
+    status: verified
+    owner: ai-engineer
+    path: diagrams/ai-runtime/D-AI-002-node-python-communication.md
+  - id: D-AI-003
+    title: "Provider SSE Delta Streaming & Error Normalization"
+    domain: ai-runtime
+    type: sequence
+    status: verified
+    owner: ai-engineer
+    path: diagrams/ai-runtime/D-AI-003-streaming-sequence.md
+  - id: D-AI-004
+    title: "Python Sidecar Process Lifecycle & Crash Recovery"
+    domain: ai-runtime
+    type: state
+    status: verified
+    owner: performance-engineer
+    path: diagrams/ai-runtime/D-AI-004-runtime-lifecycle.md
+  - id: D-COM-001
+    title: "Companion Agent Profile Lifecycle"
+    domain: companion
+    type: state
+    status: verified
+    owner: ai-engineer
+    path: diagrams/companion/D-COM-001-agent-lifecycle.md
+  - id: D-COM-002
+    title: "Deterministic Multi-Layer Prompt Composition"
+    domain: companion
+    type: flowchart
+    status: verified
+    owner: ai-engineer
+    path: diagrams/companion/D-COM-002-prompt-composition.md
+  - id: D-COM-003
+    title: "Companion Chat Request & Closed-Loop Tool Execution"
+    domain: companion
+    type: sequence
+    status: verified
+    owner: ai-engineer
+    path: diagrams/companion/D-COM-003-chat-workflow.md
+  - id: D-COM-004
+    title: "Workspace Store Optimistic Mutation & Rollback"
+    domain: companion
+    type: sequence
+    status: verified
+    owner: vue-ui-engineer
+    path: diagrams/companion/D-COM-004-store-state-rollback.md
+  - id: D-DATA-001
+    title: "SQLite Companion & Identity Entity-Relationship Diagram"
+    domain: data
+    type: erd
+    status: verified
+    owner: data-engineer
+    path: diagrams/data/D-DATA-001-companion-erd.md
+  - id: D-DATA-002
+    title: "Memory Retrieval & Compression Data Flow"
+    domain: data
+    type: dataflow
+    status: verified
+    owner: data-engineer
+    path: diagrams/data/D-DATA-002-memory-data-flow.md
+  - id: D-DATA-003
+    title: "Local Persistence Ownership & Config Flow"
+    domain: data
+    type: dataflow
+    status: verified
+    owner: data-engineer
+    path: diagrams/data/D-DATA-003-persistence-flow.md
+  - id: D-DEP-001
+    title: "Desktop Build, Governance & CI Deployment Pipeline"
+    domain: deployment
+    type: deployment
+    status: verified
+    owner: devops-sre
+    path: diagrams/deployment/D-DEP-001-desktop-deployment.md
+  - id: D-DEP-002
+    title: "Desktop & Python Sidecar Runtime Resolution"
+    domain: deployment
+    type: deployment
+    status: verified
+    owner: devops-sre
+    path: diagrams/deployment/D-DEP-002-runtime-packaging.md
+  - id: D-DES-001
+    title: "Electron Multi-Process Desktop Architecture"
+    domain: desktop
+    type: architecture
+    status: verified
+    owner: electron-runtime-engineer
+    path: diagrams/desktop/D-DES-001-electron-process-architecture.md
+  - id: D-DES-002
+    title: "Workspace & Avatar Stage Window Lifecycle"
+    domain: desktop
+    type: state
+    status: verified
+    owner: electron-runtime-engineer
+    path: diagrams/desktop/D-DES-002-window-lifecycle.md
+  - id: D-DES-003
+    title: "Electron Startup & IPC ContextBridge Handshake"
+    domain: desktop
+    type: sequence
+    status: verified
+    owner: electron-runtime-engineer
+    path: diagrams/desktop/D-DES-003-ipc-communication.md
+  - id: D-SEC-001
+    title: "Desktop Security Trust Boundaries"
+    domain: security
+    type: security
+    status: verified
+    owner: application-security-reviewer
+    path: diagrams/security/D-SEC-001-trust-boundaries.md
+  - id: D-SEC-002
+    title: "API Key Envelope Encryption & Transient Sidecar Lifecycle"
+    domain: security
+    type: sequence
+    status: verified
+    owner: application-security-reviewer
+    path: diagrams/security/D-SEC-002-secret-vault-lifecycle.md
+  - id: D-SEC-003
+    title: "Tool Authorization & User Confirmation Sequence"
+    domain: security
+    type: sequence
+    status: verified
+    owner: application-security-reviewer
+    path: diagrams/security/D-SEC-003-tool-authorization.md
+  - id: D-SEC-004
+    title: "API Rate Limiting Flow"
+    domain: security
+    type: flowchart
+    status: verified
+    owner: auth-security-reviewer
+    path: diagrams/security/D-SEC-004-rate-limit-flow.md
+  - id: D-SEC-005
+    title: "Electron Desktop Login Sequence"
+    domain: security
+    type: sequence
+    status: verified
+    owner: auth-security-reviewer
+    path: diagrams/security/D-SEC-005-electron-login-sequence.md
+  - id: D-SEC-006
+    title: "User Registration Flow (No Email Verification Gate)"
+    domain: security
+    type: sequence
+    status: verified
+    owner: auth-security-reviewer
+    path: diagrams/security/D-SEC-006-registration-sequence.md
+  - id: D-SEC-007
+    title: "Session Lifecycle State Machine"
+    domain: security
+    type: state
+    status: verified
+    owner: auth-security-reviewer
+    path: diagrams/security/D-SEC-007-session-lifecycle-state.md
+  - id: D-SEC-008
+    title: "Account Password Change & Session Revocation"
+    domain: security
+    type: sequence
+    status: verified
+    owner: auth-security-reviewer
+    path: diagrams/security/D-SEC-008-account-management-sequence.md
+  - id: D-SEC-009
+    title: "Password Reset Lifecycle"
+    domain: security
+    type: sequence
+    status: verified
+    owner: auth-security-reviewer
+    path: diagrams/security/D-SEC-009-password-reset-sequence.md
+  - id: D-SEC-010
+    title: "Reference Threat Boundaries (Original Auth Design)"
+    domain: security
+    type: architecture
+    status: historical
+    owner: auth-security-reviewer
+    path: diagrams/security/D-SEC-010-reference-threat-boundaries.md
+  - id: D-SEC-011
+    title: "Reference Web Login Sequence (Historical Web Target)"
+    domain: security
+    type: sequence
+    status: historical
+    owner: auth-security-reviewer
+    path: diagrams/security/D-SEC-011-historical-web-login.md
+  - id: D-SYS-001
+    title: "Desktop System Context"
+    domain: system
+    type: context
+    status: verified
+    owner: system-architect
+    path: diagrams/system/D-SYS-001-system-context.md
+  - id: D-SYS-002
+    title: "Container Architecture"
+    domain: system
+    type: container
+    status: verified
+    owner: system-architect
+    path: diagrams/system/D-SYS-002-container-architecture.md
+  - id: D-SYS-003
+    title: "Monorepo Workspace Component Overview"
+    domain: system
+    type: component
+    status: verified
+    owner: system-architect
+    path: diagrams/system/D-SYS-003-component-overview.md
+  - id: D-SYS-004
+    title: "Reference Auth System Context (Historical)"
+    domain: system
+    type: context
+    status: historical
+    owner: auth-security-reviewer
+    path: diagrams/system/D-SYS-004-reference-auth-context.md
+  - id: D-SYS-005
+    title: "Reference Auth Container Architecture (Historical)"
+    domain: system
+    type: container
+    status: historical
+    owner: auth-security-reviewer
+    path: diagrams/system/D-SYS-005-reference-auth-containers.md

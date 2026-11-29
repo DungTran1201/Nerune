@@ -1,3 +1,11 @@
+---
+title: "05. Account Data Model & Schema Design"
+domain: security
+owner: security-engineer
+status: proposed
+last_updated: 2026-11-29
+---
+
 # 05. Account Data Model & Schema Design
 
 This document specifies the relational data model, entity relationships, integrity constraints, indexes, retention lifecycles, and PII classifications for the Authentication & Account Management domain.

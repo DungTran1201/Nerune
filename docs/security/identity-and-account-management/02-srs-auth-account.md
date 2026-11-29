@@ -1,3 +1,11 @@
+---
+title: "02. Software Requirements Specification (SRS): Auth & Account Management"
+domain: security
+owner: security-engineer
+status: proposed
+last_updated: 2026-11-29
+---
+
 # 02. Software Requirements Specification (SRS): Auth & Account Management
 
 This document defines formal Functional Requirements (FR), Non-Functional Requirements (NFR), and Security Invariants (SEC) with verifiable acceptance criteria, priorities, and traceable standard references.

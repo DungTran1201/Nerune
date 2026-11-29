@@ -1,3 +1,11 @@
+---
+title: "12. Normative and Informative References"
+domain: security
+owner: security-engineer
+status: proposed
+last_updated: 2026-11-29
+---
+
 # 12. Normative and Informative References
 
 This document records the official standards, technical reports, RFCs, and security cheat sheets consulted and enforced across the Authentication & Account Management architecture.

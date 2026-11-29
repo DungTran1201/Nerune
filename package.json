@@ -16,7 +16,8 @@
     "test:watch": "vitest",
     "test:smoke": "pnpm --filter @vrm/desktop test:smoke",
     "test:guest": "pnpm --filter @vrm/desktop test:guest",
-    "package": "pnpm --filter @vrm/desktop package"
+    "package": "pnpm --filter @vrm/desktop package",
+    "validate:governance": "node scripts/governance/run.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.13.4",

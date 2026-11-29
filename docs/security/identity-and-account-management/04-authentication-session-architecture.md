@@ -1,3 +1,11 @@
+---
+title: "04. Authentication & Session Architecture"
+domain: security
+owner: security-engineer
+status: proposed
+last_updated: 2026-11-29
+---
+
 # 04. Authentication & Session Architecture
 
 This document establishes the architecture for sharing a unified identity between the Web client (`apps/web`) and Electron Desktop shell (`apps/desktop`), specifying session strategies, token lifecycles, cryptographic boundaries, and cross-platform credential persistence.

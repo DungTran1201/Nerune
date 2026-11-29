@@ -55,6 +55,8 @@ describe("Phase 02 E2E: Node Control Plane <-> Python AI Sidecar Integration", (
 
         if (lastUser.includes("SLOW_PYTHON_SSE")) {
           if (reqJson.stream === false) {
+            await new Promise((r) => setTimeout(r, 1500));
+            if (res.destroyed) return;
             res.writeHead(200, { "Content-Type": "application/json" });
             if (!hasToolMsg && lastUser.includes("TOOL_HAPPY")) {
               res.end(
@@ -114,7 +116,7 @@ describe("Phase 02 E2E: Node Control Plane <-> Python AI Sidecar Integration", (
           res.write(
             `data: ${JSON.stringify({ choices: [{ delta: { content: "Part 1 " } }] })}\n\n`,
           );
-          await new Promise((r) => setTimeout(r, 350));
+          await new Promise((r) => setTimeout(r, 1500));
           if (!res.destroyed) {
             res.write(
               `data: ${JSON.stringify({ choices: [{ delta: { content: "Part 2" }, finish_reason: "stop" }] })}\n\n`,
@@ -363,6 +365,12 @@ describe("Phase 02 E2E: Node Control Plane <-> Python AI Sidecar Integration", (
   });
 
   it("handles concurrent chats and mid-stream cancellation cleanly across sidecar", async () => {
+    // Ensure sidecar has completed cold startup before starting concurrent SSE race timing
+    const warmup = await fetch(`${apiBaseUrl}/api/v1/runtime/health`, {
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    });
+    expect(warmup.status).toBe(200);
+
     const slow = fetch(`${apiBaseUrl}/api/v1/chat/completions`, {
       method: "POST",
       headers: {
@@ -391,7 +399,7 @@ describe("Phase 02 E2E: Node Control Plane <-> Python AI Sidecar Integration", (
       }),
     });
 
-    await new Promise((r) => setTimeout(r, 80));
+    await new Promise((r) => setTimeout(r, 120));
     await fetch(`${apiBaseUrl}/api/v1/chat/cancel`, {
       method: "POST",
       headers: {
@@ -406,7 +414,7 @@ describe("Phase 02 E2E: Node Control Plane <-> Python AI Sidecar Integration", (
     expect(fastRes.status).toBe(200);
     const fastJson = (await fastRes.json()) as any;
     expect(fastJson.message.content).toBe("Python echoed: Hello concurrent");
-  });
+  }, 20000);
 
   it("recovers automatically after Python sidecar crash without crashing Node server", async () => {
     const initialHealth = await fetch(`${apiBaseUrl}/api/v1/runtime/health`, {

@@ -1,3 +1,11 @@
+---
+title: "10. Operations & Incident Response Runbook"
+domain: security
+owner: security-engineer
+status: proposed
+last_updated: 2026-11-29
+---
+
 # 10. Operations & Incident Response Runbook
 
 This document details operational monitoring, alerting thresholds, rate-limit tuning procedures, secret rotation playbooks, and incident response runbooks for Authentication and Account Management.

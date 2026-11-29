@@ -1,3 +1,11 @@
+---
+title: "06. API Contract Specification"
+domain: security
+owner: security-engineer
+status: proposed
+last_updated: 2026-11-29
+---
+
 # 06. API Contract Specification
 
 This document details the RESTful API contract for Authentication and Account Management across Web and Electron Desktop clients, covering endpoint specifications, error envelopes, rate limit headers, and idempotency controls.
