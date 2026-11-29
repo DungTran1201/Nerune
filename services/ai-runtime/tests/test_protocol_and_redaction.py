@@ -17,7 +17,7 @@ def test_protocol_envelope_defaults():
     assert env.type == "handshake"
 
 
-def test_secret_redaction_and_stderr_isolation(capsys):
+def test_secret_redaction_and_stderr_isolation(capsys, monkeypatch):
     scrubbed = redact_sensitive(
         {
             "apiKey": "AIzaSyTopSecret1234567890abcd",
@@ -30,13 +30,32 @@ def test_secret_redaction_and_stderr_isolation(capsys):
     assert "sk-ant-api03" not in scrubbed["msg"]
     assert "[REDACTED]" in scrubbed["msg"]
 
+    # Default human-readable log format on stderr (stdout remains empty)
+    log_stderr(
+        "info",
+        "TestComp",
+        "cred_check",
+        service="GeminiProviderAdapter.generate_chat",
+        input_data={"apiKey": "AIzaSyTopSecret1234567890abcd"},
+        output_data={"status": 200},
+    )
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "[PY-AIRuntime | TestComp -> GeminiProviderAdapter.generate_chat]" in captured.err
+    assert "input :" in captured.err
+    assert "output:" in captured.err
+    assert "AIzaSyTopSecret" not in captured.err
+    assert "[REDACTED]" in captured.err
+
+    # Structured JSON log mode via YCW_LOG_FORMAT=json
+    monkeypatch.setenv("YCW_LOG_FORMAT", "json")
     log_stderr(
         "info",
         "TestComp",
         "cred_check",
         meta={"apiKey": "AIzaSyTopSecret1234567890abcd"},
     )
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    parsed = json.loads(captured.err.strip())
+    json_cap = capsys.readouterr()
+    assert json_cap.out == ""
+    parsed = json.loads(json_cap.err.strip())
     assert parsed["meta"]["apiKey"] == "[REDACTED]"

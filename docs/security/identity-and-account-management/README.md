@@ -1,3 +1,12 @@
+---
+id: SEC-IAM-INDEX
+title: "Authentication & Account Management Architecture Index"
+domain: security
+owner: technical-writer
+status: verified
+last_updated: 2026-11-29
+---
+
 # Authentication & Account Management Architecture Index
 
 This directory houses the comprehensive architectural specifications, technical requirements, security controls, API definitions, data models, threat analyses, and operational runbooks for the **Authentication & Account Management** system across the Web client (`apps/web`) and Electron Desktop client (`apps/desktop`).

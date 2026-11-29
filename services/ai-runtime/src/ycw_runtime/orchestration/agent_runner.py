@@ -1,28 +1,48 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass, field
 import json
-import re
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    BaseMessage,
+    ToolMessage,
+)
+from langchain_core.runnables import Runnable, RunnableConfig
+from langgraph.graph import END, START, StateGraph
+from tenacity import (
+    AsyncRetrying,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_exponential,
+)
+
+from ..logging_setup import log_stderr
 from ..memory.retriever import MemoryRetriever
 from ..protocol.models import (
-    ChatMessageItem,
     ChatRequestPayload,
     StructuredToolCall,
     TokenUsage,
     ToolCallResultPayload,
 )
 from ..protocol.ndjson import NdjsonTransport
-from ..providers.base import ProviderChatRequest, ProviderError
+from ..providers.base import ProviderError
+from ..providers.gemini import map_gemini_exception
 from ..providers.router import ProviderRouter
-from .context import compose_system_prompt
+from .context import (
+    compose_system_prompt,
+    extract_tool_calls_from_ai_message,
+    extract_visible_text,
+    to_langchain_messages,
+)
+from .langchain_adapter import YcwProviderChatModel
 
 if TYPE_CHECKING:
     from ..runtime.tool_bridge import ToolBridge
-
-_LEGACY_TOOL_RE = re.compile(r"```tool_call\s*(\{[\s\S]*?\})\s*```")
 
 
 def _merge_usage(
@@ -44,30 +64,39 @@ def _merge_usage(
     )
 
 
-def _extract_legacy_markdown_tool(content: str) -> StructuredToolCall | None:
-    match = _LEGACY_TOOL_RE.search(content)
-    if not match:
-        return None
-    try:
-        parsed = json.loads(match.group(1))
-        tool_name = str(parsed.get("tool") or "").strip()
-        if not tool_name:
-            return None
-        args = parsed.get("args")
-        return StructuredToolCall(
-            callId=f"legacy_call_{int(time.time() * 1000)}",
-            name=tool_name,
-            arguments=args if isinstance(args, dict) else {},
-        )
-    except Exception:
-        return None
+@dataclass
+class _GraphRunContext:
+    """Ephemeral per-turn runtime dependencies passed into the compiled LangGraph via config."""
+
+    request_id: str
+    correlation_id: str
+    req: ChatRequestPayload
+    model_runnable: Runnable[Any, Any]
+    uses_native_lc_model: bool = False
+    delta_seq: int = 0
+    total_usage: TokenUsage | None = None
+    tool_executions: list[dict[str, Any]] = field(default_factory=list)
+    pending_confirmations: list[dict[str, Any]] = field(default_factory=list)
+    cleanup_callbacks: list[Any] = field(default_factory=list)
+
+
+class AgentGraphState(TypedDict):
+    messages: list[BaseMessage]
+    turn: int
+    max_tool_turns: int
+    pending_calls: list[dict[str, Any]]
+    needs_confirmation: bool
+    any_tool_succeeded: bool
+    final_content: str
+    final_model: str
+    finish_reason: str
 
 
 class AgentRunner:
     """
-    Executes multi-turn AI companion workflows:
-    memory ranking/compression -> prompt composition -> streaming provider call ->
-    bidirectional TypeScript ToolExecutor loop -> normalized completion.
+    LangGraph + LangChain multi-turn AI companion orchestrator:
+    prepare_context (memory rank & prompt) -> call_model (LangChain ChatModel + streaming) ->
+    route -> execute_tools (bidirectional TypeScript ToolExecutor mediation) -> finalize.
     """
 
     def __init__(
@@ -83,17 +112,70 @@ class AgentRunner:
         self._tool_bridge = tool_bridge
         self._retriever = memory_retriever or MemoryRetriever()
         self._tool_wait_timeout_sec = tool_wait_timeout_sec
+        self._graph = self._compile_graph()
 
-    async def run_chat(
+    def _compile_graph(self):
+        workflow = StateGraph(AgentGraphState)
+        workflow.add_node("prepare_context", self._node_prepare_context)
+        workflow.add_node("call_model", self._node_call_model)
+        workflow.add_node("execute_tools", self._node_execute_tools)
+        workflow.add_node("finalize", self._node_finalize)
+
+        workflow.add_edge(START, "prepare_context")
+        workflow.add_edge("prepare_context", "call_model")
+        workflow.add_conditional_edges(
+            "call_model",
+            self._route_after_model,
+            {
+                "execute_tools": "execute_tools",
+                "finalize": "finalize",
+            },
+        )
+        workflow.add_conditional_edges(
+            "execute_tools",
+            self._route_after_tools,
+            {
+                "call_model": "call_model",
+                "finalize": "finalize",
+            },
+        )
+        workflow.add_edge("finalize", END)
+        return workflow.compile()
+
+    async def _emit_delta(
         self,
-        request_id: str,
-        correlation_id: str,
-        req: ChatRequestPayload,
-    ) -> dict[str, Any]:
-        started = time.perf_counter()
-        api_key = req.apiKey
-        adapter = self._router.get(req.provider)
+        ctx: _GraphRunContext,
+        text: str | None,
+        usage: TokenUsage | None,
+    ) -> None:
+        if not ctx.req.stream:
+            return
+        if text:
+            await self._transport.emit(
+                "chat_delta",
+                ctx.request_id,
+                ctx.correlation_id,
+                {"sequence": ctx.delta_seq, "kind": "text_delta", "text": text},
+            )
+            ctx.delta_seq += 1
+        if usage:
+            await self._transport.emit(
+                "chat_delta",
+                ctx.request_id,
+                ctx.correlation_id,
+                {
+                    "sequence": ctx.delta_seq,
+                    "kind": "usage_delta",
+                    "usage": usage.model_dump(exclude_none=True),
+                },
+            )
+            ctx.delta_seq += 1
 
+    async def _node_prepare_context(
+        self, state: AgentGraphState, config: RunnableConfig
+    ) -> dict[str, Any]:
+        ctx: _GraphRunContext = config["configurable"]["ctx"]
+        req = ctx.req
         memory_summary: str | None = None
         if req.agent.memoryRetention and req.candidateMemories:
             ranked = await self._retriever.rank_and_compress(
@@ -105,269 +187,483 @@ class AgentRunner:
             memory_summary = ranked["compressedSummary"] or None
 
         system_prompt = compose_system_prompt(req, memory_summary=memory_summary)
-        conversation: list[ChatMessageItem] = list(req.history)
-        confirmed_ids = set(req.confirmedToolCallIds)
+        lc_messages = to_langchain_messages(system_prompt, req.history)
+        return {
+            "messages": lc_messages,
+            "turn": 0,
+            "pending_calls": [],
+        }
 
-        delta_seq = 0
-        total_usage: TokenUsage | None = None
-        final_content = ""
-        final_model = req.model
-        finish_reason = "stop"
-        tool_executions: list[dict[str, Any]] = []
-        pending_confirmations: list[dict[str, Any]] = []
+    async def _invoke_native_lc_runnable(
+        self, ctx: _GraphRunContext, messages: list[BaseMessage]
+    ) -> AIMessage:
+        emitted_text = False
 
-        async def _emit_delta(
-            text: str | None, usage: TokenUsage | None
-        ) -> None:
-            nonlocal delta_seq
-            if not req.stream:
-                return
-            if text:
-                await self._transport.emit(
-                    "chat_delta",
-                    request_id,
-                    correlation_id,
-                    {"sequence": delta_seq, "kind": "text_delta", "text": text},
-                )
-                delta_seq += 1
-            if usage:
-                await self._transport.emit(
-                    "chat_delta",
-                    request_id,
-                    correlation_id,
-                    {
-                        "sequence": delta_seq,
-                        "kind": "usage_delta",
-                        "usage": usage.model_dump(exclude_none=True),
-                    },
-                )
-                delta_seq += 1
+        def _should_retry(exc: BaseException) -> bool:
+            mapped = (
+                map_gemini_exception(exc)
+                if ctx.req.provider == "gemini"
+                else exc
+            )
+            return (
+                isinstance(mapped, ProviderError)
+                and mapped.retryable
+                and not emitted_text
+                and mapped.http_status in (429, 500, 502, 503, 504)
+            )
 
         try:
-            for turn in range(req.maxToolTurns + 1):
-                provider_req = ProviderChatRequest(
+            async for attempt in AsyncRetrying(
+                reraise=True,
+                stop=stop_after_attempt(2),
+                wait=wait_exponential(multiplier=0.2, min=0.2, max=0.8),
+                retry=retry_if_exception(_should_retry),
+            ):
+                with attempt:
+                    if ctx.req.stream:
+                        merged: AIMessageChunk | None = None
+                        async for chunk in ctx.model_runnable.astream(messages):
+                            assert isinstance(chunk, AIMessageChunk)
+                            merged = chunk if merged is None else merged + chunk
+                            delta_text = chunk.text or extract_visible_text(
+                                chunk.content
+                            )
+                            delta_usage: TokenUsage | None = None
+                            if chunk.usage_metadata:
+                                delta_usage = TokenUsage(
+                                    promptTokens=chunk.usage_metadata.get(
+                                        "input_tokens"
+                                    ),
+                                    completionTokens=chunk.usage_metadata.get(
+                                        "output_tokens"
+                                    ),
+                                    totalTokens=chunk.usage_metadata.get(
+                                        "total_tokens"
+                                    ),
+                                )
+                            if delta_text:
+                                emitted_text = True
+                            if delta_text or delta_usage is not None:
+                                await self._emit_delta(
+                                    ctx, delta_text or None, delta_usage
+                                )
+                        if merged is None:
+                            return AIMessage(content="")
+                        return AIMessage(
+                            content=merged.content,
+                            tool_calls=merged.tool_calls,
+                            additional_kwargs=merged.additional_kwargs,
+                            response_metadata=merged.response_metadata,
+                            usage_metadata=merged.usage_metadata,
+                        )
+                    res = await ctx.model_runnable.ainvoke(messages)
+                    assert isinstance(res, AIMessage)
+                    return res
+        except Exception as exc:
+            if ctx.req.provider == "gemini":
+                raise map_gemini_exception(exc) from exc
+            raise
+
+        raise AssertionError("unreachable")
+
+    async def _node_call_model(
+        self, state: AgentGraphState, config: RunnableConfig
+    ) -> dict[str, Any]:
+        ctx: _GraphRunContext = config["configurable"]["ctx"]
+
+        if ctx.uses_native_lc_model:
+            ai_msg = await self._invoke_native_lc_runnable(
+                ctx, state["messages"]
+            )
+        else:
+            ai_msg = await ctx.model_runnable.ainvoke(state["messages"])
+            assert isinstance(ai_msg, AIMessage)
+
+        text_content = ai_msg.text or extract_visible_text(ai_msg.content)
+
+        raw_usage = ai_msg.additional_kwargs.get("usage_raw")
+        if isinstance(raw_usage, dict):
+            ctx.total_usage = _merge_usage(
+                ctx.total_usage, TokenUsage.model_validate(raw_usage)
+            )
+        elif ai_msg.usage_metadata:
+            ctx.total_usage = _merge_usage(
+                ctx.total_usage,
+                TokenUsage(
+                    promptTokens=ai_msg.usage_metadata.get("input_tokens"),
+                    completionTokens=ai_msg.usage_metadata.get("output_tokens"),
+                    totalTokens=ai_msg.usage_metadata.get("total_tokens"),
+                ),
+            )
+
+        structured_calls = extract_tool_calls_from_ai_message(ai_msg)
+        pending_calls = [
+            tc.model_dump(exclude_none=True) for tc in structured_calls
+        ]
+
+        model_used = str(
+            ai_msg.additional_kwargs.get("model") or state["final_model"]
+        ).removeprefix("models/")
+        raw_finish = ""
+        if ai_msg.additional_kwargs.get("finish_reason"):
+            raw_finish = str(ai_msg.additional_kwargs["finish_reason"])
+        elif isinstance(ai_msg.response_metadata, dict) and ai_msg.response_metadata.get(
+            "finish_reason"
+        ):
+            raw_finish = str(ai_msg.response_metadata["finish_reason"])
+
+        if not pending_calls:
+            finish_reason = (
+                "length" if raw_finish.lower() in ("max_tokens", "length") else "stop"
+            )
+            return {
+                "final_content": text_content,
+                "final_model": model_used,
+                "finish_reason": finish_reason,
+                "pending_calls": [],
+            }
+
+        if state["turn"] >= state["max_tool_turns"]:
+            return {
+                "final_content": text_content,
+                "final_model": model_used,
+                "finish_reason": "max_tool_turns",
+                "pending_calls": [],
+            }
+
+        return {
+            "messages": [*state["messages"], ai_msg],
+            "final_content": text_content,
+            "final_model": model_used,
+            "pending_calls": pending_calls,
+        }
+
+    def _route_after_model(self, state: AgentGraphState) -> str:
+        if state["pending_calls"]:
+            return "execute_tools"
+        return "finalize"
+
+    async def _node_execute_tools(
+        self, state: AgentGraphState, config: RunnableConfig
+    ) -> dict[str, Any]:
+        ctx: _GraphRunContext = config["configurable"]["ctx"]
+        req = ctx.req
+        confirmed_ids = set(req.confirmedToolCallIds)
+        messages = list(state["messages"])
+        needs_confirmation = False
+        any_succeeded = False
+
+        for raw_call in state["pending_calls"]:
+            call = StructuredToolCall.model_validate(raw_call)
+            if req.stream:
+                await self._transport.emit(
+                    "chat_delta",
+                    ctx.request_id,
+                    ctx.correlation_id,
+                    {
+                        "sequence": ctx.delta_seq,
+                        "kind": "tool_status",
+                        "toolCallId": call.callId,
+                        "toolName": call.name,
+                        "toolStatus": "executing",
+                    },
+                )
+                ctx.delta_seq += 1
+
+            # Delegate tool authorization, schema validation, and execution strictly to TypeScript
+            tool_result: ToolCallResultPayload = (
+                await self._tool_bridge.request_tool_execution(
+                    request_id=ctx.request_id,
+                    correlation_id=ctx.correlation_id,
+                    call=call,
+                    confirmed=call.callId in confirmed_ids,
+                    timeout_sec=self._tool_wait_timeout_sec,
+                )
+            )
+
+            summary_entry: dict[str, Any] = {
+                "callId": call.callId,
+                "toolId": tool_result.toolId,
+                "toolName": call.name,
+                "args": call.arguments,
+                "success": tool_result.success,
+            }
+            if tool_result.result is not None:
+                summary_entry["result"] = tool_result.result
+            if tool_result.error is not None:
+                summary_entry["error"] = tool_result.error.model_dump()
+            ctx.tool_executions.append(summary_entry)
+
+            if tool_result.success:
+                any_succeeded = True
+                if req.stream:
+                    await self._transport.emit(
+                        "chat_delta",
+                        ctx.request_id,
+                        ctx.correlation_id,
+                        {
+                            "sequence": ctx.delta_seq,
+                            "kind": "tool_status",
+                            "toolCallId": call.callId,
+                            "toolName": call.name,
+                            "toolStatus": "completed",
+                        },
+                    )
+                    ctx.delta_seq += 1
+
+                messages.append(
+                    ToolMessage(
+                        tool_call_id=call.callId,
+                        name=call.name,
+                        content=json.dumps(
+                            tool_result.result
+                            if tool_result.result is not None
+                            else {}
+                        ),
+                    )
+                )
+            else:
+                err_code = (
+                    tool_result.error.code
+                    if tool_result.error
+                    else "execution_failed"
+                )
+                err_msg = (
+                    tool_result.error.message
+                    if tool_result.error
+                    else "Tool execution halted"
+                )
+                is_confirm = err_code == "confirmation_required"
+                if req.stream:
+                    await self._transport.emit(
+                        "chat_delta",
+                        ctx.request_id,
+                        ctx.correlation_id,
+                        {
+                            "sequence": ctx.delta_seq,
+                            "kind": "tool_status",
+                            "toolCallId": call.callId,
+                            "toolName": call.name,
+                            "toolStatus": (
+                                "confirmation_required"
+                                if is_confirm
+                                else "failed"
+                            ),
+                        },
+                    )
+                    ctx.delta_seq += 1
+
+                if is_confirm:
+                    needs_confirmation = True
+                    ctx.pending_confirmations.append(
+                        {
+                            "callId": call.callId,
+                            "toolId": tool_result.toolId,
+                            "toolName": call.name,
+                            "args": call.arguments,
+                            "reason": err_msg,
+                        }
+                    )
+                else:
+                    messages.append(
+                        ToolMessage(
+                            tool_call_id=call.callId,
+                            name=call.name,
+                            content=json.dumps(
+                                {
+                                    "error": {
+                                        "code": err_code,
+                                        "message": err_msg,
+                                    }
+                                }
+                            ),
+                        )
+                    )
+
+        updates: dict[str, Any] = {
+            "messages": messages,
+            "turn": state["turn"] + 1,
+            "pending_calls": [],
+            "needs_confirmation": needs_confirmation,
+            "any_tool_succeeded": any_succeeded,
+        }
+        if needs_confirmation and not any_succeeded:
+            names = ", ".join(p["toolName"] for p in ctx.pending_confirmations)
+            updates["finish_reason"] = "tool_confirmation_required"
+            updates["final_content"] = (
+                state["final_content"]
+                or f"Action requires your confirmation before running: {names}."
+            )
+
+        return updates
+
+    def _route_after_tools(self, state: AgentGraphState) -> str:
+        if state["needs_confirmation"] and not state["any_tool_succeeded"]:
+            return "finalize"
+        return "call_model"
+
+    async def _node_finalize(
+        self, state: AgentGraphState, config: RunnableConfig
+    ) -> dict[str, Any]:
+        return {}
+
+    async def run_chat(
+        self,
+        request_id: str,
+        correlation_id: str,
+        req: ChatRequestPayload,
+    ) -> dict[str, Any]:
+        started = time.perf_counter()
+        adapter = self._router.get(req.provider)
+        service_name = f"{req.provider.capitalize()}LangChainAdapter"
+
+        log_stderr(
+            "info",
+            "AgentRunner",
+            "langgraph_chat_started",
+            system="PY-AIRuntime",
+            service=service_name,
+            request_id=request_id,
+            correlation_id=correlation_id,
+            input_data={
+                "provider": req.provider,
+                "model": req.model,
+                "stream": req.stream,
+                "turns": len(req.history),
+                "tools": len(req.tools),
+                "attachments": len(req.attachments),
+            },
+        )
+
+        ctx: _GraphRunContext | None = None
+        cleanup_callbacks: list[Any] = []
+        try:
+            create_native = getattr(adapter, "create_chat_model", None)
+            if callable(create_native):
+                llm, bound_runnable = create_native(
+                    api_key=req.apiKey,
                     model=req.model,
-                    messages=conversation,
-                    system_prompt=system_prompt,
+                    temperature=req.temperature,
+                    max_tokens=req.maxTokens,
+                    timeout_sec=max(1.0, req.timeoutMs / 1000.0),
+                    base_url=req.baseUrl,
+                    streaming=req.stream,
+                    client=self._router.client,
+                    tools=req.tools,
+                )
+
+                async def _close_native() -> None:
+                    try:
+                        if getattr(llm, "client", None) is not None:
+                            await llm.client.aio.aclose()
+                            llm.client.close()
+                    except Exception:
+                        pass
+
+                cleanup_callbacks.append(_close_native)
+                uses_native = True
+            else:
+                # Non-Gemini providers not yet migrated to dedicated LangChain integration packages
+                async def _stream_cb(
+                    text: str | None, usage: TokenUsage | None
+                ) -> None:
+                    assert ctx is not None
+                    await self._emit_delta(ctx, text, usage)
+
+                ycw_model = YcwProviderChatModel(
+                    adapter=adapter,
+                    client=self._router.client,
+                    api_key=req.apiKey,
+                    model_name=req.model,
+                    provider_name=req.provider,
                     tools=req.tools,
                     temperature=req.temperature,
                     max_tokens=req.maxTokens,
                     timeout_sec=max(1.0, req.timeoutMs / 1000.0),
                     base_url=req.baseUrl,
+                    streaming_enabled=req.stream,
+                    on_delta=_stream_cb if req.stream else None,
                 )
 
-                response = await adapter.generate_chat(
-                    self._router.client,
-                    api_key,
-                    provider_req,
-                    stream=req.stream,
-                    on_delta=_emit_delta if req.stream else None,
-                )
+                async def _close_ycw() -> None:
+                    ycw_model.clear_credentials()
 
-                final_model = response.model or req.model
-                total_usage = _merge_usage(total_usage, response.usage)
+                cleanup_callbacks.append(_close_ycw)
+                bound_runnable = ycw_model
+                uses_native = False
 
-                requested_calls = list(response.tool_calls)
-                used_legacy_fallback = False
-                if not requested_calls and response.content:
-                    legacy_call = _extract_legacy_markdown_tool(response.content)
-                    if legacy_call is not None:
-                        requested_calls = [legacy_call]
-                        used_legacy_fallback = True
+            ctx = _GraphRunContext(
+                request_id=request_id,
+                correlation_id=correlation_id,
+                req=req,
+                model_runnable=bound_runnable,
+                uses_native_lc_model=uses_native,
+                cleanup_callbacks=cleanup_callbacks,
+            )
 
-                if not requested_calls:
-                    final_content = response.content
-                    if response.finish_reason in ("max_tokens", "length"):
-                        finish_reason = "length"
-                    else:
-                        finish_reason = "stop"
-                    break
-
-                if turn >= req.maxToolTurns:
-                    final_content = response.content
-                    finish_reason = "max_tool_turns"
-                    break
-
-                conversation.append(
-                    ChatMessageItem(
-                        role="assistant",
-                        content=response.content,
-                        toolCalls=None if used_legacy_fallback else requested_calls,
-                    )
-                )
-
-                needs_confirmation = False
-                any_succeeded = False
-
-                for call in requested_calls:
-                    if req.stream:
-                        await self._transport.emit(
-                            "chat_delta",
-                            request_id,
-                            correlation_id,
-                            {
-                                "sequence": delta_seq,
-                                "kind": "tool_status",
-                                "toolCallId": call.callId,
-                                "toolName": call.name,
-                                "toolStatus": "executing",
-                            },
-                        )
-                        delta_seq += 1
-
-                    # Delegate tool authorization, schema check, and execution strictly to TypeScript
-                    tool_result: ToolCallResultPayload = (
-                        await self._tool_bridge.request_tool_execution(
-                            request_id=request_id,
-                            correlation_id=correlation_id,
-                            call=call,
-                            confirmed=call.callId in confirmed_ids,
-                            timeout_sec=self._tool_wait_timeout_sec,
-                        )
-                    )
-
-                    summary_entry: dict[str, Any] = {
-                        "callId": call.callId,
-                        "toolId": tool_result.toolId,
-                        "toolName": call.name,
-                        "args": call.arguments,
-                        "success": tool_result.success,
-                    }
-                    if tool_result.result is not None:
-                        summary_entry["result"] = tool_result.result
-                    if tool_result.error is not None:
-                        summary_entry["error"] = tool_result.error.model_dump()
-                    tool_executions.append(summary_entry)
-
-                    if tool_result.success:
-                        any_succeeded = True
-                        if req.stream:
-                            await self._transport.emit(
-                                "chat_delta",
-                                request_id,
-                                correlation_id,
-                                {
-                                    "sequence": delta_seq,
-                                    "kind": "tool_status",
-                                    "toolCallId": call.callId,
-                                    "toolName": call.name,
-                                    "toolStatus": "completed",
-                                },
-                            )
-                            delta_seq += 1
-
-                        if used_legacy_fallback:
-                            conversation.append(
-                                ChatMessageItem(
-                                    role="user",
-                                    content=f"[Tool Execution Result for {call.name}]:\n{json.dumps(tool_result.result)}",
-                                )
-                            )
-                        else:
-                            conversation.append(
-                                ChatMessageItem(
-                                    role="tool",
-                                    toolCallId=call.callId,
-                                    toolName=call.name,
-                                    content=json.dumps(
-                                        tool_result.result
-                                        if tool_result.result is not None
-                                        else {}
-                                    ),
-                                )
-                            )
-                    else:
-                        err_code = (
-                            tool_result.error.code
-                            if tool_result.error
-                            else "execution_failed"
-                        )
-                        err_msg = (
-                            tool_result.error.message
-                            if tool_result.error
-                            else "Tool execution halted"
-                        )
-                        is_confirm = err_code == "confirmation_required"
-                        if req.stream:
-                            await self._transport.emit(
-                                "chat_delta",
-                                request_id,
-                                correlation_id,
-                                {
-                                    "sequence": delta_seq,
-                                    "kind": "tool_status",
-                                    "toolCallId": call.callId,
-                                    "toolName": call.name,
-                                    "toolStatus": (
-                                        "confirmation_required"
-                                        if is_confirm
-                                        else "failed"
-                                    ),
-                                },
-                            )
-                            delta_seq += 1
-
-                        if is_confirm:
-                            needs_confirmation = True
-                            pending_confirmations.append(
-                                {
-                                    "callId": call.callId,
-                                    "toolId": tool_result.toolId,
-                                    "toolName": call.name,
-                                    "args": call.arguments,
-                                    "reason": err_msg,
-                                }
-                            )
-                        elif not used_legacy_fallback:
-                            conversation.append(
-                                ChatMessageItem(
-                                    role="tool",
-                                    toolCallId=call.callId,
-                                    toolName=call.name,
-                                    content=json.dumps(
-                                        {
-                                            "error": {
-                                                "code": err_code,
-                                                "message": err_msg,
-                                            }
-                                        }
-                                    ),
-                                )
-                            )
-
-                if needs_confirmation and not any_succeeded:
-                    finish_reason = "tool_confirmation_required"
-                    names = ", ".join(
-                        p["toolName"] for p in pending_confirmations
-                    )
-                    final_content = (
-                        response.content
-                        or f"Action requires your confirmation before running: {names}."
-                    )
-                    break
-
-                if used_legacy_fallback and not any_succeeded:
-                    first_err = (
-                        tool_executions[0].get("error", {}).get("message")
-                        if tool_executions
-                        else None
-                    )
-                    final_content = f"{response.content}\n\n[Tool Notice: {first_err or 'Tool execution halted'}]"
-                    finish_reason = "stop"
-                    break
+            initial_state: AgentGraphState = {
+                "messages": [],
+                "turn": 0,
+                "max_tool_turns": req.maxToolTurns,
+                "pending_calls": [],
+                "needs_confirmation": False,
+                "any_tool_succeeded": False,
+                "final_content": "",
+                "final_model": req.model,
+                "finish_reason": "stop",
+            }
+            final_state = await self._graph.ainvoke(
+                initial_state,
+                config={"configurable": {"ctx": ctx}},
+            )
 
             latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
             out: dict[str, Any] = {
-                "content": final_content,
-                "model": final_model,
-                "finishReason": finish_reason,
-                "toolExecutions": tool_executions,
-                "pendingConfirmations": pending_confirmations,
+                "content": final_state["final_content"],
+                "model": final_state["final_model"],
+                "finishReason": final_state["finish_reason"],
+                "toolExecutions": ctx.tool_executions,
+                "pendingConfirmations": ctx.pending_confirmations,
                 "latencyMs": latency_ms,
             }
-            if total_usage is not None:
-                out["usage"] = total_usage.model_dump(exclude_none=True)
+            if ctx.total_usage is not None:
+                out["usage"] = ctx.total_usage.model_dump(exclude_none=True)
+
+            log_stderr(
+                "info",
+                "AgentRunner",
+                "langgraph_chat_completed",
+                system="PY-AIRuntime",
+                service=service_name,
+                request_id=request_id,
+                correlation_id=correlation_id,
+                duration_ms=latency_ms,
+                output_data={
+                    "model": final_state["final_model"],
+                    "finish": final_state["finish_reason"],
+                    "chars": len(final_state["final_content"]),
+                    "tools": len(ctx.tool_executions),
+                },
+            )
             return out
+        except ProviderError as exc:
+            log_stderr(
+                "warn",
+                "AgentRunner",
+                "langgraph_chat_failed",
+                system="PY-AIRuntime",
+                service=service_name,
+                request_id=request_id,
+                correlation_id=correlation_id,
+                duration_ms=(time.perf_counter() - started) * 1000.0,
+                input_data={"provider": req.provider, "model": req.model},
+                output_data={
+                    "code": exc.code,
+                    "httpStatus": exc.http_status,
+                    "errorMessage": exc.message,
+                },
+            )
+            raise
         except asyncio.TimeoutError as exc:
             raise ProviderError(
                 "provider_timeout",
@@ -376,6 +672,8 @@ class AgentRunner:
                 retryable=True,
             ) from exc
         finally:
-            # Drop ephemeral credential reference from local frame immediately
-            api_key = ""
-            del api_key
+            for cb in cleanup_callbacks:
+                try:
+                    await cb()
+                except Exception:
+                    pass

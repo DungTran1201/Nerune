@@ -1,4 +1,5 @@
 ---
+id: SEC-ELECTRON-BASELINE
 title: "Electron Security Baseline"
 domain: security
 owner: security-engineer

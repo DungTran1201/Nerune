@@ -1,4 +1,5 @@
 ---
+id: AI-CHAT-LIFECYCLE
 title: "Chat, Streaming, Tool Calling & Runtime Lifecycle Sequences"
 domain: ai
 owner: ai-engineer
@@ -34,3 +35,23 @@ Mermaid diagram sources:
 - Clicking **Stop** in ChatView aborts the browser `fetch` and posts `POST /api/v1/chat/cancel` -> Node sends `cancel_request` -> Python cancels the exact `asyncio.Task` (`request_cancelled`) without affecting concurrent chats.
 - If the Python sidecar crashes unexpectedly (`exit` event while not disposed), Node rejects currently pending requests with `runtime_crashed` (`503`) and automatically spawns + handshakes a clean replacement sidecar on the next request.
 - On `will-quit` (`SIGTERM`/`SIGINT`), Node sends `shutdown`, receives `shutdown_ack`, closes stdin, and runs `closeDatabase()`.
+
+## Traceability & Cross-References
+
+### Related Features
+- **`F-002`** (AI Provider Connections & Key Vault) — [`FEAT-002` | `docs/features/F02-provider-connections/SPEC.md`](../../features/F02-provider-connections/SPEC.md)
+- **`F-006`** (Chat, Conversation Manager & Multimodal Runtime) — [`FEAT-006` | `docs/features/F06-chat-conversation/SPEC.md`](../../features/F06-chat-conversation/SPEC.md)
+- **`F-008`** (Tools Registry & Authorization Gate) — [`FEAT-008` | `docs/features/F08-tools-permissions/SPEC.md`](../../features/F08-tools-permissions/SPEC.md)
+
+### Related Diagrams
+- **`D-AI-002`** (Node.js & Python NDJSON v1.0 Streaming & Tool Mediation) — [`diagrams/ai-runtime/D-AI-002-node-python-communication.md`](../../../diagrams/ai-runtime/D-AI-002-node-python-communication.md)
+- **`D-AI-003`** (Provider SSE Delta Streaming & Error Normalization) — [`diagrams/ai-runtime/D-AI-003-streaming-sequence.md`](../../../diagrams/ai-runtime/D-AI-003-streaming-sequence.md)
+- **`D-AI-004`** (Python Sidecar Process Lifecycle & Crash Recovery) — [`diagrams/ai-runtime/D-AI-004-runtime-lifecycle.md`](../../../diagrams/ai-runtime/D-AI-004-runtime-lifecycle.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/server/routes/chat.routes.ts`](../../../apps/desktop/electron/server/routes/chat.routes.ts)
+- **Code**: [`apps/desktop/electron/server/runtime/python-sidecar-gateway.ts`](../../../apps/desktop/electron/server/runtime/python-sidecar-gateway.ts)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/orchestration/agent_runner.py`](../../../services/ai-runtime/src/ycw_runtime/orchestration/agent_runner.py)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/providers/gemini.py`](../../../services/ai-runtime/src/ycw_runtime/providers/gemini.py)
+- **Test**: [`apps/desktop/tests/chat-streaming-tools.spec.ts`](../../../apps/desktop/tests/chat-streaming-tools.spec.ts)
+- **Test**: [`apps/desktop/tests/python-sidecar-integration.spec.ts`](../../../apps/desktop/tests/python-sidecar-integration.spec.ts)

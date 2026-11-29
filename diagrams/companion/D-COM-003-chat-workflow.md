@@ -17,7 +17,7 @@ last_verified: 2026-11-29
 # Companion Chat Request & Closed-Loop Tool Execution
 
 ## Purpose
-High-level companion chat turn sequence including prompt assembly, provider completion, tool execution, and history persistence.
+End-to-end companion chat turn sequence including inline prompt URL detection, multimodal file ingestion, LangGraph execution through `PythonSidecarGateway`, bidirectional `ToolExecutor` authorization, clickable safe hyperlinks, and full HTTP error status mapping.
 
 ## Diagram
 
@@ -25,56 +25,86 @@ High-level companion chat turn sequence including prompt assembly, provider comp
 sequenceDiagram
   autonumber
   actor User as User
-  participant UI as Workspace Chat UI
-  participant Store as Vue Reactive Store
-  participant Server as Backend Server (server.ts)
-  participant Repo as Companion Repository
+  participant UI as Workspace Chat UI (ChatView.vue)
+  participant Store as Pinia Store (store.ts)
+  participant Server as Control Plane (chat.routes.ts)
+  participant URL as UrlContextService
+  participant Repo as CompanionRepository (SQLite)
   participant ToolExec as ToolExecutor (tool-executor.ts)
-  participant Adapter as Provider Adapter (Gemini/OpenAI/Claude)
+  participant Runtime as Python Sidecar (LangGraph) / TS Gateway
   participant Provider as Remote AI Provider
 
-  User->>UI: Submit Message ("Check memory and change expression to happy")
-  UI->>Store: sendChatMessage(text)
-  Store->>UI: Append optimistic user message
-  Store->>Server: POST /api/v1/chat/completions { message, agentId }
-  
-  Server->>Repo: Persist User Message to DB
-  Server->>Repo: Fetch active Agent, enabled Skills, prioritized Rules, and relevant Memories
-  Server->>ToolExec: Enrich active Tools schema & descriptions
-  Server->>Server: Compose deterministic Multi-Layer System Prompt & Tool Schemas
-  Server->>Server: Fetch bounded conversation history (last 12 turns)
-  Server->>Server: Initialize 30s AbortController & client disconnect listener
-  
-  Server->>Adapter: generateChatResponse(apiKey, requestWithSignal)
-  Adapter->>Provider: HTTPS POST (Secret in Header, finite timeout)
-  Provider-->>Adapter: 200 OK (Model outputs structured tool_call block)
-  Adapter-->>Server: ChatCompletionResponse with tool_call payload
+  User->>UI: Type prompt (with inline URLs) / Drop images, audio, text
+  UI->>UI: Live-detect inline http(s):// links (clickable preview pills)
+  User->>UI: Press Enter or Send
+  UI->>Store: sendChatMessage(content)
+  Store->>UI: Render optimistic user bubble (URLs as clickable hyperlinks)
+  Store->>Server: POST /api/v1/chat/stream { message, attachments, model, provider, conversationId }
 
-  opt Model requests Tool Call
-    Server->>ToolExec: execute(userId, toolId, { args, confirmed: false })
-    alt Tool requires confirmation and unconfirmed
-      ToolExec-->>Server: { success: false, error: "confirmation_required" }
-      Server->>Server: Record tool request needing user approval
-    else Tool authorized & validated
-      ToolExec->>ToolExec: Validate schema arguments & execute handler with 5s timeout
-      ToolExec-->>Server: { success: true, result: { applied: true, expression: "happy" } }
-      Server->>Server: Append tool execution result to prompt context
-      Server->>Adapter: generateChatResponse(follow-up conversational turn)
-      Adapter->>Provider: HTTPS POST with tool execution result
-      Provider-->>Adapter: Final synthesized companion message
-      Adapter-->>Server: ChatCompletionResponse
+  alt Validation / Session / Rate-Limit Rejection
+    Server-->>Store: 400 empty_message | 400 missing_provider_key | 401 unauthorized | 403 csrf_invalid | 404 agent_not_found | 429 rate_limit_exceeded | 503 runtime_overloaded
+    Store->>UI: Display dismissible error banner
+  else Authorized Request
+    opt Inline http(s):// URLs present in prompt
+      Server->>URL: fetchWebsiteAttachment(url, 3.5s, SSRF check)
+      URL-->>Server: Attach title + sanitized text excerpt (skip gracefully if blocked/unreachable)
+    end
+    Server->>Repo: Persist User Message + attachments; auto-title conversation if default
+    Server->>Repo: Fetch active Agent, Skills, Rules, Memories & bounded history (last 12 msgs)
+    Server->>ToolExec: Enrich active Tool schemas
+    Server-->>Store: 200 text/event-stream -> event: meta
+
+    Server->>Runtime: executeChatTurn (LangGraph StateGraph + ChatGoogleGenerativeAI)
+    Runtime->>Provider: HTTPS POST (key in header, finite timeout)
+
+    alt Provider / Runtime Failure
+      Provider-->>Runtime: 400 schema | 401/403 bad key | 429 quota | timeout | crash
+      Runtime-->>Server: Mapped error (400 / 401 / 429 / 499 / 500->502 / 503 / 504)
+      Server-->>Store: SSE event: error (mapped HTTP status & code)
+      Store->>UI: Render error banner cleanly without losing user prompt
+    else 200 Stream & Tool Loop Succeeded
+      Provider-->>Runtime: Tokens + optional structured tool call (+ thoughtSignature)
+      opt Model requests Tool Call
+        Runtime-->>Server: tool_call_request
+        Server->>ToolExec: execute(userId, toolId, { args, confirmed })
+        alt confirmation_required
+          ToolExec-->>Server: { success: false, code: "confirmation_required" }
+          Server-->>Store: SSE event: tool_confirmation_required
+          Store->>UI: Render Allow confirmation banner
+        else Authorized & valid args
+          ToolExec-->>Server: { success: true, result }
+          Server-->>Runtime: tool_call_result
+          Runtime->>Provider: Turn 2 (ToolMessage + thoughtSignature)
+          Provider-->>Runtime: Final synthesized reply
+        end
+      end
+      Server->>Repo: Persist Assistant Message to SQLite
+      Server-->>Store: 200 SSE event: done { message, conversation, usage, toolExecutions }
+      Store->>UI: Update bubble (render clickable safe hyperlinks) & sync Avatar Stage expression
     end
   end
-
-  Server->>Repo: Persist Assistant Message to DB
-  Server-->>Store: 200 OK { message, userMessage, usage, toolExecutions }
-  Store->>UI: Append assistant message & trigger any Stage visual reaction
 ```
 
 ## Components
-- Control Plane Routes: Persist user & assistant messages, manage timeouts & correlation IDs.
-- ToolExecutor: Enforces schema validation and user confirmation gates.
+- `ChatView.vue`: Tokenizes `http(s)://` URLs via `tokenizeMessageLinks` without `v-html` (blocking `javascript:` / `data:` XSS); opens links via Electron `setWindowOpenHandler` (`shell.openExternal`).
+- `chat.routes.ts`: Enforces session/CSRF/rate-limit checks, extracts inline prompt URLs safely via `UrlContextService`, and maps runtime failures deterministically.
 
-## Related Documents
-- [`docs/features/F06-chat-conversation/SPEC.md`](../../docs/features/F06-chat-conversation/SPEC.md)
-- [`docs/features/F08-tools-permissions/SPEC.md`](../../docs/features/F08-tools-permissions/SPEC.md)
+## Traceability & Cross-References
+
+### Related Features
+- **`F-006`** (Chat, Conversation Manager & Multimodal Runtime) — [`FEAT-006` | `docs/features/F06-chat-conversation/SPEC.md`](../../docs/features/F06-chat-conversation/SPEC.md)
+- **`F-008`** (Tools Registry & Authorization Gate) — [`FEAT-008` | `docs/features/F08-tools-permissions/SPEC.md`](../../docs/features/F08-tools-permissions/SPEC.md)
+
+### Related Documents
+- **`FEAT-006`** (F06 — Chat and Conversation Manager) — [`docs/features/F06-chat-conversation/SPEC.md`](../../docs/features/F06-chat-conversation/SPEC.md)
+- **`FEAT-006-CONV-DESIGN`** (F06 Design & Implementation Plan — Conversation Manager & Multimodal Chat) — [`docs/features/F06-chat-conversation/CONVERSATION-MANAGER-DESIGN.md`](../../docs/features/F06-chat-conversation/CONVERSATION-MANAGER-DESIGN.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/src/workspace/views/ChatView.vue`](../../apps/desktop/src/workspace/views/ChatView.vue)
+- **Code**: [`apps/desktop/src/workspace/components/ChatConversationSidebar.vue`](../../apps/desktop/src/workspace/components/ChatConversationSidebar.vue)
+- **Code**: [`apps/desktop/src/stores/store.ts`](../../apps/desktop/src/stores/store.ts)
+- **Code**: [`apps/desktop/electron/server/routes/chat.routes.ts`](../../apps/desktop/electron/server/routes/chat.routes.ts)
+- **Code**: [`apps/desktop/electron/server/routes/conversations.routes.ts`](../../apps/desktop/electron/server/routes/conversations.routes.ts)
+- **Code**: [`apps/desktop/electron/server/services/url-context.service.ts`](../../apps/desktop/electron/server/services/url-context.service.ts)
+- **Test**: [`apps/desktop/tests/conversation-manager.spec.ts`](../../apps/desktop/tests/conversation-manager.spec.ts)
+- **Test**: [`apps/desktop/tests/companion-ui.spec.ts`](../../apps/desktop/tests/companion-ui.spec.ts)

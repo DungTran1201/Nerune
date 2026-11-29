@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+from ..protocol.langchain_codec import (
+    extract_tool_calls_from_ai_message,
+    extract_visible_text,
+    from_langchain_messages,
+    to_langchain_messages,
+)
 from ..protocol.models import ChatRequestPayload
 
 
@@ -51,7 +57,16 @@ def compose_system_prompt(
         sections.append(
             "Available Tools and Capabilities:\n"
             + "\n".join(tool_lines)
-            + "\n\nUse structured tool calls when invoking a tool rather than inventing tool output."
+            + "\n\nUse structured tool calls only when genuinely helpful for the user's request or meaningful avatar/desktop actions; reply directly to simple greetings and casual remarks without unnecessary tool round-trips. Never invent tool output."
         )
 
     return "\n\n".join(sections)
+
+
+__all__ = [
+    "compose_system_prompt",
+    "extract_tool_calls_from_ai_message",
+    "extract_visible_text",
+    "from_langchain_messages",
+    "to_langchain_messages",
+]

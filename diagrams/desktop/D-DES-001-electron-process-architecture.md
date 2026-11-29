@@ -85,6 +85,19 @@ graph TB
 - Avatar Stage Renderer: Transparent Three.js + @pixiv/three-vrm window with LookAt and autonomic blink.
 - Electron Main: Single-instance lock, bounds validator, tray, hotkeys, and safeStorage.
 
-## Related Documents
-- [`docs/architecture/domains/DESKTOP-ARCHITECTURE.md`](../../docs/architecture/domains/DESKTOP-ARCHITECTURE.md)
-- [`docs/features/F10-avatar-stage/VRM-STAGE.md`](../../docs/features/F10-avatar-stage/VRM-STAGE.md)
+## Traceability & Cross-References
+
+### Related Features
+- **`F-010`** (Independent VRM Avatar Stage & Menubar Notch) — [`FEAT-010` | `docs/features/F10-avatar-stage/SPEC.md`](../../docs/features/F10-avatar-stage/SPEC.md)
+
+### Related Documents
+- **`ARCH-DESKTOP`** (YourCustomWaifu Desktop Architecture) — [`docs/architecture/domains/DESKTOP-ARCHITECTURE.md`](../../docs/architecture/domains/DESKTOP-ARCHITECTURE.md)
+- **`FEAT-010`** (F10 — Avatar Settings and Stage) — [`docs/features/F10-avatar-stage/SPEC.md`](../../docs/features/F10-avatar-stage/SPEC.md)
+- **`ADR-0001`** (ADR-0001: Web and Electron Desktop Monorepo Foundation) — [`docs/architecture/decisions/ADR-0001-web-desktop-monorepo.md`](../../docs/architecture/decisions/ADR-0001-web-desktop-monorepo.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/main/index.ts`](../../apps/desktop/electron/main/index.ts)
+- **Code**: [`apps/desktop/electron/preload/index.ts`](../../apps/desktop/electron/preload/index.ts)
+- **Code**: [`apps/desktop/electron/main/embedded-server.ts`](../../apps/desktop/electron/main/embedded-server.ts)
+- **Test**: [`apps/desktop/tests/stage-lifecycle.spec.ts`](../../apps/desktop/tests/stage-lifecycle.spec.ts)
+- **Test**: [`apps/desktop/tests/security.spec.ts`](../../apps/desktop/tests/security.spec.ts)

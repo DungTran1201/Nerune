@@ -30,6 +30,6 @@ last_verified: 2026-11-29
 
 ## 3. Python AI Sidecar Runtime (`services/ai-runtime/pyproject.toml`)
 - **Required Python**: `>= 3.11` (verified locally on `Python 3.12.9` via `py -3.12`; system `python` is `3.8.10` and must not be selected by the sidecar launcher).
-- **Core Runtime Packages**: `pydantic >=2.8,<3` (observed `2.11.3`), `httpx >=0.27,<1` (observed `0.28.1`).
-- **Optional Extras Present Locally**: `numpy` (`2.5.2`), `onnxruntime` (`1.20.1`), `fastapi` (`0.115.12`), `orjson` (`3.13.0`), `psutil` (`7.2.2`), `pytest` (`9.1.1`), `uv`.
+- **Core Runtime Packages**: `pydantic >=2.8,<3` (`2.14.4`), `httpx >=0.27,<1` (verified `0.28.1`), `langchain-core >=0.3,<2` (`1.8.5`, MIT), `langchain >=0.3,<2` (`1.5.2`, MIT), `langchain-google-genai >=2.1,<5` (`4.5.3`, MIT, uses `google-genai 3.6.1` Apache-2.0), `langgraph >=0.3,<2` (`1.2.24`, MIT), `tenacity >=8.2,<10` (`9.1.4`, Apache-2.0), `orjson >=3.10,<4` (`3.13.0`, Apache-2.0 OR MIT).
+- **Optional Extras Present Locally**: `numpy` (`2.5.2`), `onnxruntime` (`1.20.1`), `fastapi` (`0.115.12`), `psutil` (`7.2.2`), `pytest` (`9.1.1`), `uv`.
 - **Rust Extension Seam (`PROPOSED`)**: `crates/waifu-core` / `ycw_native` via PyO3 + Maturin — interface stubbed at `services/ai-runtime/src/ycw_runtime/compute/backend.py`, **no Rust build required in this restructure**.

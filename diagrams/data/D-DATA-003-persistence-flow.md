@@ -39,5 +39,17 @@ flowchart TB
 - `session.enc` & `kms-master.enc`: Protected by OS `safeStorage` async DPAPI/Keychain.
 - `waifu-stage-config.json`: Stores validated bounds, avatar path, theme, and menubar dock state.
 
-## Related Documents
-- [`docs/data/data-architecture.md`](../../docs/data/data-architecture.md)
+## Traceability & Cross-References
+
+### Related Features
+- **`F-009`** (Local VRM & Multimodal File Ingestion) — [`FEAT-009` | `docs/features/F09-local-files/SPEC.md`](../../docs/features/F09-local-files/SPEC.md)
+- **`F-011`** (Settings, Diagnostics & Runtime Health) — [`FEAT-011` | `docs/features/F11-settings-diagnostics/SPEC.md`](../../docs/features/F11-settings-diagnostics/SPEC.md)
+
+### Related Documents
+- **`DATA-ARCH`** (Local Data Architecture) — [`docs/data/data-architecture.md`](../../docs/data/data-architecture.md)
+- **`FEAT-009`** (F09 — Local Files and Attachments) — [`docs/features/F09-local-files/SPEC.md`](../../docs/features/F09-local-files/SPEC.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/main/index.ts`](../../apps/desktop/electron/main/index.ts)
+- **Code**: [`apps/desktop/electron/server/database.ts`](../../apps/desktop/electron/server/database.ts)
+- **Test**: [`apps/desktop/tests/companion-storage.spec.ts`](../../apps/desktop/tests/companion-storage.spec.ts)

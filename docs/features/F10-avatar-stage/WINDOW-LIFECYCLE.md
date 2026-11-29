@@ -1,4 +1,5 @@
 ---
+id: FEAT-010-WINDOW-LIFECYCLE
 title: "Desktop Window Lifecycle Specification"
 domain: features
 owner: application-developer

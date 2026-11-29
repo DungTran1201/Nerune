@@ -170,6 +170,8 @@ class RuntimeManager:
                         "concurrent_requests",
                         "hybrid_memory_rank",
                         "provider_test",
+                        "langchain_models",
+                        "langgraph_orchestration",
                     ],
                 },
             )
@@ -384,7 +386,7 @@ class RuntimeManager:
                 "unhandled_request_exception",
                 request_id=req_id,
                 correlation_id=corr_id,
-                meta={"error": str(exc)},
+                meta={"errorType": type(exc).__name__, "error": str(exc)},
             )
             await self.transport.emit(
                 "error",

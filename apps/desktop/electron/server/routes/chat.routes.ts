@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { ChatAttachment } from "@vrm/platform-contracts";
 import type { AuthService } from "../auth-service.js";
 import type { CompanionRepository } from "../companion-repository.js";
 import type { ToolExecutor } from "../tool-executor.js";
@@ -10,6 +11,7 @@ import { RequestOverloadedError } from "../runtime/request-registry.js";
 import type { RuntimeLifecycleManager } from "../runtime/runtime-lifecycle.js";
 import type { ContextComposerService } from "../services/context-composer.service.js";
 import type { ConversationService } from "../services/conversation.service.js";
+import { fetchWebsiteAttachment } from "../services/url-context.service.js";
 import { createLogger } from "../services/logger.js";
 
 const logger = createLogger("ChatRoutes");
@@ -75,9 +77,12 @@ function mapProviderFailure(
   }
 
   if (
+    err?.code === "provider_auth_error" ||
+    err?.httpStatus === 401 ||
+    err?.httpStatus === 403 ||
     errMsg.includes("401") ||
     errMsg.includes("403") ||
-    errMsg.toLowerCase().includes("authentication") ||
+    errMsg.toLowerCase().includes("authentication error") ||
     errMsg.toLowerCase().includes("invalid api key")
   ) {
     return { status: 401, code: "provider_auth_error", message: errMsg };
@@ -90,8 +95,74 @@ function mapProviderFailure(
   };
 }
 
+function extractHttpUrlsFromPrompt(text: string, maxUrls = 3): string[] {
+  const matches = text.match(/https?:\/\/[^\s<>"'`]+/gi) || [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of matches) {
+    const cleaned = raw.replace(/[.,;:!?)\]]+$/, "");
+    if (!cleaned || seen.has(cleaned)) continue;
+    try {
+      const parsed = new URL(cleaned);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        seen.add(cleaned);
+        out.push(parsed.toString());
+        if (out.length >= maxUrls) break;
+      }
+    } catch {
+      // Ignore malformed URLs in prompt prose
+    }
+  }
+  return out;
+}
+
+function sanitizeIncomingAttachments(raw: unknown): ChatAttachment[] {
+  if (!Array.isArray(raw)) return [];
+  const validKinds = new Set(["text", "image", "audio", "url"]);
+  const out: ChatAttachment[] = [];
+  for (const item of raw.slice(0, 6)) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const kind = String(rec.kind || "");
+    const name = String(rec.name || "")
+      .trim()
+      .slice(0, 180);
+    if (!validKinds.has(kind) || !name) continue;
+    out.push({
+      id:
+        typeof rec.id === "string" && rec.id.trim()
+          ? rec.id.trim().slice(0, 80)
+          : `att_${crypto.randomUUID()}`,
+      kind: kind as ChatAttachment["kind"],
+      name,
+      mimeType:
+        typeof rec.mimeType === "string"
+          ? rec.mimeType.slice(0, 120)
+          : undefined,
+      sizeBytes:
+        typeof rec.sizeBytes === "number" && rec.sizeBytes >= 0
+          ? Math.floor(rec.sizeBytes)
+          : undefined,
+      textContent:
+        typeof rec.textContent === "string"
+          ? rec.textContent.slice(0, 120_000)
+          : undefined,
+      dataBase64:
+        typeof rec.dataBase64 === "string"
+          ? rec.dataBase64.slice(0, 4_000_000)
+          : undefined,
+      url: typeof rec.url === "string" ? rec.url.slice(0, 2048) : undefined,
+      excerpt:
+        typeof rec.excerpt === "string"
+          ? rec.excerpt.slice(0, 12_000)
+          : undefined,
+    });
+  }
+  return out;
+}
+
 /**
- * Handles synchronous chat completion, SSE streaming chat, explicit cancellation, history, and clear.
+ * Handles synchronous chat completion, SSE streaming chat, URL attachment extraction, explicit cancellation, history, and clear.
  */
 export async function handleChatRoutes(
   ctx: HttpRequestContext,
@@ -128,16 +199,77 @@ export async function handleChatRoutes(
     runtime,
   } = deps;
 
+  if (method === "POST" && pathname === "/api/v1/chat/fetch-url") {
+    const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
+    if (!rawUrl) {
+      sendError(400, "missing_url", "Website URL is required");
+      return true;
+    }
+    try {
+      const attachment = await fetchWebsiteAttachment(rawUrl);
+      logger.info("url_fetch_completed", {
+        system: "TS-ControlPlane",
+        service: "UrlContextService.fetchWebsiteAttachment",
+        correlationId,
+        input: { url: rawUrl },
+        output: { title: attachment.name, sizeBytes: attachment.sizeBytes },
+      });
+      sendJson(200, { attachment }, rateHeaders);
+    } catch (err: any) {
+      logger.warn("url_fetch_failed", {
+        system: "TS-ControlPlane",
+        service: "UrlContextService.fetchWebsiteAttachment",
+        correlationId,
+        input: { url: rawUrl },
+        output: { errorMessage: err?.message },
+      });
+      sendError(
+        400,
+        "url_fetch_failed",
+        err?.message || "Failed to fetch website content",
+      );
+    }
+    return true;
+  }
+
   if (
     method === "POST" &&
     (pathname === "/api/v1/chat/completions" ||
       pathname === "/api/v1/chat/stream")
   ) {
     const isStream = pathname === "/api/v1/chat/stream";
-    const rawContent = String(body.message || "").trim();
-    if (!rawContent) {
-      sendError(400, "empty_message", "Message content cannot be empty");
+    const attachments = sanitizeIncomingAttachments(body.attachments);
+    const rawText = String(body.message || "").trim();
+    if (!rawText && attachments.length === 0) {
+      sendError(
+        400,
+        "empty_message",
+        "Message content or at least one attachment is required",
+      );
       return true;
+    }
+    const rawContent =
+      rawText ||
+      `[Attached ${attachments.map((a) => `${a.kind}: ${a.name}`).join(", ")}]`;
+
+    // Automatically enrich any public http(s) URLs pasted directly into the prompt
+    if (rawText && attachments.length < 6) {
+      const existingUrls = new Set(
+        attachments.map((a) => a.url).filter((u): u is string => Boolean(u)),
+      );
+      for (const promptUrl of extractHttpUrlsFromPrompt(rawText)) {
+        if (attachments.length >= 6) break;
+        if (existingUrls.has(promptUrl)) continue;
+        try {
+          const urlAttachment = await fetchWebsiteAttachment(promptUrl, {
+            timeoutMs: 3500,
+          });
+          attachments.push(urlAttachment);
+          existingUrls.add(promptUrl);
+        } catch {
+          // Keep inline prompt URL intact even if remote webpage refuses automated fetch
+        }
+      }
     }
 
     const agent = body.agentId
@@ -158,6 +290,11 @@ export async function handleChatRoutes(
       conversationId,
       agent.id,
       rawContent,
+      attachments,
+    );
+    const updatedConversation = companionRepo.getConversationById(
+      userId,
+      conversationId,
     );
 
     const prepared = contextComposer.prepareContext(userId, agent, rawContent, {
@@ -226,11 +363,29 @@ export async function handleChatRoutes(
         requestId,
         correlationId,
         conversationId,
+        conversation: updatedConversation,
         userMessage: userMsg,
         provider: prepared.provider,
         model: prepared.model,
       });
     }
+
+    const turnStartedAt = Date.now();
+    logger.info("chat_turn_started", {
+      system: "TS-ControlPlane",
+      service: `AIRuntimeGateway(${runtime.gateway.name}).executeChatTurn`,
+      correlationId,
+      requestId,
+      input: {
+        provider: prepared.provider,
+        model: prepared.model,
+        stream: isStream,
+        conversationId,
+        historyTurns: chatHistory.length,
+        attachmentCount: attachments.length,
+        promptPreview: rawContent.slice(0, 120),
+      },
+    });
 
     try {
       const result = await runtime.gateway.executeChatTurn(
@@ -244,6 +399,7 @@ export async function handleChatRoutes(
           userMessage: rawContent,
           systemPrompt: prepared.systemPrompt,
           history: chatHistory,
+          attachments,
           agent: prepared.agent,
           rules: prepared.rules,
           skills: prepared.skills,
@@ -300,21 +456,32 @@ export async function handleChatRoutes(
       );
 
       logger.info("chat_turn_completed", {
+        system: "TS-ControlPlane",
+        service: `AIRuntimeGateway(${runtime.gateway.name}).executeChatTurn`,
         correlationId,
         requestId,
-        meta: {
+        durationMs: Date.now() - turnStartedAt,
+        output: {
+          status: 200,
           provider: prepared.provider,
           model: result.model,
           finishReason: result.finishReason,
-          latencyMs: result.latencyMs,
+          replyChars: result.content.length,
           toolCount: result.toolExecutions.length,
+          usage: result.usage,
         },
       });
+
+      const finalConversation = companionRepo.getConversationById(
+        userId,
+        conversationId,
+      );
 
       const responsePayload = {
         requestId,
         correlationId,
         conversationId,
+        conversation: finalConversation,
         message: assistantMsg,
         userMessage: userMsg,
         usage: result.usage,
@@ -346,12 +513,20 @@ export async function handleChatRoutes(
 
       const mapped = mapProviderFailure(err, timedOut);
       logger.warn("chat_turn_failed", {
+        system: "TS-ControlPlane",
+        service: `AIRuntimeGateway(${runtime.gateway.name}).executeChatTurn`,
         correlationId,
         requestId,
-        meta: {
+        durationMs: Date.now() - turnStartedAt,
+        input: {
+          provider: prepared.provider,
+          model: prepared.model,
+          stream: isStream,
+        },
+        output: {
           code: mapped.code,
           status: mapped.status,
-          provider: prepared.provider,
+          errorMessage: mapped.message,
         },
       });
 

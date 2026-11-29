@@ -17,7 +17,9 @@ import type {
   ToolExecutionSummary,
   ModelConnection,
   MemoryItem,
+  ChatAttachment,
   ChatMessage,
+  ConversationSummary,
   WindowBounds,
   WorkspaceWindowMode,
   WorkspaceWindowState,
@@ -87,7 +89,11 @@ export interface AppState {
   tools: ToolItem[];
   modelConnections: ModelConnection[];
   memories: MemoryItem[];
+  conversations: ConversationSummary[];
+  activeConversationId: string | null;
+  conversationSidebarOpen: boolean;
   messages: ChatMessage[];
+  pendingAttachments: ChatAttachment[];
   chatInput: string;
   chatSending: boolean;
   chatError: string | null;
@@ -273,6 +279,7 @@ const state = reactive<AppState>({
       availableModels: [
         "gemini-2.5-flash",
         "gemini-2.5-pro",
+        "gemini-2.5-flash-lite",
         "gemini-2.0-flash",
       ],
     },
@@ -281,16 +288,44 @@ const state = reactive<AppState>({
       displayName: "OpenAI GPT",
       status: "not_configured",
       selectedModel: "gpt-4o",
-      availableModels: ["gpt-4o", "gpt-4o-mini"],
+      availableModels: [
+        "gpt-4o",
+        "gpt-4o-mini",
+        "gpt-4.1",
+        "gpt-4.1-mini",
+        "o3",
+        "o4-mini",
+      ],
     },
     {
       provider: "anthropic",
       displayName: "Anthropic Claude",
       status: "not_configured",
-      selectedModel: "claude-3-5-sonnet",
-      availableModels: ["claude-3-5-sonnet", "claude-3-5-haiku"],
+      selectedModel: "claude-3-5-sonnet-20241022",
+      availableModels: [
+        "claude-3-7-sonnet-latest",
+        "claude-3-5-sonnet-20241022",
+        "claude-3-5-haiku-20241022",
+        "claude-3-5-sonnet",
+      ],
     },
   ],
+  conversations: [
+    {
+      id: "conv_default",
+      agentId: "agent_aiko",
+      title: "New Conversation",
+      isPinned: false,
+      titleCustomized: false,
+      messageCount: 1,
+      lastMessagePreview: "Hello! I'm Aiko, your personal AI companion.",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  ],
+  activeConversationId: "conv_default",
+  conversationSidebarOpen: true,
+  pendingAttachments: [],
   memories: [
     {
       id: "mem_1",
@@ -1317,7 +1352,7 @@ export function useAppStore() {
         toolsRes,
         connsRes,
         memsRes,
-        msgsRes,
+        convsRes,
       ] = await Promise.all([
         apiRequest("/api/v1/agents").catch(() => null),
         apiRequest("/api/v1/skills").catch(() => null),
@@ -1325,7 +1360,7 @@ export function useAppStore() {
         apiRequest("/api/v1/tools").catch(() => null),
         apiRequest("/api/v1/providers/settings").catch(() => null),
         apiRequest("/api/v1/memories").catch(() => null),
-        apiRequest("/api/v1/chat/messages").catch(() => null),
+        apiRequest("/api/v1/conversations").catch(() => null),
       ]);
 
       if (agentsRes?.agents && agentsRes.agents.length > 0) {
@@ -1349,8 +1384,30 @@ export function useAppStore() {
       if (memsRes?.memories) {
         state.memories = memsRes.memories;
       }
-      if (msgsRes?.messages && msgsRes.messages.length > 0) {
-        state.messages = msgsRes.messages;
+
+      if (convsRes?.conversations && Array.isArray(convsRes.conversations)) {
+        state.conversations = convsRes.conversations;
+        const targetId =
+          state.conversations.find((c) => c.id === state.activeConversationId)
+            ?.id ||
+          state.conversations[0]?.id ||
+          null;
+        state.activeConversationId = targetId;
+        if (targetId) {
+          const msgsRes = await apiRequest(
+            `/api/v1/chat/messages?conversationId=${encodeURIComponent(targetId)}`,
+          ).catch(() => null);
+          if (msgsRes?.messages) {
+            state.messages = msgsRes.messages;
+          }
+        }
+      } else {
+        const msgsRes = await apiRequest("/api/v1/chat/messages").catch(
+          () => null,
+        );
+        if (msgsRes?.messages && msgsRes.messages.length > 0) {
+          state.messages = msgsRes.messages;
+        }
       }
     } catch {
       // Non-blocking fallback
@@ -1405,24 +1462,305 @@ export function useAppStore() {
     }
   }
 
+  const localConversationMessages = new Map<string, ChatMessage[]>();
+
+  function deriveLocalTitle(
+    prompt: string,
+    attachments: ChatAttachment[] = [],
+    maxLength = 52,
+  ): string {
+    const cleaned = prompt.replace(/\s+/g, " ").trim();
+    if (cleaned) {
+      return cleaned.length <= maxLength
+        ? cleaned
+        : `${cleaned.slice(0, maxLength - 3).trimEnd()}...`;
+    }
+    if (attachments.length > 0) {
+      const first = attachments[0]!;
+      return attachments.length === 1
+        ? first.name
+        : `${first.name} (+${attachments.length - 1})`;
+    }
+    return "New Conversation";
+  }
+
+  function upsertConversationSummary(conv: ConversationSummary): void {
+    const idx = state.conversations.findIndex((c) => c.id === conv.id);
+    if (idx === -1) {
+      state.conversations.unshift(conv);
+    } else {
+      state.conversations[idx] = { ...state.conversations[idx], ...conv };
+    }
+  }
+
+  function toggleConversationSidebar(open?: boolean): void {
+    state.conversationSidebarOpen =
+      typeof open === "boolean" ? open : !state.conversationSidebarOpen;
+  }
+
+  async function createConversation(options?: {
+    title?: string;
+    isPinned?: boolean;
+  }): Promise<ConversationSummary> {
+    if (state.activeConversationId) {
+      localConversationMessages.set(state.activeConversationId, [
+        ...state.messages,
+      ]);
+    }
+    const now = new Date().toISOString();
+    let created: ConversationSummary = {
+      id: `conv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      agentId: state.activeAgentId,
+      title: options?.title?.trim() || "New Conversation",
+      isPinned: Boolean(options?.isPinned),
+      titleCustomized: Boolean(options?.title?.trim()),
+      messageCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    if (state.isAuthenticated && !state.isGuest) {
+      try {
+        const res = await apiRequest("/api/v1/conversations", {
+          method: "POST",
+          body: JSON.stringify({
+            agentId: state.activeAgentId,
+            title: options?.title,
+            isPinned: options?.isPinned,
+          }),
+        });
+        if (res?.conversation) {
+          created = res.conversation;
+        }
+      } catch {
+        // Fallback to local thread if offline/test
+      }
+    }
+
+    upsertConversationSummary(created);
+    state.activeConversationId = created.id;
+    state.messages = [];
+    localConversationMessages.set(created.id, []);
+    state.chatError = null;
+    state.pendingToolConfirmations = [];
+    return created;
+  }
+
+  async function selectConversation(conversationId: string): Promise<void> {
+    if (!conversationId) return;
+    if (state.activeConversationId) {
+      localConversationMessages.set(state.activeConversationId, [
+        ...state.messages,
+      ]);
+    }
+    state.activeConversationId = conversationId;
+    state.chatError = null;
+    state.pendingToolConfirmations = [];
+
+    if (state.isAuthenticated && !state.isGuest) {
+      try {
+        const res = await apiRequest(
+          `/api/v1/chat/messages?conversationId=${encodeURIComponent(conversationId)}`,
+        );
+        if (Array.isArray(res?.messages)) {
+          state.messages = res.messages;
+          localConversationMessages.set(conversationId, [...res.messages]);
+          return;
+        }
+      } catch {
+        // Fall through to local cache
+      }
+    }
+
+    state.messages = [...(localConversationMessages.get(conversationId) || [])];
+  }
+
+  async function renameConversation(
+    conversationId: string,
+    title: string,
+  ): Promise<void> {
+    const clean = title.trim();
+    if (!clean) return;
+    const conv = state.conversations.find((c) => c.id === conversationId);
+    if (conv) {
+      conv.title = clean;
+      conv.titleCustomized = true;
+      conv.updatedAt = new Date().toISOString();
+    }
+
+    if (state.isAuthenticated && !state.isGuest) {
+      try {
+        const res = await apiRequest(
+          `/api/v1/conversations/${encodeURIComponent(conversationId)}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ title: clean }),
+          },
+        );
+        if (res?.conversation) {
+          upsertConversationSummary(res.conversation);
+        }
+      } catch {
+        // Non-blocking fallback
+      }
+    }
+  }
+
+  async function togglePinConversation(conversationId: string): Promise<void> {
+    const conv = state.conversations.find((c) => c.id === conversationId);
+    if (!conv) return;
+    const nextPinned = !conv.isPinned;
+    conv.isPinned = nextPinned;
+    conv.updatedAt = new Date().toISOString();
+
+    if (state.isAuthenticated && !state.isGuest) {
+      try {
+        const res = await apiRequest(
+          `/api/v1/conversations/${encodeURIComponent(conversationId)}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ isPinned: nextPinned }),
+          },
+        );
+        if (res?.conversation) {
+          upsertConversationSummary(res.conversation);
+        }
+      } catch {
+        // Non-blocking fallback
+      }
+    }
+  }
+
+  async function deleteConversation(conversationId: string): Promise<void> {
+    state.conversations = state.conversations.filter(
+      (c) => c.id !== conversationId,
+    );
+    localConversationMessages.delete(conversationId);
+
+    if (state.isAuthenticated && !state.isGuest) {
+      await apiRequest(
+        `/api/v1/conversations/${encodeURIComponent(conversationId)}`,
+        { method: "DELETE" },
+      ).catch(() => {});
+    }
+
+    if (state.activeConversationId === conversationId) {
+      const next = state.conversations[0];
+      if (next) {
+        await selectConversation(next.id);
+      } else {
+        await createConversation();
+      }
+    }
+  }
+
+  function addChatAttachment(att: ChatAttachment): void {
+    if (state.pendingAttachments.length >= 6) {
+      state.chatError = "Maximum 6 attachments per message.";
+      return;
+    }
+    state.pendingAttachments.push(att);
+  }
+
+  function removeChatAttachment(id: string): void {
+    state.pendingAttachments = state.pendingAttachments.filter(
+      (a) => a.id !== id,
+    );
+  }
+
+  function clearChatAttachments(): void {
+    state.pendingAttachments = [];
+  }
+
+  async function attachWebsiteUrl(rawUrl: string): Promise<ChatAttachment> {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) {
+      throw new Error("Website URL cannot be empty");
+    }
+    let normalized = trimmed;
+    if (!/^https?:\/\//i.test(normalized)) {
+      normalized = `https://${normalized}`;
+    }
+
+    if (state.isAuthenticated && !state.isGuest) {
+      const res = await apiRequest("/api/v1/chat/fetch-url", {
+        method: "POST",
+        body: JSON.stringify({ url: normalized }),
+      });
+      if (res?.attachment) {
+        addChatAttachment(res.attachment);
+        return res.attachment;
+      }
+    }
+
+    const parsed = new URL(normalized);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      throw new Error("Only http:// and https:// URLs are supported");
+    }
+    const fallbackAtt: ChatAttachment = {
+      id: `att_url_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      kind: "url",
+      name: parsed.hostname,
+      url: parsed.toString(),
+      mimeType: "text/html",
+    };
+    addChatAttachment(fallbackAtt);
+    return fallbackAtt;
+  }
+
   // --- Real Chat & Companion Runtime Actions ---
   async function sendChatMessage(
     customContent?: string,
     confirmedToolCallIds?: string[],
   ) {
-    const content = (customContent || state.chatInput || "").trim();
-    if (!content || state.chatSending) return;
+    const attachments =
+      !confirmedToolCallIds || confirmedToolCallIds.length === 0
+        ? [...state.pendingAttachments]
+        : [];
+    const rawText = (customContent ?? state.chatInput ?? "").trim();
+    if ((!rawText && attachments.length === 0) || state.chatSending) return;
+
+    const content =
+      rawText ||
+      `[Attached ${attachments.map((a) => `${a.kind}: ${a.name}`).join(", ")}]`;
+
+    if (!state.activeConversationId) {
+      await createConversation({
+        title: deriveLocalTitle(rawText, attachments),
+      });
+    }
+    const currentConvId = state.activeConversationId!;
 
     if (!confirmedToolCallIds || confirmedToolCallIds.length === 0) {
       state.chatInput = "";
+      state.pendingAttachments = [];
       state.pendingToolConfirmations = [];
       state.messages.push({
         id: `msg_u_${Date.now()}`,
+        conversationId: currentConvId,
         role: "user",
         content,
+        attachments: attachments.length > 0 ? attachments : undefined,
         timestamp: new Date().toISOString(),
         status: "complete",
       });
+
+      const activeConv = state.conversations.find(
+        (c) => c.id === currentConvId,
+      );
+      if (activeConv) {
+        if (
+          !activeConv.titleCustomized &&
+          (activeConv.title === "New Conversation" ||
+            activeConv.title === "Default Conversation")
+        ) {
+          activeConv.title = deriveLocalTitle(rawText, attachments);
+        }
+        activeConv.messageCount = state.messages.length;
+        activeConv.lastMessagePreview = content.slice(0, 90);
+        activeConv.updatedAt = new Date().toISOString();
+      }
+      localConversationMessages.set(currentConvId, [...state.messages]);
     }
 
     state.lastChatPrompt = content;
@@ -1435,6 +1773,7 @@ export function useAppStore() {
 
     const assistantBubble: ChatMessage = {
       id: `msg_stream_${requestId}`,
+      conversationId: currentConvId,
       role: "assistant",
       content: "",
       timestamp: new Date().toISOString(),
@@ -1455,7 +1794,9 @@ export function useAppStore() {
 
       const payload = {
         requestId,
-        message: content,
+        conversationId: currentConvId,
+        message: rawText || content,
+        attachments: attachments.length > 0 ? attachments : undefined,
         agentId: state.activeAgentId,
         model: activeAgent?.preferredModel,
         provider: activeAgent?.preferredProvider,
@@ -1488,7 +1829,14 @@ export function useAppStore() {
             const frame = buffer.slice(0, sep);
             buffer = buffer.slice(sep + 2);
             processSseEventBlock(frame, (ev, data) => {
-              if (ev === "delta" && data?.kind === "text_delta" && data.text) {
+              if (ev === "meta" && data?.conversation) {
+                upsertConversationSummary(data.conversation);
+                state.activeConversationId = data.conversation.id;
+              } else if (
+                ev === "delta" &&
+                data?.kind === "text_delta" &&
+                data.text
+              ) {
                 assistantBubble.content += String(data.text);
               } else if (ev === "tool_confirmation_required") {
                 state.pendingToolConfirmations =
@@ -1499,6 +1847,9 @@ export function useAppStore() {
                 assistantBubble.content = data.message.content;
                 assistantBubble.timestamp = data.message.timestamp;
                 assistantBubble.status = "complete";
+                if (data.conversation) {
+                  upsertConversationSummary(data.conversation);
+                }
                 if (data.pendingConfirmations) {
                   state.pendingToolConfirmations = data.pendingConfirmations;
                 }
@@ -1520,6 +1871,9 @@ export function useAppStore() {
           body: JSON.stringify(payload),
           signal: activeChatAbortController.signal,
         });
+        if (jsonRes?.conversation) {
+          upsertConversationSummary(jsonRes.conversation);
+        }
         if (jsonRes?.message) {
           state.messages.push(jsonRes.message);
         }
@@ -1548,12 +1902,14 @@ export function useAppStore() {
       state.chatError = err.message || "Failed to generate response";
       state.messages.push({
         id: `msg_err_${Date.now()}`,
+        conversationId: currentConvId,
         role: "assistant",
         content: `[Error: ${state.chatError}]`,
         timestamp: new Date().toISOString(),
         status: "error",
       });
     } finally {
+      localConversationMessages.set(currentConvId, [...state.messages]);
       activeChatAbortController = null;
       state.activeChatRequestId = null;
       state.chatSending = false;
@@ -1636,14 +1992,19 @@ export function useAppStore() {
   }
 
   async function clearChatMessages() {
+    const convId = state.activeConversationId;
     try {
-      await apiRequest("/api/v1/chat/clear", { method: "POST", body: "{}" });
+      await apiRequest("/api/v1/chat/clear", {
+        method: "POST",
+        body: JSON.stringify(convId ? { conversationId: convId } : {}),
+      });
     } catch {
       // fallback
     }
     state.messages = [
       {
         id: `msg_welcome_${Date.now()}`,
+        conversationId: convId || undefined,
         role: "assistant",
         content:
           "Conversation history cleared. I'm ready for new instructions or questions!",
@@ -1651,6 +2012,9 @@ export function useAppStore() {
         status: "complete",
       },
     ];
+    if (convId) {
+      localConversationMessages.set(convId, [...state.messages]);
+    }
   }
 
   // --- Agent & Personalization Actions ---
@@ -2080,6 +2444,16 @@ export function useAppStore() {
     exitGuestPreview,
     // Companion & Chat exports
     fetchCompanionData,
+    toggleConversationSidebar,
+    createConversation,
+    selectConversation,
+    renameConversation,
+    togglePinConversation,
+    deleteConversation,
+    addChatAttachment,
+    removeChatAttachment,
+    clearChatAttachments,
+    attachWebsiteUrl,
     sendChatMessage,
     cancelChatGeneration,
     confirmToolExecution,

@@ -1,4 +1,5 @@
 ---
+id: FEAT-010-VRM-STAGE
 title: "Avatar Stage & VRM Rendering Architecture"
 domain: features
 owner: application-developer

@@ -52,6 +52,21 @@ erDiagram
 - Base Identity Tables (Migration 001): `users`, `user_profiles`, `sessions`, `password_reset_tokens`, `user_secrets_vault`, `audit_logs`.
 - Companion Domain Tables (Migration 002): `agents`, `skills`, `agent_skills`, `rules`, `tools`, `agent_tools`, `memories`, `conversations`, `chat_messages`, `user_provider_settings`.
 
-## Related Documents
-- [`docs/data/database-design.md`](../../docs/data/database-design.md)
-- [`docs/data/data-dictionary.md`](../../docs/data/data-dictionary.md)
+## Traceability & Cross-References
+
+### Related Features
+- **`F-001`** (Account Security & Identity) — [`FEAT-001` | `docs/features/F01-account-security/SPEC.md`](../../docs/features/F01-account-security/SPEC.md)
+- **`F-005`** (Agent Persona & System Instructions) — [`FEAT-005` | `docs/features/F05-agent-persona/SPEC.md`](../../docs/features/F05-agent-persona/SPEC.md)
+- **`F-006`** (Chat, Conversation Manager & Multimodal Runtime) — [`FEAT-006` | `docs/features/F06-chat-conversation/SPEC.md`](../../docs/features/F06-chat-conversation/SPEC.md)
+- **`F-007`** (Memory Vault & Hybrid Retrieval) — [`FEAT-007` | `docs/features/F07-memory/SPEC.md`](../../docs/features/F07-memory/SPEC.md)
+
+### Related Documents
+- **`DATA-DESIGN`** (SQLite Relational Schema Design) — [`docs/data/database-design.md`](../../docs/data/database-design.md)
+- **`DATA-DICT`** (SQLite Tables Data Dictionary) — [`docs/data/data-dictionary.md`](../../docs/data/data-dictionary.md)
+- **`DATA-MIGRATIONS`** (Schema Migration Strategy) — [`docs/data/migrations.md`](../../docs/data/migrations.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/server/database.ts`](../../apps/desktop/electron/server/database.ts)
+- **Code**: [`apps/desktop/electron/server/companion-repository.ts`](../../apps/desktop/electron/server/companion-repository.ts)
+- **Test**: [`apps/desktop/tests/companion-storage.spec.ts`](../../apps/desktop/tests/companion-storage.spec.ts)
+- **Test**: [`apps/desktop/tests/conversation-manager.spec.ts`](../../apps/desktop/tests/conversation-manager.spec.ts)

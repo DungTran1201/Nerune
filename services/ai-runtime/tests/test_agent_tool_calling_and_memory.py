@@ -52,6 +52,7 @@ class TwoTurnToolAdapter(ProviderAdapter):
                         callId="call_expr_1",
                         name="avatar_expression",
                         arguments={"expression": "happy"},
+                        thoughtSignature="sig_langgraph_roundtrip",
                     )
                 ],
                 usage=TokenUsage(promptTokens=10, completionTokens=5, totalTokens=15),
@@ -155,6 +156,11 @@ def test_agent_runner_tool_loop_with_typescript_confirmation():
         assert len(out["toolExecutions"]) == 1
         assert out["toolExecutions"][0]["success"] is True
         assert "espresso coffee" in adapter.captured_requests[0].system_prompt
+        # Verify LangGraph + LangChain round-trip preserved Gemini thoughtSignature on Turn 2
+        turn2_assistant = next(
+            m for m in adapter.captured_requests[1].messages if m.role == "assistant"
+        )
+        assert turn2_assistant.toolCalls[0].thoughtSignature == "sig_langgraph_roundtrip"
 
         # Now verify confirmation_required pauses cleanly instead of forcing execution
         transport2 = RecordingTransport()

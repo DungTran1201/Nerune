@@ -157,3 +157,230 @@ def test_anthropic_streaming_text_and_tool_use():
         assert res.usage and res.usage.totalTokens == 29
 
     asyncio.run(run())
+
+
+def test_gemini_strips_default_from_tool_schema_and_distinguishes_400_from_401() -> None:
+    from ycw_runtime.protocol.models import ToolParameterSchema, ToolSpec
+    from ycw_runtime.providers.base import ProviderError
+
+    tools = [
+        ToolSpec(
+            id="t_expr",
+            name="avatar_expression",
+            description="Change avatar expression",
+            parameters={
+                "intensity": ToolParameterSchema(
+                    type="number",
+                    description="Intensity scale",
+                    required=False,
+                    default=1.0,
+                )
+            },
+        )
+    ]
+
+    async def run():
+        captured_payload: dict = {}
+        mode = "ok"
+
+        async def handler(http_req: httpx.Request) -> httpx.Response:
+            if http_req.method == "GET":
+                return httpx.Response(200, json={"models": []})
+            captured_payload.update(json.loads(http_req.read().decode("utf-8")))
+            if mode == "bad_schema":
+                return httpx.Response(
+                    400,
+                    json={
+                        "error": {
+                            "code": 400,
+                            "message": "Unknown field in payload",
+                            "status": "INVALID_ARGUMENT",
+                        }
+                    },
+                )
+            if mode == "bad_key":
+                return httpx.Response(
+                    400,
+                    json={
+                        "error": {
+                            "code": 400,
+                            "message": "API key not valid. Please pass a valid API key.",
+                            "status": "INVALID_ARGUMENT",
+                        }
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [
+                        {
+                            "content": {"parts": [{"text": "Schema ok"}]},
+                            "finishReason": "STOP",
+                        }
+                    ]
+                },
+            )
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        adapter = GeminiProviderAdapter()
+
+        # 1. Empty model name must fail fast (no hardcoded gemini-2.5 fallback)
+        try:
+            await adapter.generate_chat(
+                client,
+                "AIzaSyValidTestKey1234",
+                ProviderChatRequest(
+                    model="",
+                    messages=[ChatMessageItem(role="user", content="Hi")],
+                ),
+                stream=False,
+            )
+            assert False, "Expected ProviderError on empty model"
+        except ProviderError as err:
+            assert err.code == "invalid_request"
+            assert err.http_status == 400
+
+        # 2. test_connection returns real list without phantom fallback models
+        conn = await adapter.test_connection(client, "AIzaSyValidTestKey1234")
+        assert conn["success"] is True
+        assert conn["availableModels"] == []
+
+        # 3. Verify ChatGoogleGenerativeAI strips 'default' cleanly from functionDeclarations
+        res = await adapter.generate_chat(
+            client,
+            "AIzaSyValidTestKey1234",
+            ProviderChatRequest(
+                model="gemini-3.5-flash-lite",
+                messages=[ChatMessageItem(role="user", content="Hi")],
+                tools=tools,
+            ),
+            stream=False,
+        )
+        assert res.content == "Schema ok"
+        prop = captured_payload["tools"][0]["functionDeclarations"][0]["parameters"]["properties"]["intensity"]
+        assert "default" not in prop
+        assert "1.0" in prop["description"]
+
+        # 4. Non-auth HTTP 400 INVALID_ARGUMENT must map to 400 invalid_request (NOT 401 provider_auth_error)
+        mode = "bad_schema"
+        try:
+            await adapter.generate_chat(
+                client,
+                "AIzaSyValidTestKey1234",
+                ProviderChatRequest(
+                    model="gemini-3.5-flash-lite",
+                    messages=[ChatMessageItem(role="user", content="Hi")],
+                ),
+                stream=False,
+            )
+            assert False, "Expected ProviderError"
+        except ProviderError as err:
+            assert err.code == "invalid_request"
+            assert err.http_status == 400
+
+        # 5. Actual API key invalid on HTTP 400 still maps to 401 provider_auth_error
+        mode = "bad_key"
+        try:
+            await adapter.generate_chat(
+                client,
+                "AIzaSyInvalidKey1234",
+                ProviderChatRequest(
+                    model="gemini-3.5-flash-lite",
+                    messages=[ChatMessageItem(role="user", content="Hi")],
+                ),
+                stream=False,
+            )
+            assert False, "Expected ProviderError"
+        except ProviderError as err:
+            assert err.code == "provider_auth_error"
+            assert err.http_status == 401
+
+        # 6. [MT-GEM-ERR-429] Quota / rate limit 429 maps cleanly with retryable=True
+        from ycw_runtime.providers.gemini import map_gemini_exception
+
+        quota_exc = RuntimeError("RESOURCE_EXHAUSTED: Quota exceeded for requests")
+        setattr(quota_exc, "status_code", 429)
+        mapped_429 = map_gemini_exception(quota_exc)
+        assert mapped_429.code == "rate_limit_exceeded"
+        assert mapped_429.http_status == 429
+        assert mapped_429.retryable is True
+
+        await client.aclose()
+
+    asyncio.run(run())
+
+
+def test_gemini_preserves_thought_signature_and_skips_thought_parts():
+    async def run():
+        seen_turn2_body: dict = {}
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            body_json = json.loads(request.read().decode("utf-8"))
+            if "streamGenerateContent" in str(request.url):
+                sse_body = (
+                    'data: {"candidates":[{"content":{"parts":[{"text":"Internal reasoning","thought":true},{"functionCall":{"name":"avatar_expression","args":{"expression":"happy"}},"thoughtSignature":"c2lnX3h5el85OTk="}]}}]}\n\n'
+                ).encode("utf-8")
+                return httpx.Response(
+                    200, content=sse_body, headers={"content-type": "text/event-stream"}
+                )
+            seen_turn2_body.update(body_json)
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [
+                        {
+                            "content": {"parts": [{"text": "Done!"}]},
+                            "finishReason": "STOP",
+                        }
+                    ]
+                },
+            )
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        adapter = GeminiProviderAdapter()
+        res = await adapter.generate_chat(
+            client,
+            "AIzaDummy",
+            ProviderChatRequest(
+                model="gemini-3.5-flash-lite",
+                messages=[ChatMessageItem(role="user", content="hello")],
+            ),
+            stream=True,
+        )
+
+        # Internal thought parts must not leak into user-visible reply text
+        assert res.content == ""
+        assert len(res.tool_calls) == 1
+        assert res.tool_calls[0].thoughtSignature == "c2lnX3h5el85OTk="
+
+        # Turn 2 via ChatGoogleGenerativeAI MUST attach thoughtSignature to the functionCall part
+        res2 = await adapter.generate_chat(
+            client,
+            "AIzaDummy",
+            ProviderChatRequest(
+                model="gemini-3.5-flash-lite",
+                messages=[
+                    ChatMessageItem(role="user", content="hello"),
+                    ChatMessageItem(
+                        role="assistant",
+                        content="",
+                        toolCalls=res.tool_calls,
+                    ),
+                    ChatMessageItem(
+                        role="tool",
+                        toolCallId=res.tool_calls[0].callId,
+                        toolName="avatar_expression",
+                        content='{"applied": true}',
+                    ),
+                ],
+            ),
+            stream=False,
+        )
+        await client.aclose()
+
+        assert res2.content == "Done!"
+        model_parts = seen_turn2_body["contents"][1]["parts"]
+        assert model_parts[0]["functionCall"]["name"] == "avatar_expression"
+        assert model_parts[0]["thoughtSignature"] == "c2lnX3h5el85OTk="
+
+    asyncio.run(run())

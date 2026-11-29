@@ -8,6 +8,11 @@ import sys
 import threading
 from typing import Any, BinaryIO
 
+try:
+    import orjson as _orjson
+except Exception:  # pragma: no cover - optional fast serializer
+    _orjson = None  # type: ignore
+
 from .models import PROTOCOL_VERSION, MessageType, ProtocolEnvelope
 
 
@@ -28,10 +33,11 @@ class NdjsonTransport:
         self._closed = False
 
     async def write_frame(self, envelope: ProtocolEnvelope) -> None:
-        line = (
-            json.dumps(envelope.model_dump(mode="json"), ensure_ascii=False)
-            + "\n"
-        ).encode("utf-8")
+        payload = envelope.model_dump(mode="json")
+        if _orjson is not None:
+            line = _orjson.dumps(payload) + b"\n"
+        else:
+            line = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
         async with self._write_lock:
             if self._closed:
                 return
@@ -55,7 +61,7 @@ class NdjsonTransport:
         )
         await self.write_frame(env)
 
-    async def iter_lines(self, max_line_bytes: int = 2 * 1024 * 1024):
+    async def iter_lines(self, max_line_bytes: int = 16 * 1024 * 1024):
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=256)
 

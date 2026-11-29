@@ -1,4 +1,5 @@
 ---
+id: DISC-FINAL-REPORT
 title: "YourCustomWaifu — Repository Restructuring & Engineering Governance Final Report"
 domain: discovery
 owner: system-architect

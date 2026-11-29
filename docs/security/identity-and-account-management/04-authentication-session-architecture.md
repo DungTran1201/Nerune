@@ -1,4 +1,5 @@
 ---
+id: SEC-IAM-04
 title: "04. Authentication & Session Architecture"
 domain: security
 owner: security-engineer

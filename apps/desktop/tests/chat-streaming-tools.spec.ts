@@ -333,4 +333,43 @@ describe("Phase 01 Streaming, Cancellation, Concurrency & Structured Tool Loop",
 
     await Promise.all([req1, req2]);
   });
+
+  it("[IT-CHAT-EMPTY-01][IT-CHAT-URL-01][SEC-SSRF-01] rejects empty messages (400) and gracefully ignores SSRF links pasted directly inside prompt", async () => {
+    const emptyRes = await fetch(
+      `http://127.0.0.1:${port}/api/v1/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionToken}`,
+        },
+        body: JSON.stringify({ message: "   ", attachments: [] }),
+      },
+    );
+    expect(emptyRes.status).toBe(400);
+    const emptyJson = (await emptyRes.json()) as any;
+    expect(emptyJson.error).toBe("empty_message");
+
+    // Inline SSRF-targeted loopback URL inside prompt must be safely skipped without failing chat turn (200 OK)
+    const ssrfPromptRes = await fetch(
+      `http://127.0.0.1:${port}/api/v1/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionToken}`,
+        },
+        body: JSON.stringify({
+          message: "Check http://127.0.0.1:9999/internal-secret please",
+        }),
+      },
+    );
+    expect(ssrfPromptRes.status).toBe(200);
+    const ssrfJson = (await ssrfPromptRes.json()) as any;
+    expect(ssrfJson.userMessage.content).toContain(
+      "http://127.0.0.1:9999/internal-secret",
+    );
+    expect(ssrfJson.userMessage.attachments || []).toHaveLength(0);
+    expect(ssrfJson.message.content).toContain("Normal reply to:");
+  });
 });

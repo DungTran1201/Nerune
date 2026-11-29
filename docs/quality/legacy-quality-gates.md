@@ -1,4 +1,5 @@
 ---
+id: QA-LEGACY-GATES
 title: "Quality Gates and Testing Strategy"
 domain: quality
 owner: qa-engineer

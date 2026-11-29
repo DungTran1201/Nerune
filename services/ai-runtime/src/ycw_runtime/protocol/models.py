@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any, Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 PROTOCOL_VERSION = "1.0"
 
@@ -54,14 +54,33 @@ class StructuredToolCall(StrictModel):
     callId: str
     name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
+    thoughtSignature: str | None = None
+
+
+class ChatAttachmentItem(StrictModel):
+    id: str
+    kind: Literal["text", "image", "audio", "url"]
+    name: str
+    mimeType: str | None = None
+    sizeBytes: int | None = None
+    textContent: str | None = None
+    dataBase64: str | None = None
+    url: str | None = None
+    excerpt: str | None = None
 
 
 class ChatMessageItem(StrictModel):
     role: Literal["system", "user", "assistant", "tool"]
     content: str = ""
+    attachments: list[ChatAttachmentItem] = Field(default_factory=list)
     toolCallId: str | None = None
     toolName: str | None = None
     toolCalls: list[StructuredToolCall] | None = None
+
+    @field_validator("attachments", mode="before")
+    @classmethod
+    def _coerce_none_attachments(cls, v: Any) -> Any:
+        return [] if v is None else v
 
 
 class AgentSpec(StrictModel):
@@ -120,9 +139,10 @@ class ChatRequestPayload(StrictModel):
     model: str
     apiKey: str = Field(min_length=1)
     baseUrl: str | None = None
-    userMessage: str = Field(min_length=1)
+    userMessage: str = ""
     systemPrompt: str | None = None
     history: list[ChatMessageItem] = Field(default_factory=list)
+    attachments: list[ChatAttachmentItem] = Field(default_factory=list)
     agent: AgentSpec
     rules: list[RuleSpec] = Field(default_factory=list)
     skills: list[SkillSpec] = Field(default_factory=list)

@@ -313,6 +313,32 @@ export interface MemoryItem {
   agentId?: string;
 }
 
+export type ChatAttachmentKind = "text" | "image" | "audio" | "url";
+
+export interface ChatAttachment {
+  id: string;
+  kind: ChatAttachmentKind;
+  name: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  textContent?: string;
+  dataBase64?: string;
+  url?: string;
+  excerpt?: string;
+}
+
+export interface ConversationSummary {
+  id: string;
+  agentId?: string;
+  title: string;
+  isPinned: boolean;
+  titleCustomized: boolean;
+  messageCount: number;
+  lastMessagePreview?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant" | "system";
@@ -321,6 +347,7 @@ export interface ChatMessage {
   agentId?: string;
   conversationId?: string;
   status?: "sending" | "streaming" | "complete" | "error";
+  attachments?: ChatAttachment[];
 }
 
 export const AI_RUNTIME_PROTOCOL_VERSION = "1.0" as const;
@@ -368,6 +395,8 @@ export interface StructuredToolCall {
   callId: string;
   name: string;
   arguments: Record<string, unknown>;
+  /** Opaque Gemini thinking-model signature required when replaying functionCall parts in subsequent turns. */
+  thoughtSignature?: string;
 }
 
 export interface ToolExecutionSummary {

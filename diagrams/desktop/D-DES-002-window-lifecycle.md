@@ -70,5 +70,19 @@ stateDiagram-v2
 - Stage State: Visible, hidden, or click-through without terminating runtime.
 - App Quitting: Only explicit Tray Quit tears down windows, server, SQLite, and sidecar.
 
-## Related Documents
-- [`docs/features/F10-avatar-stage/WINDOW-LIFECYCLE.md`](../../docs/features/F10-avatar-stage/WINDOW-LIFECYCLE.md)
+## Traceability & Cross-References
+
+### Related Features
+- **`F-010`** (Independent VRM Avatar Stage & Menubar Notch) — [`FEAT-010` | `docs/features/F10-avatar-stage/SPEC.md`](../../docs/features/F10-avatar-stage/SPEC.md)
+
+### Related Documents
+- **`FEAT-010-WINDOW-LIFECYCLE`** (Desktop Window Lifecycle Specification) — [`docs/features/F10-avatar-stage/WINDOW-LIFECYCLE.md`](../../docs/features/F10-avatar-stage/WINDOW-LIFECYCLE.md)
+- **`FEAT-010-VRM-STAGE`** (Avatar Stage & VRM Rendering Architecture) — [`docs/features/F10-avatar-stage/VRM-STAGE.md`](../../docs/features/F10-avatar-stage/VRM-STAGE.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/main/index.ts`](../../apps/desktop/electron/main/index.ts)
+- **Code**: [`apps/desktop/electron/main/menubar-notch.ts`](../../apps/desktop/electron/main/menubar-notch.ts)
+- **Code**: [`apps/desktop/electron/main/platform-glass.ts`](../../apps/desktop/electron/main/platform-glass.ts)
+- **Code**: [`apps/desktop/src/avatar-stage/stage-main.ts`](../../apps/desktop/src/avatar-stage/stage-main.ts)
+- **Test**: [`apps/desktop/tests/stage-lifecycle.spec.ts`](../../apps/desktop/tests/stage-lifecycle.spec.ts)
+- **Test**: [`apps/desktop/tests/menubar-notch.spec.ts`](../../apps/desktop/tests/menubar-notch.spec.ts)

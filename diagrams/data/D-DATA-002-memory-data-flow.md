@@ -34,6 +34,17 @@ flowchart LR
 - CompanionRepository: Stores, updates, deletes, and timestamps `last_recalled_at` strictly in SQLite.
 - MemoryRetriever: Ranks candidates in memory and enforces `maxChars` token/character bounds.
 
-## Related Documents
-- [`docs/data/data-architecture.md`](../../docs/data/data-architecture.md)
-- [`docs/features/F07-memory/SPEC.md`](../../docs/features/F07-memory/SPEC.md)
+## Traceability & Cross-References
+
+### Related Features
+- **`F-007`** (Memory Vault & Hybrid Retrieval) — [`FEAT-007` | `docs/features/F07-memory/SPEC.md`](../../docs/features/F07-memory/SPEC.md)
+
+### Related Documents
+- **`AI-MEMORY`** (Hybrid Memory Retrieval & Context Compression) — [`docs/ai/memory/hybrid-retrieval.md`](../../docs/ai/memory/hybrid-retrieval.md)
+- **`FEAT-007`** (F07 — Memory and Privacy) — [`docs/features/F07-memory/SPEC.md`](../../docs/features/F07-memory/SPEC.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/server/companion-repository.ts`](../../apps/desktop/electron/server/companion-repository.ts)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/memory/retriever.py`](../../services/ai-runtime/src/ycw_runtime/memory/retriever.py)
+- **Test**: [`apps/desktop/tests/companion-memory.spec.ts`](../../apps/desktop/tests/companion-memory.spec.ts)
+- **Test**: [`services/ai-runtime/tests/test_agent_tool_calling_and_memory.py`](../../services/ai-runtime/tests/test_agent_tool_calling_and_memory.py)

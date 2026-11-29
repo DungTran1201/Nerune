@@ -1,5 +1,6 @@
 import type {
   AIProviderId,
+  ChatAttachment,
   StructuredToolCall,
   TokenUsage,
   ToolDefinition,
@@ -15,6 +16,7 @@ export interface ProviderTestResult {
 export interface ChatCompletionMessage {
   role: "user" | "assistant" | "system" | "tool";
   content: string;
+  attachments?: ChatAttachment[];
   toolCallId?: string;
   toolName?: string;
   toolCalls?: StructuredToolCall[];
@@ -144,6 +146,32 @@ function processSseFrame(
   }
 }
 
+function formatAttachmentTextContext(
+  attachments: ChatAttachment[] | undefined,
+  includeBinaryNotes: boolean,
+): string {
+  if (!attachments || attachments.length === 0) return "";
+  const sections: string[] = [];
+  for (const att of attachments) {
+    if (att.kind === "text" && att.textContent) {
+      sections.push(`[Attached Text File: ${att.name}]\n${att.textContent}`);
+    } else if (att.kind === "url" && att.url) {
+      const snippet = att.excerpt ? `\n${att.excerpt}` : "";
+      sections.push(`[Referenced Website: ${att.name} (${att.url})]${snippet}`);
+    } else if (includeBinaryNotes && att.kind === "audio") {
+      sections.push(
+        `[Attached Audio File: ${att.name}${att.mimeType ? ` (${att.mimeType})` : ""}${typeof att.sizeBytes === "number" ? `, ${Math.round(att.sizeBytes / 1024)} KB` : ""}]`,
+      );
+    } else if (
+      !att.dataBase64 &&
+      (att.kind === "image" || att.kind === "audio")
+    ) {
+      sections.push(`[Attached ${att.kind}: ${att.name}]`);
+    }
+  }
+  return sections.join("\n\n");
+}
+
 function buildGeminiContents(messages: ChatCompletionMessage[]): any[] {
   const contents: any[] = [];
   for (const msg of messages) {
@@ -164,8 +192,26 @@ function buildGeminiContents(messages: ChatCompletionMessage[]): any[] {
     }
 
     const parts: any[] = [];
-    if (msg.content) {
-      parts.push({ text: msg.content });
+    const attText = formatAttachmentTextContext(msg.attachments, false);
+    const combinedText = [msg.content, attText].filter(Boolean).join("\n\n");
+    if (combinedText) {
+      parts.push({ text: combinedText });
+    }
+    if (msg.attachments) {
+      for (const att of msg.attachments) {
+        if (
+          (att.kind === "image" || att.kind === "audio") &&
+          att.dataBase64 &&
+          att.mimeType
+        ) {
+          parts.push({
+            inlineData: {
+              mimeType: att.mimeType,
+              data: att.dataBase64,
+            },
+          });
+        }
+      }
     }
     if (msg.role === "assistant" && msg.toolCalls && msg.toolCalls.length > 0) {
       for (const tc of msg.toolCalls) {
@@ -174,6 +220,9 @@ function buildGeminiContents(messages: ChatCompletionMessage[]): any[] {
             name: sanitizeToolFunctionName(tc.name),
             args: tc.arguments,
           },
+          ...(tc.thoughtSignature
+            ? { thoughtSignature: tc.thoughtSignature }
+            : {}),
         });
       }
     }
@@ -200,7 +249,8 @@ function buildGeminiPayload(req: ChatCompletionRequest): any {
         functionDeclarations: req.tools.map((t) => ({
           name: sanitizeToolFunctionName(t.name),
           description: t.description,
-          parameters: toToolJsonSchema(t.parameters),
+          // Google Gemini v1beta Schema rejects JSON Schema "default" property
+          parameters: toToolJsonSchema(t.parameters, { includeDefault: false }),
         })),
       },
     ];
@@ -248,7 +298,26 @@ function buildOpenAiMessages(req: ChatCompletionRequest): any[] {
         })),
       });
     } else {
-      messages.push({ role: msg.role, content: msg.content });
+      const attText = formatAttachmentTextContext(msg.attachments, true);
+      const combinedText = [msg.content, attText].filter(Boolean).join("\n\n");
+      const mediaBlocks = (msg.attachments || [])
+        .filter((a) => a.kind === "image" && a.dataBase64 && a.mimeType)
+        .map((a) => ({
+          type: "image_url",
+          image_url: { url: `data:${a.mimeType};base64,${a.dataBase64}` },
+        }));
+
+      if (mediaBlocks.length > 0) {
+        messages.push({
+          role: msg.role,
+          content: [
+            ...(combinedText ? [{ type: "text", text: combinedText }] : []),
+            ...mediaBlocks,
+          ],
+        });
+      } else {
+        messages.push({ role: msg.role, content: combinedText });
+      }
     }
   }
   return messages;
@@ -288,7 +357,30 @@ function buildAnthropicMessages(messages: ChatCompletionMessage[]): any[] {
       }
       out.push({ role: "assistant", content: blocks });
     } else {
-      out.push({ role: msg.role, content: msg.content });
+      const attText = formatAttachmentTextContext(msg.attachments, true);
+      const combinedText = [msg.content, attText].filter(Boolean).join("\n\n");
+      const mediaBlocks = (msg.attachments || [])
+        .filter((a) => a.kind === "image" && a.dataBase64 && a.mimeType)
+        .map((a) => ({
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: a.mimeType,
+            data: a.dataBase64,
+          },
+        }));
+
+      if (mediaBlocks.length > 0) {
+        out.push({
+          role: msg.role,
+          content: [
+            ...(combinedText ? [{ type: "text", text: combinedText }] : []),
+            ...mediaBlocks,
+          ],
+        });
+      } else {
+        out.push({ role: msg.role, content: combinedText });
+      }
     }
   }
   return out;
@@ -297,6 +389,17 @@ function buildAnthropicMessages(messages: ChatCompletionMessage[]): any[] {
 // ==========================================
 // GOOGLE GEMINI ADAPTER
 // ==========================================
+function requireGeminiModelName(model: string): string {
+  const clean = (model || "").trim().replace(/^models\//, "");
+  if (!clean) {
+    const err: any = new Error("Gemini model name is required");
+    err.code = "invalid_request";
+    err.httpStatus = 400;
+    throw err;
+  }
+  return clean;
+}
+
 export class GeminiAdapter implements ModelProviderAdapter {
   public readonly provider = "gemini" as const;
   private readonly baseUrl: string;
@@ -358,10 +461,7 @@ export class GeminiAdapter implements ModelProviderAdapter {
 
       return {
         success: true,
-        availableModels:
-          modelsList.length > 0
-            ? modelsList
-            : ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+        availableModels: modelsList,
       };
     } catch (err: any) {
       return {
@@ -378,10 +478,7 @@ export class GeminiAdapter implements ModelProviderAdapter {
     apiKey: string,
     req: ChatCompletionRequest,
   ): Promise<ChatCompletionResponse> {
-    const cleanModel = (req.model || "gemini-2.5-flash").replace(
-      /^models\//,
-      "",
-    );
+    const cleanModel = requireGeminiModelName(req.model);
     const url = `${this.baseUrl}/v1beta/models/${cleanModel}:generateContent`;
     const payload = buildGeminiPayload(req);
 
@@ -409,14 +506,16 @@ export class GeminiAdapter implements ModelProviderAdapter {
 
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
-      if (typeof part?.text === "string") {
+      if (typeof part?.text === "string" && !part?.thought) {
         textParts.push(part.text);
       }
       if (part?.functionCall?.name) {
+        const sig = part.thoughtSignature || part.thought_signature;
         toolCalls.push({
           callId: `gemini_call_${i}_${Date.now()}`,
           name: String(part.functionCall.name),
           arguments: safeParseJsonObject(part.functionCall.args),
+          ...(typeof sig === "string" && sig ? { thoughtSignature: sig } : {}),
         });
       }
     }
@@ -450,10 +549,7 @@ export class GeminiAdapter implements ModelProviderAdapter {
     req: ChatCompletionRequest,
     onDelta: StreamDeltaCallback,
   ): Promise<ChatCompletionResponse> {
-    const cleanModel = (req.model || "gemini-2.5-flash").replace(
-      /^models\//,
-      "",
-    );
+    const cleanModel = requireGeminiModelName(req.model);
     const url = `${this.baseUrl}/v1beta/models/${cleanModel}:streamGenerateContent?alt=sse`;
     const payload = buildGeminiPayload(req);
 
@@ -497,15 +593,23 @@ export class GeminiAdapter implements ModelProviderAdapter {
           ? candidate.content.parts
           : [];
         for (const part of parts) {
-          if (typeof part?.text === "string" && part.text.length > 0) {
+          if (
+            typeof part?.text === "string" &&
+            part.text.length > 0 &&
+            !part?.thought
+          ) {
             content += part.text;
             onDelta({ text: part.text });
           }
           if (part?.functionCall?.name) {
+            const sig = part.thoughtSignature || part.thought_signature;
             toolCalls.push({
               callId: `gemini_call_${toolCalls.length}_${Date.now()}`,
               name: String(part.functionCall.name),
               arguments: safeParseJsonObject(part.functionCall.args),
+              ...(typeof sig === "string" && sig
+                ? { thoughtSignature: sig }
+                : {}),
             });
           }
         }
@@ -594,7 +698,8 @@ export class OpenAIAdapter implements ModelProviderAdapter {
                 id &&
                 (id.startsWith("gpt-") ||
                   id.startsWith("o1") ||
-                  id.startsWith("o3")),
+                  id.startsWith("o3") ||
+                  id.startsWith("o4")),
             )
         : [];
 
@@ -1059,18 +1164,56 @@ function buildAnthropicPayload(
   return payload;
 }
 
+const AUTH_ERROR_HINT_RE =
+  /(api[_\s-]*key|invalid[_\s-]*key|key[_\s-]*expired|permission|unauthorized|unauthenticated|forbidden|credential)/i;
+
 async function throwMappedProviderError(
   providerLabel: string,
   res: Response,
   authStatuses: number[],
 ): Promise<never> {
-  const errJson = await res.json().catch(() => ({}));
-  const msg = errJson?.error?.message || `HTTP ${res.status} ${res.statusText}`;
-  if (authStatuses.includes(res.status)) {
-    throw new Error(`${providerLabel} authentication error: ${msg}`);
+  const rawBody = await res.text().catch(() => "");
+  let errJson: any = {};
+  try {
+    errJson = rawBody ? JSON.parse(rawBody) : {};
+  } catch {
+    errJson = {};
+  }
+  const msg =
+    errJson?.error?.message ||
+    rawBody.slice(0, 300) ||
+    `HTTP ${res.status} ${res.statusText}`;
+  const apiStatus = String(errJson?.error?.status || "").toUpperCase();
+
+  const isExplicitAuth = res.status === 401 || res.status === 403;
+  const is400AuthHint =
+    res.status === 400 &&
+    authStatuses.includes(400) &&
+    (AUTH_ERROR_HINT_RE.test(msg) ||
+      apiStatus === "PERMISSION_DENIED" ||
+      apiStatus === "UNAUTHENTICATED");
+
+  if (isExplicitAuth || is400AuthHint) {
+    const err: any = new Error(`${providerLabel} authentication error: ${msg}`);
+    err.code = "provider_auth_error";
+    err.httpStatus = 401;
+    throw err;
+  }
+  if (res.status === 400) {
+    const err: any = new Error(
+      `${providerLabel} rejected request (400): ${msg}`,
+    );
+    err.code = "invalid_request";
+    err.httpStatus = 400;
+    throw err;
   }
   if (res.status === 429) {
-    throw new Error(`${providerLabel} quota or rate limit exceeded: ${msg}`);
+    const err: any = new Error(
+      `${providerLabel} quota or rate limit exceeded: ${msg}`,
+    );
+    err.code = "rate_limit_exceeded";
+    err.httpStatus = 429;
+    throw err;
   }
   throw new Error(`${providerLabel} API error (${res.status}): ${msg}`);
 }

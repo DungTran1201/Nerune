@@ -4,6 +4,25 @@
   "title": "AIRuntimeChatTurnSchemas",
   "description": "Contracts for chat requests, streaming deltas, completions, and normalized errors.",
   "$defs": {
+    "ChatAttachment": {
+      "type": "object",
+      "required": ["id", "kind", "name"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": {
+          "type": "string",
+          "enum": ["text", "image", "audio", "url"]
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "mimeType": { "type": "string" },
+        "sizeBytes": { "type": "integer", "minimum": 0 },
+        "textContent": { "type": "string" },
+        "dataBase64": { "type": "string" },
+        "url": { "type": "string" },
+        "excerpt": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
     "ChatMessageItem": {
       "type": "object",
       "required": ["role", "content"],
@@ -14,7 +33,11 @@
         },
         "content": { "type": "string" },
         "toolCallId": { "type": "string" },
-        "toolName": { "type": "string" }
+        "toolName": { "type": "string" },
+        "attachments": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ChatAttachment" }
+        }
       },
       "additionalProperties": false
     },
@@ -147,6 +170,10 @@
         "confirmedToolCallIds": {
           "type": "array",
           "items": { "type": "string" }
+        },
+        "attachments": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ChatAttachment" }
         }
       },
       "additionalProperties": false

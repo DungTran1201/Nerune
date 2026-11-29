@@ -118,6 +118,54 @@ def test_runtime_concurrency_cancellation_and_isolation():
         assert len(r4_err) == 1
         assert r5_ok[0]["payload"]["content"] == "Fast OK"
 
+        # [MT-PY-TIMEOUT-01] Provider timeout emits 504 provider_timeout error frame cleanly
+        async def _slow_timeout_check() -> None:
+            timeout_line = json.dumps(
+                {
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "type": "chat_request",
+                    "requestId": "r_timeout",
+                    "correlationId": "corr-timeout",
+                    "timestamp": "2026-11-29T00:00:00Z",
+                    "payload": {
+                        "provider": "gemini",
+                        "model": "gemini-3.5-flash-lite",
+                        "apiKey": "AIzaSyTestEphemeralKey123456",
+                        "userMessage": "SLOW_TIMEOUT",
+                        "history": [{"role": "user", "content": "SLOW_TIMEOUT"}],
+                        "agent": {"id": "a1", "name": "Aiko"},
+                        "timeoutMs": 1000,
+                        "stream": False,
+                    },
+                }
+            )
+            # SlowOrErrorAdapter sleeps 0.35s for SLEEP; override timeout below sleep via helper
+            await mgr._dispatch_raw_line(timeout_line)
+
+        orig_generate = SlowOrErrorAdapter.generate_chat
+
+        async def _timeout_generate(self, client, api_key, request, *, stream=True, on_delta=None):
+            if "SLOW_TIMEOUT" in request.messages[-1].content:
+                await asyncio.sleep(1.3)
+                return ProviderChatResponse(content="Too late", model=request.model)
+            return await orig_generate(self, client, api_key, request, stream=stream, on_delta=on_delta)
+
+        SlowOrErrorAdapter.generate_chat = _timeout_generate  # type: ignore[method-assign]
+        try:
+            await _slow_timeout_check()
+            await asyncio.sleep(1.15)
+        finally:
+            SlowOrErrorAdapter.generate_chat = orig_generate  # type: ignore[method-assign]
+
+        timeout_err = [
+            f
+            for f in transport.frames
+            if f["requestId"] == "r_timeout" and f["type"] == "error"
+        ]
+        assert len(timeout_err) == 1
+        assert timeout_err[0]["payload"]["code"] == "provider_timeout"
+        assert timeout_err[0]["payload"]["httpStatus"] == 504
+
         await mgr.shutdown()
 
     asyncio.run(run())

@@ -52,6 +52,19 @@ flowchart TB
 - Boundary 1->2: `validateIpcSender` + CSRF/Bearer authentication.
 - Boundary 2->3: Python cannot bypass `ToolExecutor` or open desktop network ports.
 
-## Related Documents
-- [`docs/security/threat-model.md`](../../docs/security/threat-model.md)
-- [`docs/security/electron-security-baseline.md`](../../docs/security/electron-security-baseline.md)
+## Traceability & Cross-References
+
+### Related Features
+- **`F-001`** (Account Security & Identity) — [`FEAT-001` | `docs/features/F01-account-security/SPEC.md`](../../docs/features/F01-account-security/SPEC.md)
+- **`F-008`** (Tools Registry & Authorization Gate) — [`FEAT-008` | `docs/features/F08-tools-permissions/SPEC.md`](../../docs/features/F08-tools-permissions/SPEC.md)
+- **`F-010`** (Independent VRM Avatar Stage & Menubar Notch) — [`FEAT-010` | `docs/features/F10-avatar-stage/SPEC.md`](../../docs/features/F10-avatar-stage/SPEC.md)
+
+### Related Documents
+- **`SEC-THREAT-MODEL`** (Desktop & AI Sidecar Threat Model) — [`docs/security/threat-model.md`](../../docs/security/threat-model.md)
+- **`SEC-ELECTRON-BASELINE`** (Electron Security Baseline) — [`docs/security/electron-security-baseline.md`](../../docs/security/electron-security-baseline.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/main/security.ts`](../../apps/desktop/electron/main/security.ts)
+- **Code**: [`apps/desktop/electron/server/services/url-context.service.ts`](../../apps/desktop/electron/server/services/url-context.service.ts)
+- **Test**: [`apps/desktop/tests/security.spec.ts`](../../apps/desktop/tests/security.spec.ts)
+- **Test**: [`apps/desktop/tests/conversation-manager.spec.ts`](../../apps/desktop/tests/conversation-manager.spec.ts)

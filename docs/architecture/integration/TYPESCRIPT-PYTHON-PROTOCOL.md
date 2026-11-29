@@ -1,5 +1,6 @@
 ---
-title: "TypeScript <-> Python NDJSON Protocol (`v1.0`)"
+id: ARCH-TS-PY-PROTOCOL
+title: "TypeScript <-> Python NDJSON Protocol (v1.0)"
 domain: architecture
 owner: system-architect
 status: verified
@@ -51,3 +52,24 @@ Machine-readable JSON Schemas live in [`schemas/ai-runtime/`](../../../schemas/a
 3. TypeScript calls `ToolExecutor.execute(...)`:
    - If `requiresConfirmation` is true and `callId` is not in `confirmedToolCallIds`, TypeScript returns `confirmation_required`. Python pauses cleanly with `finishReason: "tool_confirmation_required"` and returns `pendingConfirmations` so Workspace UI prompts the user (`Allow` / dismiss).
    - Once allowed/authorized, TypeScript returns the tool result JSON; Python appends the structured `tool` turn and completes synthesis.
+
+## Traceability & Cross-References
+
+### Related Features
+- **`F-002`** (AI Provider Connections & Key Vault) — [`FEAT-002` | `docs/features/F02-provider-connections/SPEC.md`](../../features/F02-provider-connections/SPEC.md)
+- **`F-006`** (Chat, Conversation Manager & Multimodal Runtime) — [`FEAT-006` | `docs/features/F06-chat-conversation/SPEC.md`](../../features/F06-chat-conversation/SPEC.md)
+- **`F-007`** (Memory Vault & Hybrid Retrieval) — [`FEAT-007` | `docs/features/F07-memory/SPEC.md`](../../features/F07-memory/SPEC.md)
+- **`F-008`** (Tools Registry & Authorization Gate) — [`FEAT-008` | `docs/features/F08-tools-permissions/SPEC.md`](../../features/F08-tools-permissions/SPEC.md)
+
+### Related Diagrams
+- **`D-AI-001`** (Hybrid TypeScript-Python AI Runtime Architecture) — [`diagrams/ai-runtime/D-AI-001-runtime-architecture.md`](../../../diagrams/ai-runtime/D-AI-001-runtime-architecture.md)
+- **`D-AI-002`** (Node.js & Python NDJSON v1.0 Streaming & Tool Mediation) — [`diagrams/ai-runtime/D-AI-002-node-python-communication.md`](../../../diagrams/ai-runtime/D-AI-002-node-python-communication.md)
+- **`D-AI-003`** (Provider SSE Delta Streaming & Error Normalization) — [`diagrams/ai-runtime/D-AI-003-streaming-sequence.md`](../../../diagrams/ai-runtime/D-AI-003-streaming-sequence.md)
+
+### Source Code & Tests
+- **Code**: [`packages/platform-contracts/src/index.ts`](../../../packages/platform-contracts/src/index.ts)
+- **Code**: [`apps/desktop/electron/server/runtime/python-sidecar-gateway.ts`](../../../apps/desktop/electron/server/runtime/python-sidecar-gateway.ts)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/protocol/models.py`](../../../services/ai-runtime/src/ycw_runtime/protocol/models.py)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/protocol/ndjson.py`](../../../services/ai-runtime/src/ycw_runtime/protocol/ndjson.py)
+- **Test**: [`apps/desktop/tests/ai-runtime-contracts.spec.ts`](../../../apps/desktop/tests/ai-runtime-contracts.spec.ts)
+- **Test**: [`services/ai-runtime/tests/test_ndjson_e2e_process.py`](../../../services/ai-runtime/tests/test_ndjson_e2e_process.py)

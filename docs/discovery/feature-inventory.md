@@ -1,4 +1,5 @@
 ---
+id: DISC-FEAT-INV
 title: "Feature Inventory & Verification Matrix — YourCustomWaifu"
 domain: discovery
 owner: system-architect

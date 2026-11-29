@@ -1,4 +1,5 @@
 ---
+id: ADR-0001
 title: "ADR-0001: Web and Electron Desktop Monorepo Foundation"
 domain: architecture
 owner: system-architect

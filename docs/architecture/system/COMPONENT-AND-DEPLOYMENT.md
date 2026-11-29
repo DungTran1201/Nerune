@@ -1,4 +1,5 @@
 ---
+id: ARCH-COMP-DEPLOY
 title: "Component & Deployment Architecture"
 domain: architecture
 owner: system-architect
@@ -60,3 +61,23 @@ flowchart TB
    - If no compatible Python `>= 3.11` binary exists on an end-user host, `AutoSelectAIRuntimeGateway` falls back cleanly to `LocalTSRuntimeGateway` (`local-ts-runtime`), accurately reporting the active gateway via `GET /api/v1/runtime/health`.
 2. **Process Teardown**:
    - `app.on("will-quit")` in Electron Main invokes `managed.dispose()` (draining Python via `shutdown` -> `shutdown_ack`, aborting in-flight tasks) and `closeDatabase()`.
+
+## Traceability & Cross-References
+
+### Related Features
+- **`F-006`** (Chat, Conversation Manager & Multimodal Runtime) — [`FEAT-006` | `docs/features/F06-chat-conversation/SPEC.md`](../../features/F06-chat-conversation/SPEC.md)
+- **`F-010`** (Independent VRM Avatar Stage & Menubar Notch) — [`FEAT-010` | `docs/features/F10-avatar-stage/SPEC.md`](../../features/F10-avatar-stage/SPEC.md)
+- **`F-011`** (Settings, Diagnostics & Runtime Health) — [`FEAT-011` | `docs/features/F11-settings-diagnostics/SPEC.md`](../../features/F11-settings-diagnostics/SPEC.md)
+
+### Related Diagrams
+- **`D-AI-001`** (Hybrid TypeScript-Python AI Runtime Architecture) — [`diagrams/ai-runtime/D-AI-001-runtime-architecture.md`](../../../diagrams/ai-runtime/D-AI-001-runtime-architecture.md)
+- **`D-DEP-002`** (Desktop & Python Sidecar Runtime Resolution) — [`diagrams/deployment/D-DEP-002-runtime-packaging.md`](../../../diagrams/deployment/D-DEP-002-runtime-packaging.md)
+- **`D-SYS-003`** (Monorepo Workspace Component Overview) — [`diagrams/system/D-SYS-003-component-overview.md`](../../../diagrams/system/D-SYS-003-component-overview.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/main/index.ts`](../../../apps/desktop/electron/main/index.ts)
+- **Code**: [`apps/desktop/electron/main/embedded-server.ts`](../../../apps/desktop/electron/main/embedded-server.ts)
+- **Code**: [`apps/desktop/electron/server/server.ts`](../../../apps/desktop/electron/server/server.ts)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/main.py`](../../../services/ai-runtime/src/ycw_runtime/main.py)
+- **Test**: [`apps/desktop/tests/server-startup.spec.ts`](../../../apps/desktop/tests/server-startup.spec.ts)
+- **Test**: [`apps/desktop/tests/stage-lifecycle.spec.ts`](../../../apps/desktop/tests/stage-lifecycle.spec.ts)

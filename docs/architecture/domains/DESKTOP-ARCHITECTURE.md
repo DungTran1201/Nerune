@@ -1,4 +1,5 @@
 ---
+id: ARCH-DESKTOP
 title: "YourCustomWaifu Desktop Architecture"
 domain: architecture
 owner: system-architect

@@ -11,6 +11,7 @@ from .base import (
     ProviderAdapter,
     ProviderChatRequest,
     ProviderChatResponse,
+    format_attachment_text_context,
     iter_sse_events,
     raise_mapped_http_error,
     safe_json_object,
@@ -58,7 +59,26 @@ class OpenAIProviderAdapter(ProviderAdapter):
                     }
                 )
             else:
-                messages.append({"role": msg.role, "content": msg.content})
+                att_text = format_attachment_text_context(
+                    msg.attachments, include_binary_notes=True
+                )
+                combined_text = "\n\n".join(p for p in [msg.content, att_text] if p)
+                media_blocks = [
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{att.mimeType};base64,{att.dataBase64}"},
+                    }
+                    for att in msg.attachments
+                    if att.kind == "image" and att.dataBase64 and att.mimeType
+                ]
+                if media_blocks:
+                    blocks: list[dict[str, Any]] = []
+                    if combined_text:
+                        blocks.append({"type": "text", "text": combined_text})
+                    blocks.extend(media_blocks)
+                    messages.append({"role": msg.role, "content": blocks})
+                else:
+                    messages.append({"role": msg.role, "content": combined_text})
 
         payload: dict[str, Any] = {
             "model": req.model or "gpt-4o",

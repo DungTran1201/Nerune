@@ -46,6 +46,17 @@ sequenceDiagram
 ## Components
 - ToolExecutor: Single authoritative enforcement point across HTTP `/tools/:id/execute` and AI loop.
 
-## Related Documents
-- [`docs/features/F08-tools-permissions/SPEC.md`](../../docs/features/F08-tools-permissions/SPEC.md)
-- [`docs/architecture/integration/TYPESCRIPT-PYTHON-PROTOCOL.md`](../../docs/architecture/integration/TYPESCRIPT-PYTHON-PROTOCOL.md)
+## Traceability & Cross-References
+
+### Related Features
+- **`F-008`** (Tools Registry & Authorization Gate) — [`FEAT-008` | `docs/features/F08-tools-permissions/SPEC.md`](../../docs/features/F08-tools-permissions/SPEC.md)
+
+### Related Documents
+- **`FEAT-008`** (F08 — Tools and Permissions) — [`docs/features/F08-tools-permissions/SPEC.md`](../../docs/features/F08-tools-permissions/SPEC.md)
+- **`AI-TOOLS`** (Structured Tool Calling Security Boundary) — [`docs/ai/tools/tool-calling-boundary.md`](../../docs/ai/tools/tool-calling-boundary.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/server/tool-executor.ts`](../../apps/desktop/electron/server/tool-executor.ts)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/runtime/tool_bridge.py`](../../services/ai-runtime/src/ycw_runtime/runtime/tool_bridge.py)
+- **Test**: [`apps/desktop/tests/tool-executor.spec.ts`](../../apps/desktop/tests/tool-executor.spec.ts)
+- **Test**: [`apps/desktop/tests/provider-security-tool-loop.spec.ts`](../../apps/desktop/tests/provider-security-tool-loop.spec.ts)

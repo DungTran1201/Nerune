@@ -1,4 +1,5 @@
 ---
+id: ARCH-COMPANION-DOMAIN
 title: "YourCustomWaifu — Companion Domain Architecture & System Flows"
 domain: architecture
 owner: system-architect

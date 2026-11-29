@@ -1,4 +1,5 @@
 ---
+id: SEC-IAM-12
 title: "12. Normative and Informative References"
 domain: security
 owner: security-engineer

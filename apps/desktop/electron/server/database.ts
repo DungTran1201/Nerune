@@ -318,4 +318,35 @@ export function initSchema(db: DatabaseSync): void {
       "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
     ).run(2, "002_companion_domain", new Date().toISOString());
   }
+
+  // Migration 003: Conversation Manager (pinning, custom titles, message attachments)
+  if (!appliedVersions.has(3)) {
+    const convCols = db
+      .prepare("PRAGMA table_info(conversations)")
+      .all() as Array<{ name: string }>;
+    if (!convCols.some((c) => c.name === "is_pinned")) {
+      db.exec(
+        "ALTER TABLE conversations ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0",
+      );
+    }
+    if (!convCols.some((c) => c.name === "title_customized")) {
+      db.exec(
+        "ALTER TABLE conversations ADD COLUMN title_customized INTEGER NOT NULL DEFAULT 0",
+      );
+    }
+    db.exec(
+      "CREATE INDEX IF NOT EXISTS idx_conversations_pinned ON conversations(user_id, is_pinned, updated_at DESC)",
+    );
+
+    const msgCols = db
+      .prepare("PRAGMA table_info(chat_messages)")
+      .all() as Array<{ name: string }>;
+    if (!msgCols.some((c) => c.name === "attachments_json")) {
+      db.exec("ALTER TABLE chat_messages ADD COLUMN attachments_json TEXT");
+    }
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(3, "003_conversation_manager", new Date().toISOString());
+  }
 }

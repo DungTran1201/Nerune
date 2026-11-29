@@ -37,6 +37,20 @@ flowchart TD
 - ContextComposerService: Extracts rules, skills, tools, and candidate memories per userId.
 - MemoryRetriever: Ranks candidate memories and enforces `maxChars` prompt budget.
 
-## Related Documents
-- [`docs/features/F05-agent-persona/SPEC.md`](../../docs/features/F05-agent-persona/SPEC.md)
-- [`docs/architecture/domains/COMPANION-DOMAIN-ARCHITECTURE.md`](../../docs/architecture/domains/COMPANION-DOMAIN-ARCHITECTURE.md)
+## Traceability & Cross-References
+
+### Related Features
+- **`F-004`** (Skills & Prioritized Rules) — [`FEAT-004` | `docs/features/F04-skills-rules/SPEC.md`](../../docs/features/F04-skills-rules/SPEC.md)
+- **`F-005`** (Agent Persona & System Instructions) — [`FEAT-005` | `docs/features/F05-agent-persona/SPEC.md`](../../docs/features/F05-agent-persona/SPEC.md)
+- **`F-007`** (Memory Vault & Hybrid Retrieval) — [`FEAT-007` | `docs/features/F07-memory/SPEC.md`](../../docs/features/F07-memory/SPEC.md)
+
+### Related Documents
+- **`AI-AGENTS`** (Agent Orchestration & Prompt Composition) — [`docs/ai/agents/orchestration.md`](../../docs/ai/agents/orchestration.md)
+- **`FEAT-004`** (F04 — Skills and Rules) — [`docs/features/F04-skills-rules/SPEC.md`](../../docs/features/F04-skills-rules/SPEC.md)
+- **`FEAT-005`** (F05 — Agent and Persona) — [`docs/features/F05-agent-persona/SPEC.md`](../../docs/features/F05-agent-persona/SPEC.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/server/services/context-composer.service.ts`](../../apps/desktop/electron/server/services/context-composer.service.ts)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/orchestration/context.py`](../../services/ai-runtime/src/ycw_runtime/orchestration/context.py)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/orchestration/agent_runner.py`](../../services/ai-runtime/src/ycw_runtime/orchestration/agent_runner.py)
+- **Test**: [`apps/desktop/tests/ai-evaluation-suite.spec.ts`](../../apps/desktop/tests/ai-evaluation-suite.spec.ts)

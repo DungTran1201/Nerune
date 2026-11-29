@@ -2,6 +2,7 @@ import type {
   AgentProfile,
   AIProviderId,
   AIRuntimeHealthStatus,
+  ChatAttachment,
   ChatFinishReason,
   ChatTurnDelta,
   MemoryItem,
@@ -29,6 +30,7 @@ export interface ChatGatewayInput {
   userMessage: string;
   systemPrompt: string;
   history: ChatCompletionMessage[];
+  attachments?: ChatAttachment[];
   agent: AgentProfile;
   rules: RuleItem[];
   skills: SkillItem[];

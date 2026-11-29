@@ -55,6 +55,16 @@ sequenceDiagram
 - Reactive Store (`store.ts`): Captures snapshots prior to optimistic mutation.
 - Rollback Handler: Restores pre-mutation state and displays user-facing error notice.
 
-## Related Documents
-- [`docs/features/F04-skills-rules/SPEC.md`](../../docs/features/F04-skills-rules/SPEC.md)
-- [`docs/quality/test-strategy.md`](../../docs/quality/test-strategy.md)
+## Traceability & Cross-References
+
+### Related Features
+- **`F-004`** (Skills & Prioritized Rules) — [`FEAT-004` | `docs/features/F04-skills-rules/SPEC.md`](../../docs/features/F04-skills-rules/SPEC.md)
+- **`F-006`** (Chat, Conversation Manager & Multimodal Runtime) — [`FEAT-006` | `docs/features/F06-chat-conversation/SPEC.md`](../../docs/features/F06-chat-conversation/SPEC.md)
+
+### Related Documents
+- **`FEAT-004`** (F04 — Skills and Rules) — [`docs/features/F04-skills-rules/SPEC.md`](../../docs/features/F04-skills-rules/SPEC.md)
+- **`ARCH-COMPANION-DOMAIN`** (YourCustomWaifu — Companion Domain Architecture & System Flows) — [`docs/architecture/domains/COMPANION-DOMAIN-ARCHITECTURE.md`](../../docs/architecture/domains/COMPANION-DOMAIN-ARCHITECTURE.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/src/stores/store.ts`](../../apps/desktop/src/stores/store.ts)
+- **Test**: [`apps/desktop/tests/store-rollback.spec.ts`](../../apps/desktop/tests/store-rollback.spec.ts)

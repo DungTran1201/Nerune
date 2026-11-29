@@ -33,6 +33,7 @@ import { handleAuthRoutes } from "./routes/auth.routes.js";
 import { handleUserAndSecretsRoutes } from "./routes/users-secrets.routes.js";
 import { handleProvidersRoutes } from "./routes/providers.routes.js";
 import { handleChatRoutes } from "./routes/chat.routes.js";
+import { handleConversationsRoutes } from "./routes/conversations.routes.js";
 import { handleCompanionCrudRoutes } from "./routes/companion.routes.js";
 import { handleToolsRoutes } from "./routes/tools.routes.js";
 import { handleRuntimeRoutes } from "./routes/runtime.routes.js";
@@ -335,6 +336,9 @@ export function createManagedServer(
         return;
       }
       if (handleCompanionCrudRoutes(baseCtx, companionRepo)) {
+        return;
+      }
+      if (handleConversationsRoutes(baseCtx, companionRepo)) {
         return;
       }
       if (await handleToolsRoutes(baseCtx, companionRepo, toolExecutor)) {

@@ -9,6 +9,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 
 from ..protocol.models import (
+    ChatAttachmentItem,
     ChatMessageItem,
     ProviderId,
     StructuredToolCall,
@@ -28,17 +29,22 @@ def sanitize_tool_name(name_or_id: str) -> str:
     return cleaned[:64]
 
 
-def to_json_schema_parameters(tool: ToolSpec) -> dict[str, Any]:
+def to_json_schema_parameters(
+    tool: ToolSpec, *, include_default: bool = True
+) -> dict[str, Any]:
     properties: dict[str, Any] = {}
     required: list[str] = []
     for param_name, param_def in tool.parameters.items():
+        desc = param_def.description
+        if not include_default and param_def.default is not None:
+            desc = f"{desc} (default: {param_def.default})".strip()
         prop: dict[str, Any] = {
             "type": param_def.type,
-            "description": param_def.description,
+            "description": desc,
         }
         if param_def.enum is not None:
             prop["enum"] = list(param_def.enum)
-        if param_def.default is not None:
+        if include_default and param_def.default is not None:
             prop["default"] = param_def.default
         properties[param_name] = prop
         if param_def.required:
@@ -61,6 +67,29 @@ def safe_json_object(raw: Any) -> dict[str, Any]:
         except Exception:
             return {}
     return {}
+
+
+def format_attachment_text_context(
+    attachments: list[ChatAttachmentItem],
+    *,
+    include_binary_notes: bool = True,
+) -> str:
+    if not attachments:
+        return ""
+    sections: list[str] = []
+    for att in attachments:
+        if att.kind == "text" and att.textContent:
+            sections.append(f"[Attached Text File: {att.name}]\n{att.textContent}")
+        elif att.kind == "url" and att.url:
+            snippet = f"\n{att.excerpt}" if att.excerpt else ""
+            sections.append(f"[Referenced Website: {att.name} ({att.url})]{snippet}")
+        elif include_binary_notes and att.kind == "audio":
+            size_kb = f", {round(att.sizeBytes / 1024)} KB" if att.sizeBytes is not None else ""
+            mime = f" ({att.mimeType})" if att.mimeType else ""
+            sections.append(f"[Attached Audio File: {att.name}{mime}{size_kb}]")
+        elif not att.dataBase64 and att.kind in ("image", "audio"):
+            sections.append(f"[Attached {att.kind}: {att.name}]")
+    return "\n\n".join(sections)
 
 
 class ProviderError(Exception):
@@ -126,6 +155,12 @@ async def iter_sse_events(response: httpx.Response):
         yield event_name, "\n".join(data_lines)
 
 
+_AUTH_ERROR_HINT_RE = re.compile(
+    r"(api[_\s-]*key|invalid[_\s-]*key|key[_\s-]*expired|permission|unauthorized|unauthenticated|forbidden|credential)",
+    re.IGNORECASE,
+)
+
+
 def raise_mapped_http_error(
     provider_label: str,
     status_code: int,
@@ -133,20 +168,40 @@ def raise_mapped_http_error(
     auth_statuses: tuple[int, ...],
 ) -> None:
     msg = f"HTTP {status_code}"
+    err_status = ""
     try:
         parsed = json.loads(body_text)
-        err_msg = parsed.get("error", {}).get("message")
+        err_obj = parsed.get("error", {}) if isinstance(parsed, dict) else {}
+        err_msg = err_obj.get("message")
+        err_status = str(err_obj.get("status") or "")
         if err_msg:
             msg = str(err_msg)
     except Exception:
         if body_text:
             msg = body_text[:300]
 
-    if status_code in auth_statuses:
+    is_explicit_auth = status_code in (401, 403)
+    is_400_auth_hint = (
+        status_code == 400
+        and status_code in auth_statuses
+        and (
+            bool(_AUTH_ERROR_HINT_RE.search(msg))
+            or err_status.upper() in ("PERMISSION_DENIED", "UNAUTHENTICATED")
+        )
+    )
+
+    if is_explicit_auth or is_400_auth_hint:
         raise ProviderError(
             "provider_auth_error",
             f"{provider_label} authentication error: {msg}",
             http_status=401,
+            retryable=False,
+        )
+    if status_code == 400:
+        raise ProviderError(
+            "invalid_request",
+            f"{provider_label} rejected request (400): {msg}",
+            http_status=400,
             retryable=False,
         )
     if status_code == 429:

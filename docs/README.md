@@ -27,3 +27,4 @@ Welcome to the canonical documentation hub for **YourCustomWaifu** — organized
 | **Release** | [`release/`](release/README.md) | Release strategy, packaging, acceptance checklists |
 | **Diagrams** | [`../diagrams/`](../diagrams/README.md) | All system/desktop/AI/security diagrams in Mermaid Markdown |
 | **Archive** | [`archive/`](archive/README.md) | Preserved historical audits and superseded Web+Desktop reset docs |
+| **Master ID & Traceability Index (`DOC-TRACE-MASTER`)** | [`TRACEABILITY-INDEX.md`](TRACEABILITY-INDEX.md) | 1:1 lookup between Feature IDs, Doc IDs, Diagram IDs, Code & Tests |

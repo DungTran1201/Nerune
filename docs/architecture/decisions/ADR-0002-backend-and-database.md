@@ -1,4 +1,5 @@
 ---
+id: ADR-0002
 title: "ADR-0002: Backend Runtime and Database Architecture"
 domain: architecture
 owner: system-architect

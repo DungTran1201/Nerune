@@ -11,7 +11,7 @@ import {
   type StructuredToolCall,
 } from "@vrm/platform-contracts";
 import type { ProviderTestResult } from "../provider-adapters.js";
-import { createLogger } from "../services/logger.js";
+import { createLogger, scrubTextSecrets } from "../services/logger.js";
 import type {
   AIRuntimeGateway,
   ChatGatewayCallbacks,
@@ -180,10 +180,25 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
     });
 
     proc.stderr.on("data", (chunk: Buffer) => {
+      const inTest =
+        Boolean(process.env.NODE_ENV === "test" || process.env.VITEST) &&
+        process.env.YCW_VERBOSE_TEST_LOGS !== "1";
       for (const rawLine of chunk.toString("utf8").split(/\r?\n/)) {
-        const line = rawLine.trim();
-        if (line) {
-          logger.info("sidecar_stderr", { meta: { line } });
+        const line = rawLine.trimEnd();
+        if (!line.trim()) continue;
+        const scrubbed = scrubTextSecrets(line);
+        // Pass Python sidecar stderr directly without double-wrapping inside sidecar_stderr JSON
+        if (
+          inTest &&
+          !scrubbed.includes("[ERROR") &&
+          !scrubbed.includes("[WARN")
+        ) {
+          continue;
+        }
+        try {
+          process.stderr.write(`${scrubbed}\n`);
+        } catch {
+          // Ignore broken stderr pipe on shutdown
         }
       }
     });
@@ -546,6 +561,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
               userMessage: input.userMessage,
               systemPrompt: input.systemPrompt,
               history: input.history,
+              attachments: input.attachments || [],
               agent: {
                 id: input.agent.id,
                 name: input.agent.name,

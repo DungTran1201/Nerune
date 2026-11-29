@@ -1,4 +1,5 @@
 ---
+id: FEAT-007
 title: "F07 — Memory and Privacy"
 domain: features
 owner: application-developer
@@ -22,3 +23,23 @@ F07 provides private, long-term memory retention for user preferences, facts, ha
 - AC-02: Memory inclusion in prompt context must be gated by the active agent's `memoryRetention` preference.
 - AC-03: Deletion of memories must be instantaneous and irrevocable.
 - AC-04: Failed memory operations must roll back local reactive state cleanly.
+
+## Traceability & Cross-References
+
+- **Feature ID**: `F-007` — **Memory Vault & Hybrid Retrieval**
+
+### Related Diagrams
+- **`D-DATA-001`** (SQLite Companion & Identity Entity-Relationship Diagram) — [`diagrams/data/D-DATA-001-companion-erd.md`](../../../diagrams/data/D-DATA-001-companion-erd.md)
+- **`D-DATA-002`** (Memory Retrieval & Compression Data Flow) — [`diagrams/data/D-DATA-002-memory-data-flow.md`](../../../diagrams/data/D-DATA-002-memory-data-flow.md)
+
+### Related Documents
+- **`AI-MEMORY`** (Hybrid Memory Retrieval & Context Compression) — [`docs/ai/memory/hybrid-retrieval.md`](../../ai/memory/hybrid-retrieval.md)
+- **`DATA-ARCH`** (Local Data Architecture) — [`docs/data/data-architecture.md`](../../data/data-architecture.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/server/companion-repository.ts`](../../../apps/desktop/electron/server/companion-repository.ts)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/memory/retriever.py`](../../../services/ai-runtime/src/ycw_runtime/memory/retriever.py)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/memory/embeddings.py`](../../../services/ai-runtime/src/ycw_runtime/memory/embeddings.py)
+- **Code**: [`apps/desktop/src/workspace/views/MemoryView.vue`](../../../apps/desktop/src/workspace/views/MemoryView.vue)
+- **Test**: [`apps/desktop/tests/companion-memory.spec.ts`](../../../apps/desktop/tests/companion-memory.spec.ts)
+- **Test**: [`services/ai-runtime/tests/test_agent_tool_calling_and_memory.py`](../../../services/ai-runtime/tests/test_agent_tool_calling_and_memory.py)

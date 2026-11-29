@@ -1,4 +1,5 @@
 ---
+id: FEAT-001-AUTH
 title: "Authentication & Account Integration"
 domain: features
 owner: application-developer

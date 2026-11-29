@@ -1,4 +1,5 @@
 ---
+id: FEAT-008
 title: "F08 — Tools and Permissions"
 domain: features
 owner: application-developer
@@ -26,3 +27,24 @@ F08 governs tool capabilities available to the companion, schema validation, per
 - AC-03: Sensitive tools must enforce explicit confirmation before execution.
 - AC-04: Tool execution timeouts must reject after 5000ms.
 - AC-05: Model tool-call loop must be bounded to prevent runaway recursion.
+
+## Traceability & Cross-References
+
+- **Feature ID**: `F-008` — **Tools Registry & Authorization Gate**
+
+### Related Diagrams
+- **`D-SEC-003`** (Tool Authorization & User Confirmation Sequence) — [`diagrams/security/D-SEC-003-tool-authorization.md`](../../../diagrams/security/D-SEC-003-tool-authorization.md)
+- **`D-AI-002`** (Node.js & Python NDJSON v1.0 Streaming & Tool Mediation) — [`diagrams/ai-runtime/D-AI-002-node-python-communication.md`](../../../diagrams/ai-runtime/D-AI-002-node-python-communication.md)
+
+### Related Documents
+- **`AI-TOOLS`** (Structured Tool Calling Security Boundary) — [`docs/ai/tools/tool-calling-boundary.md`](../../ai/tools/tool-calling-boundary.md)
+- **`SEC-CONTROLS`** (Implemented Security Controls) — [`docs/security/security-controls.md`](../../security/security-controls.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/server/tool-executor.ts`](../../../apps/desktop/electron/server/tool-executor.ts)
+- **Code**: [`apps/desktop/electron/server/routes/tools.routes.ts`](../../../apps/desktop/electron/server/routes/tools.routes.ts)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/runtime/tool_bridge.py`](../../../services/ai-runtime/src/ycw_runtime/runtime/tool_bridge.py)
+- **Code**: [`apps/desktop/src/workspace/views/ToolsView.vue`](../../../apps/desktop/src/workspace/views/ToolsView.vue)
+- **Test**: [`apps/desktop/tests/tool-executor.spec.ts`](../../../apps/desktop/tests/tool-executor.spec.ts)
+- **Test**: [`apps/desktop/tests/provider-security-tool-loop.spec.ts`](../../../apps/desktop/tests/provider-security-tool-loop.spec.ts)
+- **Test**: [`apps/desktop/tests/tools-ui.spec.ts`](../../../apps/desktop/tests/tools-ui.spec.ts)

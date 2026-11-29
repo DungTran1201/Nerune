@@ -36,6 +36,17 @@ flowchart TD
 - `resolvePythonRuntimeSpec()`: Caches validated Python >=3.11 binary path per session.
 - `LocalTSRuntimeGateway`: Ensures zero-regression operation when Python >=3.11 is not installed.
 
-## Related Documents
-- [`docs/architecture/system/COMPONENT-AND-DEPLOYMENT.md`](../../docs/architecture/system/COMPONENT-AND-DEPLOYMENT.md)
-- [`docs/release/packaging.md`](../../docs/release/packaging.md)
+## Traceability & Cross-References
+
+### Related Features
+- **`F-011`** (Settings, Diagnostics & Runtime Health) — [`FEAT-011` | `docs/features/F11-settings-diagnostics/SPEC.md`](../../docs/features/F11-settings-diagnostics/SPEC.md)
+
+### Related Documents
+- **`OPS-DEV-GUIDE`** (Local Development Guide) — [`docs/operations/development-guide.md`](../../docs/operations/development-guide.md)
+- **`REL-PACK`** (Desktop & Sidecar Packaging) — [`docs/release/packaging.md`](../../docs/release/packaging.md)
+
+### Source Code & Tests
+- **Code**: [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
+- **Code**: [`scripts/governance/validate_repo.py`](../../scripts/governance/validate_repo.py)
+- **Code**: [`apps/desktop/package.json`](../../apps/desktop/package.json)
+- **Test**: [`apps/desktop/tests/server-startup.spec.ts`](../../apps/desktop/tests/server-startup.spec.ts)

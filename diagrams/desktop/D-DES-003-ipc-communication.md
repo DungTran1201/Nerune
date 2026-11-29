@@ -50,5 +50,21 @@ sequenceDiagram
 - Electron Main Process: Configures CSP, navigation guards, and IPC allowlists.
 - Preload Bridge: Exposes scoped `window.desktopAPI` via `contextBridge`.
 
-## Related Documents
-- [`docs/security/electron-security-baseline.md`](../../docs/security/electron-security-baseline.md)
+## Traceability & Cross-References
+
+### Related Features
+- **`F-009`** (Local VRM & Multimodal File Ingestion) — [`FEAT-009` | `docs/features/F09-local-files/SPEC.md`](../../docs/features/F09-local-files/SPEC.md)
+- **`F-010`** (Independent VRM Avatar Stage & Menubar Notch) — [`FEAT-010` | `docs/features/F10-avatar-stage/SPEC.md`](../../docs/features/F10-avatar-stage/SPEC.md)
+- **`F-011`** (Settings, Diagnostics & Runtime Health) — [`FEAT-011` | `docs/features/F11-settings-diagnostics/SPEC.md`](../../docs/features/F11-settings-diagnostics/SPEC.md)
+
+### Related Documents
+- **`SEC-DESKTOP-RUNTIME`** (Electron Desktop Security Baseline) — [`docs/security/desktop-runtime-security.md`](../../docs/security/desktop-runtime-security.md)
+- **`SEC-ELECTRON-BASELINE`** (Electron Security Baseline) — [`docs/security/electron-security-baseline.md`](../../docs/security/electron-security-baseline.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/ipc/channels.ts`](../../apps/desktop/electron/ipc/channels.ts)
+- **Code**: [`apps/desktop/electron/preload/index.ts`](../../apps/desktop/electron/preload/index.ts)
+- **Code**: [`apps/desktop/electron/main/security.ts`](../../apps/desktop/electron/main/security.ts)
+- **Code**: [`packages/platform-contracts/src/index.ts`](../../packages/platform-contracts/src/index.ts)
+- **Test**: [`apps/desktop/tests/ipc-contract.spec.ts`](../../apps/desktop/tests/ipc-contract.spec.ts)
+- **Test**: [`apps/desktop/tests/security.spec.ts`](../../apps/desktop/tests/security.spec.ts)

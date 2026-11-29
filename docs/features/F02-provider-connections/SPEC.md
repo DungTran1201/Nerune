@@ -1,4 +1,5 @@
 ---
+id: FEAT-002
 title: "F02 — Provider Connections and API Keys"
 domain: features
 owner: application-developer
@@ -28,3 +29,28 @@ F02 manages third-party AI provider credentials (Google Gemini, OpenAI, Anthropi
 ## 4. Verification & Test Traceability
 - Unit tests: `apps/desktop/tests/provider-chat-runtime.spec.ts` (12 tests).
 - Security tests: `apps/desktop/tests/crypto-security.spec.ts` (newly added test suite verifying safeStorage integration, tag verification, and URL query parameter exclusion).
+
+## Traceability & Cross-References
+
+- **Feature ID**: `F-002` — **AI Provider Connections & Key Vault**
+
+### Related Diagrams
+- **`D-SEC-002`** (API Key Envelope Encryption & Transient Sidecar Lifecycle) — [`diagrams/security/D-SEC-002-secret-vault-lifecycle.md`](../../../diagrams/security/D-SEC-002-secret-vault-lifecycle.md)
+- **`D-AI-003`** (Provider SSE Delta Streaming & Error Normalization) — [`diagrams/ai-runtime/D-AI-003-streaming-sequence.md`](../../../diagrams/ai-runtime/D-AI-003-streaming-sequence.md)
+- **`D-AI-001`** (Hybrid TypeScript-Python AI Runtime Architecture) — [`diagrams/ai-runtime/D-AI-001-runtime-architecture.md`](../../../diagrams/ai-runtime/D-AI-001-runtime-architecture.md)
+
+### Related Documents
+- **`AI-PROVIDERS`** (Model Provider Adapters) — [`docs/ai/providers/provider-adapters.md`](../../ai/providers/provider-adapters.md)
+- **`SEC-CONTROLS`** (Implemented Security Controls) — [`docs/security/security-controls.md`](../../security/security-controls.md)
+- **`ARCH-AI-RUNTIME`** (Target AI Runtime Architecture) — [`docs/architecture/system/AI-RUNTIME-ARCHITECTURE.md`](../../architecture/system/AI-RUNTIME-ARCHITECTURE.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/server/routes/providers.routes.ts`](../../../apps/desktop/electron/server/routes/providers.routes.ts)
+- **Code**: [`apps/desktop/electron/server/provider-adapters.ts`](../../../apps/desktop/electron/server/provider-adapters.ts)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/providers/gemini.py`](../../../services/ai-runtime/src/ycw_runtime/providers/gemini.py)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/providers/openai.py`](../../../services/ai-runtime/src/ycw_runtime/providers/openai.py)
+- **Code**: [`services/ai-runtime/src/ycw_runtime/providers/anthropic.py`](../../../services/ai-runtime/src/ycw_runtime/providers/anthropic.py)
+- **Code**: [`apps/desktop/src/workspace/views/ConnectionsView.vue`](../../../apps/desktop/src/workspace/views/ConnectionsView.vue)
+- **Test**: [`apps/desktop/tests/provider-chat-runtime.spec.ts`](../../../apps/desktop/tests/provider-chat-runtime.spec.ts)
+- **Test**: [`apps/desktop/tests/python-sidecar-integration.spec.ts`](../../../apps/desktop/tests/python-sidecar-integration.spec.ts)
+- **Test**: [`services/ai-runtime/tests/test_provider_adapters_and_streaming.py`](../../../services/ai-runtime/tests/test_provider_adapters_and_streaming.py)

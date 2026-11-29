@@ -50,7 +50,8 @@ export function resolveProviderAndModel(
     } else if (
       model.startsWith("gpt") ||
       model.startsWith("o1") ||
-      model.startsWith("o3")
+      model.startsWith("o3") ||
+      model.startsWith("o4")
     ) {
       provider = "openai";
     } else if (model.startsWith("claude")) {
@@ -219,7 +220,7 @@ export class ContextComposerService {
         .join("\n");
 
       sections.push(
-        `Available Tools and Capabilities:\n${toolsText}\n\nUse the provided structured tool schemas when calling a tool rather than inventing tool output.`,
+        `Available Tools and Capabilities:\n${toolsText}\n\nInvoke tools only when clearly needed for the user's request or a meaningful desktop/avatar action; respond directly to simple greetings or everyday conversation without unnecessary tool round-trips. When calling a tool, use the provided structured tool schemas rather than inventing tool output.`,
       );
     }
 

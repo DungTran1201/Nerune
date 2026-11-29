@@ -114,23 +114,29 @@ export function sanitizeToolFunctionName(nameOrId: string): string {
  */
 export function toToolJsonSchema(
   parameters: Record<string, ToolParameterSchema>,
+  options?: { includeDefault?: boolean },
 ): {
   type: "object";
   properties: Record<string, unknown>;
   required: string[];
 } {
+  const includeDefault = options?.includeDefault !== false;
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
 
   for (const [paramName, paramDef] of Object.entries(parameters)) {
+    const description =
+      !includeDefault && paramDef.default !== undefined
+        ? `${paramDef.description} (default: ${String(paramDef.default)})`.trim()
+        : paramDef.description;
     const prop: Record<string, unknown> = {
       type: paramDef.type,
-      description: paramDef.description,
+      description,
     };
     if (paramDef.enum) {
       prop.enum = paramDef.enum;
     }
-    if (paramDef.default !== undefined) {
+    if (includeDefault && paramDef.default !== undefined) {
       prop.default = paramDef.default;
     }
     properties[paramName] = prop;

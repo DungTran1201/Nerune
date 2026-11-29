@@ -65,5 +65,17 @@ sequenceDiagram
 - Key Vault: Persists `{ciphertext, nonce, tag, keyHint}` in SQLite; returns only masked hint.
 - Ephemeral Forward: Plaintext key exists only in memory for request execution and is never written to logs or Python disk.
 
-## Related Documents
-- [`docs/security/identity-and-account-management/07-security-controls.md`](../../docs/security/identity-and-account-management/07-security-controls.md)
+## Traceability & Cross-References
+
+### Related Features
+- **`F-001`** (Account Security & Identity) — [`FEAT-001` | `docs/features/F01-account-security/SPEC.md`](../../docs/features/F01-account-security/SPEC.md)
+- **`F-002`** (AI Provider Connections & Key Vault) — [`FEAT-002` | `docs/features/F02-provider-connections/SPEC.md`](../../docs/features/F02-provider-connections/SPEC.md)
+
+### Related Documents
+- **`SEC-CONTROLS`** (Implemented Security Controls) — [`docs/security/security-controls.md`](../../docs/security/security-controls.md)
+- **`FEAT-002`** (F02 — Provider Connections and API Keys) — [`docs/features/F02-provider-connections/SPEC.md`](../../docs/features/F02-provider-connections/SPEC.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/server/crypto.ts`](../../apps/desktop/electron/server/crypto.ts)
+- **Code**: [`apps/desktop/electron/server/auth-service.ts`](../../apps/desktop/electron/server/auth-service.ts)
+- **Test**: [`apps/desktop/tests/crypto-security.spec.ts`](../../apps/desktop/tests/crypto-security.spec.ts)

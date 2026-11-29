@@ -1,4 +1,5 @@
 ---
+id: FEAT-001
 title: "F01 — Account and Security"
 domain: features
 owner: application-developer
@@ -32,3 +33,28 @@ F01 provides user registration, local authentication, session lifecycle, brute-f
 - Unit tests: `apps/desktop/tests/auth.spec.ts` (19 passing tests covering password hashing, lockout, session revocation).
 - Component tests: `apps/desktop/tests/auth-ui.spec.ts` (6 passing tests).
 - E2E tests: `apps/desktop/tests/companion-e2e-flow.spec.ts` (full registration -> chat -> account deletion cascade).
+
+## Traceability & Cross-References
+
+- **Feature ID**: `F-001` — **Account Security & Identity**
+
+### Related Diagrams
+- **`D-SEC-005`** (Electron Desktop Login Sequence) — [`diagrams/security/D-SEC-005-electron-login-sequence.md`](../../../diagrams/security/D-SEC-005-electron-login-sequence.md)
+- **`D-SEC-006`** (User Registration Flow (No Email Verification Gate)) — [`diagrams/security/D-SEC-006-registration-sequence.md`](../../../diagrams/security/D-SEC-006-registration-sequence.md)
+- **`D-SEC-007`** (Session Lifecycle State Machine) — [`diagrams/security/D-SEC-007-session-lifecycle-state.md`](../../../diagrams/security/D-SEC-007-session-lifecycle-state.md)
+- **`D-SEC-004`** (API Rate Limiting Flow) — [`diagrams/security/D-SEC-004-rate-limit-flow.md`](../../../diagrams/security/D-SEC-004-rate-limit-flow.md)
+
+### Related Documents
+- **`FEAT-001-AUTH`** (Authentication & Account Integration) — [`docs/features/F01-account-security/AUTH-INTEGRATION.md`](AUTH-INTEGRATION.md)
+- **`ADR-0003`** (ADR-0003: Bifurcated Session and CSRF Defense Architecture) — [`docs/architecture/decisions/ADR-0003-session-and-csrf.md`](../../architecture/decisions/ADR-0003-session-and-csrf.md)
+- **`SEC-CONTROLS`** (Implemented Security Controls) — [`docs/security/security-controls.md`](../../security/security-controls.md)
+
+### Source Code & Tests
+- **Code**: [`apps/desktop/electron/server/auth-service.ts`](../../../apps/desktop/electron/server/auth-service.ts)
+- **Code**: [`apps/desktop/electron/server/crypto.ts`](../../../apps/desktop/electron/server/crypto.ts)
+- **Code**: [`apps/desktop/electron/server/rate-limiter.ts`](../../../apps/desktop/electron/server/rate-limiter.ts)
+- **Code**: [`apps/desktop/electron/server/routes/auth.routes.ts`](../../../apps/desktop/electron/server/routes/auth.routes.ts)
+- **Code**: [`apps/desktop/src/workspace/auth/AuthEnvironment.vue`](../../../apps/desktop/src/workspace/auth/AuthEnvironment.vue)
+- **Test**: [`apps/desktop/tests/auth.spec.ts`](../../../apps/desktop/tests/auth.spec.ts)
+- **Test**: [`apps/desktop/tests/auth-ui.spec.ts`](../../../apps/desktop/tests/auth-ui.spec.ts)
+- **Test**: [`apps/desktop/tests/crypto-security.spec.ts`](../../../apps/desktop/tests/crypto-security.spec.ts)

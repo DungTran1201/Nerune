@@ -74,6 +74,17 @@ export async function handleProvidersRoutes(
     });
 
     try {
+      logger.info("provider_test_started", {
+        system: "TS-ControlPlane",
+        service: `AIRuntimeGateway(${runtime.gateway.name}).testProviderConnection`,
+        correlationId,
+        requestId,
+        input: {
+          provider,
+          selectedModel: body.selectedModel || "default",
+        },
+      });
+
       const testRes = await runtime.gateway.testProviderConnection({
         requestId,
         correlationId,
@@ -92,12 +103,16 @@ export async function handleProvidersRoutes(
       });
 
       logger.info("provider_test_completed", {
+        system: "TS-ControlPlane",
+        service: `AIRuntimeGateway(${runtime.gateway.name}).testProviderConnection`,
         correlationId,
         requestId,
-        meta: {
+        durationMs: testRes.latencyMs,
+        output: {
           provider,
           success: testRes.success,
-          latencyMs: testRes.latencyMs,
+          modelCount: testRes.availableModels?.length ?? 0,
+          errorMessage: testRes.errorMessage,
         },
       });
 
@@ -111,9 +126,12 @@ export async function handleProvidersRoutes(
         errorMessage: err?.message,
       });
       logger.error("provider_test_failed", {
+        system: "TS-ControlPlane",
+        service: `AIRuntimeGateway(${runtime.gateway.name}).testProviderConnection`,
         correlationId,
         requestId,
-        meta: { provider, error: err?.message },
+        input: { provider },
+        output: { errorMessage: err?.message },
       });
       sendError(
         500,

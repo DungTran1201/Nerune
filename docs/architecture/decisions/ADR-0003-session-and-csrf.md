@@ -1,4 +1,5 @@
 ---
+id: ADR-0003
 title: "ADR-0003: Bifurcated Session and CSRF Defense Architecture"
 domain: architecture
 owner: system-architect

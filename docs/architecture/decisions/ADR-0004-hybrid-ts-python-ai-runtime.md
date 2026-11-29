@@ -1,4 +1,5 @@
 ---
+id: ADR-0004
 title: "ADR-0004: Hybrid TypeScript Control Plane and Python AI Sidecar Runtime"
 domain: architecture
 owner: system-architect

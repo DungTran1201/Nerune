@@ -1,4 +1,5 @@
 ---
+id: SEC-IAM-08
 title: "08. Threat Model & Abuse Case Analysis"
 domain: security
 owner: security-engineer

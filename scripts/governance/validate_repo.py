@@ -64,8 +64,9 @@ def check_links_and_hygiene() -> None:
 
 def check_docs_frontmatter() -> None:
     docs_dir = ROOT / "docs"
+    seen_ids: dict[str, Path] = {}
     for p in sorted(docs_dir.glob("**/*.md")):
-        if p.name.lower() == "readme.md" or "archive" in p.parts:
+        if "archive" in p.parts:
             continue
         text = p.read_text(encoding="utf-8", errors="replace")
         if not text.startswith("---"):
@@ -76,9 +77,33 @@ def check_docs_frontmatter() -> None:
             errors.append(f"[docs] Malformed YAML frontmatter: {p.relative_to(ROOT)}")
             continue
         fm = chunks[1]
+        id_match = re.search(r"(?m)^id:\s*([A-Za-z0-9._-]+)\s*$", fm)
+        if not id_match:
+            errors.append(f"[docs] Frontmatter missing unique 'id:' in {p.relative_to(ROOT)}")
+        else:
+            doc_id = id_match.group(1)
+            if doc_id in seen_ids:
+                errors.append(f"[docs] Duplicate id '{doc_id}' in {p.relative_to(ROOT)} and {seen_ids[doc_id].relative_to(ROOT)}")
+            seen_ids[doc_id] = p
+
+        if p.name.lower() == "readme.md":
+            continue
         for key in ("title:", "domain:", "owner:", "status:"):
             if key not in fm:
                 errors.append(f"[docs] Frontmatter missing '{key}' in {p.relative_to(ROOT)}")
+
+    for p in sorted((ROOT / "diagrams").glob("**/*.md")):
+        text = p.read_text(encoding="utf-8", errors="replace")
+        chunks = text.split("---", 2) if text.startswith("---") else []
+        fm = chunks[1] if len(chunks) >= 3 else ""
+        id_match = re.search(r"(?m)^id:\s*([A-Za-z0-9._-]+)\s*$", fm)
+        if not id_match:
+            errors.append(f"[diagrams] Frontmatter missing unique 'id:' in {p.relative_to(ROOT)}")
+        else:
+            diag_id = id_match.group(1)
+            if diag_id in seen_ids:
+                errors.append(f"[diagrams] Duplicate id '{diag_id}' in {p.relative_to(ROOT)} and {seen_ids[diag_id].relative_to(ROOT)}")
+            seen_ids[diag_id] = p
 
 
 def check_diagrams() -> None:
