@@ -323,6 +323,108 @@ export interface ChatMessage {
   status?: "sending" | "streaming" | "complete" | "error";
 }
 
+export const AI_RUNTIME_PROTOCOL_VERSION = "1.0" as const;
+
+export type AIProviderId = "gemini" | "openai" | "anthropic";
+
+export type AIRuntimeMessageType =
+  | "handshake"
+  | "handshake_ack"
+  | "health_check"
+  | "health_status"
+  | "provider_test_request"
+  | "provider_test_result"
+  | "chat_request"
+  | "chat_delta"
+  | "chat_complete"
+  | "tool_call_request"
+  | "tool_call_result"
+  | "memory_rank_request"
+  | "memory_rank_result"
+  | "cancel_request"
+  | "error"
+  | "shutdown"
+  | "shutdown_ack";
+
+export interface AIRuntimeEnvelope<
+  TType extends AIRuntimeMessageType = AIRuntimeMessageType,
+  TPayload = Record<string, unknown>,
+> {
+  protocolVersion: typeof AI_RUNTIME_PROTOCOL_VERSION;
+  type: TType;
+  requestId: string;
+  correlationId: string;
+  timestamp: string;
+  payload: TPayload;
+}
+
+export interface TokenUsage {
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+}
+
+export interface StructuredToolCall {
+  callId: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface ToolExecutionSummary {
+  callId: string;
+  toolId: string;
+  toolName?: string;
+  args?: Record<string, unknown>;
+  success: boolean;
+  result?: unknown;
+  error?: {
+    code: ToolErrorCode;
+    message: string;
+  };
+}
+
+export interface ToolConfirmationPending {
+  callId: string;
+  toolId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  reason: string;
+}
+
+export interface ChatTurnDelta {
+  sequence: number;
+  kind: "text_delta" | "tool_status" | "usage_delta";
+  text?: string;
+  toolCallId?: string;
+  toolName?: string;
+  toolStatus?:
+    | "requested"
+    | "executing"
+    | "confirmation_required"
+    | "completed"
+    | "failed";
+  usage?: TokenUsage;
+}
+
+export type ChatFinishReason =
+  | "stop"
+  | "length"
+  | "tool_confirmation_required"
+  | "cancelled"
+  | "max_tool_turns";
+
+export interface AIRuntimeHealthStatus {
+  status: "healthy" | "degraded" | "draining";
+  uptimeSeconds: number;
+  activeRequests: number;
+  queuedRequests: number;
+  maxConcurrentRequests: number;
+  totalRequests?: number;
+  failedRequests?: number;
+  rssMb?: number;
+  cpuPercent?: number;
+}
+
 export interface DesktopAuthResult {
   user: UserProfile;
   sessionToken?: string;

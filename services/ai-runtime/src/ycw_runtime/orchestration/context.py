@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+from ..protocol.models import ChatRequestPayload
+
+
+def compose_system_prompt(
+    req: ChatRequestPayload,
+    memory_summary: str | None = None,
+) -> str:
+    """
+    Deterministic multi-layer prompt composition inside the Python AI runtime.
+    Combines agent persona, prioritized rules, active skills, ranked/compressed
+    memory summary, and tool descriptions.
+    """
+    if req.systemPrompt and memory_summary is None:
+        return req.systemPrompt
+
+    sections: list[str] = [
+        f"You are {req.agent.name}, an attentive personal desktop AI companion.",
+        f"Personality: {req.agent.personality}. Conversational Style: {req.agent.conversationalStyle}.",
+    ]
+
+    if req.agent.systemInstructions:
+        sections.append(f"Instructions: {req.agent.systemInstructions}")
+
+    if req.rules:
+        ordered = sorted(req.rules, key=lambda r: r.priority)
+        rules_text = "\n".join(f"- [{r.name}] {r.content}" for r in ordered)
+        sections.append(f"Operational Rules to obey:\n{rules_text}")
+
+    if req.skills:
+        skills_text = "\n".join(f"- [{s.name}] {s.content}" for s in req.skills)
+        sections.append(f"Active Skills:\n{skills_text}")
+
+    if memory_summary:
+        sections.append(
+            f"Relevant Context from user's local memory vault:\n{memory_summary}"
+        )
+    elif req.memories:
+        mem_text = "\n".join(f"- ({m.category}) {m.content}" for m in req.memories)
+        sections.append(
+            f"Relevant Context from user's local memory vault:\n{mem_text}"
+        )
+
+    if req.tools:
+        tool_lines: list[str] = []
+        for t in req.tools:
+            params = list(t.parameters.keys())
+            param_str = f" (Parameters: {', '.join(params)})" if params else ""
+            tool_lines.append(f"- {t.name}: {t.description}{param_str}")
+        sections.append(
+            "Available Tools and Capabilities:\n"
+            + "\n".join(tool_lines)
+            + "\n\nUse structured tool calls when invoking a tool rather than inventing tool output."
+        )
+
+    return "\n\n".join(sections)

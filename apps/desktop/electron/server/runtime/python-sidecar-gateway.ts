@@ -1,0 +1,661 @@
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import crypto from "node:crypto";
+import path from "node:path";
+import {
+  AI_RUNTIME_PROTOCOL_VERSION,
+  type AIProviderId,
+  type AIRuntimeEnvelope,
+  type AIRuntimeHealthStatus,
+  type AIRuntimeMessageType,
+  type ChatTurnDelta,
+  type StructuredToolCall,
+} from "@vrm/platform-contracts";
+import type { ProviderTestResult } from "../provider-adapters.js";
+import { createLogger } from "../services/logger.js";
+import type {
+  AIRuntimeGateway,
+  ChatGatewayCallbacks,
+  ChatGatewayInput,
+  ChatGatewayResult,
+  MemoryRankInput,
+  MemoryRankResult,
+} from "./ai-runtime-gateway.js";
+import {
+  resolvePythonRuntimeSpec,
+  type PythonCommandSpec,
+} from "./python-interpreter.js";
+
+const logger = createLogger("PythonSidecarGateway");
+
+export class SidecarGatewayError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string,
+    public readonly httpStatus = 502,
+  ) {
+    super(message);
+    this.name = "SidecarGatewayError";
+  }
+}
+
+interface PendingChatHandler {
+  correlationId: string;
+  callbacks: ChatGatewayCallbacks;
+  confirmedIds: Set<string>;
+  resolve: (result: ChatGatewayResult) => void;
+  reject: (err: Error) => void;
+  cleanupAbort?: () => void;
+}
+
+interface PendingRpcHandler {
+  expectedType: AIRuntimeMessageType;
+  resolve: (payload: any) => void;
+  reject: (err: Error) => void;
+  cleanupAbort?: () => void;
+}
+
+/**
+ * Long-lived Node -> Python asyncio NDJSON sidecar client with concurrent request multiplexing,
+ * structured TypeScript tool mediation, request cancellation, and crash recovery.
+ */
+export class PythonSidecarGateway implements AIRuntimeGateway {
+  public readonly name = "python-ai-sidecar";
+
+  private child: ChildProcessWithoutNullStreams | null = null;
+  private startPromise: Promise<void> | null = null;
+  private disposed = false;
+  private stdoutBuffer = "";
+  private resolvedSpec: PythonCommandSpec | null = null;
+  private lastRestartAt = 0;
+
+  private readonly pendingChats = new Map<string, PendingChatHandler>();
+  private readonly pendingRpc = new Map<string, PendingRpcHandler>();
+
+  constructor(
+    private readonly maxConcurrentRequests = 16,
+    private readonly providerBaseUrls?: Partial<Record<AIProviderId, string>>,
+  ) {}
+
+  private buildEnvelope<TType extends AIRuntimeMessageType>(
+    type: TType,
+    requestId: string,
+    correlationId: string,
+    payload: Record<string, unknown>,
+  ): AIRuntimeEnvelope<TType> {
+    return {
+      protocolVersion: AI_RUNTIME_PROTOCOL_VERSION,
+      type,
+      requestId,
+      correlationId,
+      timestamp: new Date().toISOString(),
+      payload,
+    };
+  }
+
+  private sendFrame(envelope: AIRuntimeEnvelope): void {
+    if (!this.child || !this.child.stdin.writable) {
+      throw new SidecarGatewayError(
+        "runtime_crashed",
+        "Python AI sidecar stdin pipe is not writable",
+        503,
+      );
+    }
+    this.child.stdin.write(`${JSON.stringify(envelope)}\n`);
+  }
+
+  public async ensureStarted(): Promise<void> {
+    if (this.disposed) {
+      throw new SidecarGatewayError(
+        "runtime_crashed",
+        "Python AI sidecar gateway has been disposed",
+        503,
+      );
+    }
+    if (this.child && this.child.exitCode === null) {
+      return;
+    }
+    if (this.startPromise) {
+      return this.startPromise;
+    }
+
+    this.startPromise = this.spawnAndHandshake().finally(() => {
+      this.startPromise = null;
+    });
+    return this.startPromise;
+  }
+
+  private async spawnAndHandshake(): Promise<void> {
+    const spec = this.resolvedSpec || (await resolvePythonRuntimeSpec());
+    if (!spec) {
+      throw new SidecarGatewayError(
+        "runtime_unavailable",
+        "No compatible Python >=3.11 runtime with pydantic & httpx found",
+        503,
+      );
+    }
+    this.resolvedSpec = spec;
+
+    // Guard rapid crash-restart spin loops
+    const sinceLast = Date.now() - this.lastRestartAt;
+    if (this.lastRestartAt > 0 && sinceLast < 300) {
+      await new Promise((r) => setTimeout(r, 300 - sinceLast));
+    }
+    this.lastRestartAt = Date.now();
+
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PYTHONPATH:
+        spec.runtimeSrcDir +
+        (process.env["PYTHONPATH"]
+          ? `${path.delimiter}${process.env["PYTHONPATH"]}`
+          : ""),
+      PYTHONUTF8: "1",
+      YCW_MAX_CONCURRENT: String(this.maxConcurrentRequests),
+    };
+
+    const proc = spawn(
+      spec.command,
+      [...spec.prefixArgs, "-u", "-m", "ycw_runtime.main"],
+      {
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+        env,
+      },
+    );
+
+    this.child = proc;
+    this.stdoutBuffer = "";
+
+    proc.stdout.on("data", (chunk: Buffer) => {
+      this.stdoutBuffer += chunk.toString("utf8");
+      while (true) {
+        const nl = this.stdoutBuffer.indexOf("\n");
+        if (nl === -1) break;
+        const line = this.stdoutBuffer.slice(0, nl).trim();
+        this.stdoutBuffer = this.stdoutBuffer.slice(nl + 1);
+        if (line) {
+          this.handleStdoutLine(line);
+        }
+      }
+    });
+
+    proc.stderr.on("data", (chunk: Buffer) => {
+      for (const rawLine of chunk.toString("utf8").split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (line) {
+          logger.info("sidecar_stderr", { meta: { line } });
+        }
+      }
+    });
+
+    proc.on("exit", (code, signal) => {
+      if (this.child === proc) {
+        this.child = null;
+      }
+      if (!this.disposed) {
+        logger.warn("sidecar_exited_unexpectedly", {
+          meta: { code, signal },
+        });
+        this.failAllPending(
+          new SidecarGatewayError(
+            "runtime_crashed",
+            `Python AI runtime exited unexpectedly (code=${code}, signal=${signal})`,
+            503,
+          ),
+        );
+      }
+    });
+
+    const hsId = `hs_${crypto.randomUUID()}`;
+    await this.rpcCall(
+      "handshake",
+      "handshake_ack",
+      hsId,
+      hsId,
+      {
+        clientName: "ycw-desktop",
+        clientVersion: "0.1.0",
+        maxConcurrentRequests: this.maxConcurrentRequests,
+      },
+      10000,
+    );
+    logger.info("sidecar_handshake_ok", {
+      meta: { pythonVersion: spec.version, pid: proc.pid },
+    });
+  }
+
+  private failAllPending(err: Error): void {
+    for (const entry of this.pendingChats.values()) {
+      entry.cleanupAbort?.();
+      entry.reject(err);
+    }
+    this.pendingChats.clear();
+    for (const rpc of this.pendingRpc.values()) {
+      rpc.cleanupAbort?.();
+      rpc.reject(err);
+    }
+    this.pendingRpc.clear();
+  }
+
+  private handleStdoutLine(line: string): void {
+    let frame: AIRuntimeEnvelope<AIRuntimeMessageType, any>;
+    try {
+      frame = JSON.parse(line);
+    } catch {
+      logger.warn("sidecar_invalid_json_stdout", {
+        meta: { snippet: line.slice(0, 120) },
+      });
+      return;
+    }
+
+    const reqId = frame.requestId;
+
+    if (frame.type === "chat_delta") {
+      const chat = this.pendingChats.get(reqId);
+      if (chat) {
+        chat.callbacks.onDelta?.(frame.payload as ChatTurnDelta);
+      }
+      return;
+    }
+
+    if (frame.type === "tool_call_request") {
+      const chat = this.pendingChats.get(reqId);
+      if (!chat) return;
+      void this.mediateToolCall(reqId, chat, frame.payload);
+      return;
+    }
+
+    if (frame.type === "chat_complete") {
+      const chat = this.pendingChats.get(reqId);
+      if (!chat) return;
+      this.pendingChats.delete(reqId);
+      chat.cleanupAbort?.();
+      chat.resolve({
+        content: String(frame.payload.content || ""),
+        model: String(frame.payload.model || ""),
+        finishReason: frame.payload.finishReason || "stop",
+        usage: frame.payload.usage,
+        toolExecutions: Array.isArray(frame.payload.toolExecutions)
+          ? frame.payload.toolExecutions
+          : [],
+        pendingConfirmations: Array.isArray(frame.payload.pendingConfirmations)
+          ? frame.payload.pendingConfirmations
+          : [],
+        latencyMs: Number(frame.payload.latencyMs || 0),
+      });
+      return;
+    }
+
+    if (frame.type === "error") {
+      const err = new SidecarGatewayError(
+        String(frame.payload?.code || "internal_error"),
+        String(frame.payload?.message || "Python AI runtime error"),
+        Number(frame.payload?.httpStatus || 502),
+      );
+      // Map well-known error messages for downstream HTTP error classifier
+      if (err.code === "provider_timeout") {
+        err.message = "PROVIDER_REQUEST_TIMEOUT";
+      } else if (err.code === "request_cancelled") {
+        err.name = "AbortError";
+        err.message = "USER_CANCELLED";
+      }
+
+      const chat = this.pendingChats.get(reqId);
+      if (chat) {
+        this.pendingChats.delete(reqId);
+        chat.cleanupAbort?.();
+        chat.reject(err);
+        return;
+      }
+
+      const rpc = this.pendingRpc.get(reqId);
+      if (rpc) {
+        this.pendingRpc.delete(reqId);
+        rpc.cleanupAbort?.();
+        rpc.reject(err);
+      }
+      return;
+    }
+
+    const rpc = this.pendingRpc.get(reqId);
+    if (rpc && frame.type === rpc.expectedType) {
+      this.pendingRpc.delete(reqId);
+      rpc.cleanupAbort?.();
+      rpc.resolve(frame.payload);
+    }
+  }
+
+  private async mediateToolCall(
+    requestId: string,
+    chat: PendingChatHandler,
+    payload: {
+      callId: string;
+      toolNameOrId: string;
+      arguments?: Record<string, unknown>;
+      confirmed?: boolean;
+    },
+  ): Promise<void> {
+    const call: StructuredToolCall = {
+      callId: String(payload.callId),
+      name: String(payload.toolNameOrId),
+      arguments: payload.arguments || {},
+    };
+    const isConfirmed =
+      Boolean(payload.confirmed) || chat.confirmedIds.has(call.callId);
+
+    try {
+      const result = await chat.callbacks.onToolCall(call, isConfirmed);
+      this.sendFrame(
+        this.buildEnvelope("tool_call_result", requestId, chat.correlationId, {
+          callId: call.callId,
+          toolId: result.toolId,
+          success: result.success,
+          result: result.result,
+          error: result.error,
+          executionTimeMs: result.executionTimeMs,
+        }),
+      );
+    } catch (err: any) {
+      this.sendFrame(
+        this.buildEnvelope("tool_call_result", requestId, chat.correlationId, {
+          callId: call.callId,
+          toolId: call.name,
+          success: false,
+          error: {
+            code: "execution_failed",
+            message: err?.message || "TypeScript tool execution failed",
+          },
+          executionTimeMs: 0,
+        }),
+      );
+    }
+  }
+
+  private rpcCall<T>(
+    type: AIRuntimeMessageType,
+    expectedType: AIRuntimeMessageType,
+    requestId: string,
+    correlationId: string,
+    payload: Record<string, unknown>,
+    timeoutMs: number,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.pendingRpc.has(requestId)) {
+          this.pendingRpc.delete(requestId);
+          reject(
+            new SidecarGatewayError(
+              "provider_timeout",
+              "PROVIDER_REQUEST_TIMEOUT",
+              504,
+            ),
+          );
+        }
+      }, timeoutMs);
+
+      const onAbort = () => {
+        if (this.pendingRpc.has(requestId)) {
+          this.pendingRpc.delete(requestId);
+          clearTimeout(timer);
+          try {
+            this.sendFrame(
+              this.buildEnvelope(
+                "cancel_request",
+                `cancel_${requestId}`,
+                correlationId,
+                { targetRequestId: requestId, reason: "USER_CANCELLED" },
+              ),
+            );
+          } catch {
+            // Ignore write errors on abort
+          }
+          const abortErr = new Error("USER_CANCELLED");
+          abortErr.name = "AbortError";
+          reject(abortErr);
+        }
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+
+      this.pendingRpc.set(requestId, {
+        expectedType,
+        resolve: (data) => {
+          clearTimeout(timer);
+          resolve(data);
+        },
+        reject: (err) => {
+          clearTimeout(timer);
+          reject(err);
+        },
+        cleanupAbort: () => {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+        },
+      });
+
+      try {
+        this.sendFrame(
+          this.buildEnvelope(type, requestId, correlationId, payload),
+        );
+      } catch (err: any) {
+        this.pendingRpc.delete(requestId);
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        reject(err);
+      }
+    });
+  }
+
+  public async getHealth(): Promise<AIRuntimeHealthStatus> {
+    await this.ensureStarted();
+    const id = `hc_${crypto.randomUUID()}`;
+    return this.rpcCall<AIRuntimeHealthStatus>(
+      "health_check",
+      "health_status",
+      id,
+      id,
+      {},
+      5000,
+    );
+  }
+
+  public async testProviderConnection(params: {
+    requestId: string;
+    correlationId: string;
+    provider: AIProviderId;
+    apiKey: string;
+    signal?: AbortSignal;
+  }): Promise<ProviderTestResult & { latencyMs?: number }> {
+    await this.ensureStarted();
+    return this.rpcCall<ProviderTestResult & { latencyMs?: number }>(
+      "provider_test_request",
+      "provider_test_result",
+      params.requestId,
+      params.correlationId,
+      {
+        provider: params.provider,
+        apiKey: params.apiKey,
+        ...(this.providerBaseUrls?.[params.provider]
+          ? { baseUrl: this.providerBaseUrls[params.provider] }
+          : {}),
+        timeoutMs: 15000,
+      },
+      16000,
+      params.signal,
+    );
+  }
+
+  public async executeChatTurn(
+    input: ChatGatewayInput,
+    callbacks: ChatGatewayCallbacks,
+    signal?: AbortSignal,
+  ): Promise<ChatGatewayResult> {
+    await this.ensureStarted();
+
+    return new Promise<ChatGatewayResult>((resolve, reject) => {
+      if (signal?.aborted) {
+        const abortErr = new Error("USER_CANCELLED");
+        abortErr.name = "AbortError";
+        reject(abortErr);
+        return;
+      }
+
+      const onAbort = () => {
+        try {
+          this.sendFrame(
+            this.buildEnvelope(
+              "cancel_request",
+              `cancel_${input.requestId}`,
+              input.correlationId,
+              {
+                targetRequestId: input.requestId,
+                reason: "USER_CANCELLED",
+              },
+            ),
+          );
+        } catch {
+          // Ignore write errors during shutdown/disconnect
+        }
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+
+      this.pendingChats.set(input.requestId, {
+        correlationId: input.correlationId,
+        callbacks,
+        confirmedIds: new Set(input.confirmedToolCallIds || []),
+        resolve,
+        reject,
+        cleanupAbort: () => {
+          signal?.removeEventListener("abort", onAbort);
+        },
+      });
+
+      try {
+        this.sendFrame(
+          this.buildEnvelope(
+            "chat_request",
+            input.requestId,
+            input.correlationId,
+            {
+              provider: input.provider,
+              model: input.model,
+              apiKey: input.apiKey,
+              ...(this.providerBaseUrls?.[input.provider]
+                ? { baseUrl: this.providerBaseUrls[input.provider] }
+                : {}),
+              userMessage: input.userMessage,
+              systemPrompt: input.systemPrompt,
+              history: input.history,
+              agent: {
+                id: input.agent.id,
+                name: input.agent.name,
+                personality: input.agent.personality,
+                conversationalStyle: input.agent.conversationalStyle,
+                systemInstructions: input.agent.systemInstructions,
+                memoryRetention:
+                  input.agent.behaviorPreferences?.memoryRetention !== false,
+              },
+              rules: input.rules.map((r) => ({
+                id: r.id,
+                name: r.name,
+                content: r.content,
+                scope: r.scope,
+                priority: r.priority,
+              })),
+              skills: input.skills.map((s) => ({
+                id: s.id,
+                name: s.name,
+                category: s.category,
+                content: s.content,
+              })),
+              memories: input.memories.map((m) => ({
+                id: m.id,
+                category: m.category,
+                content: m.content,
+                confidence: m.confidence,
+                createdAt: m.createdAt,
+              })),
+              candidateMemories: (input.candidateMemories || []).map((m) => ({
+                id: m.id,
+                category: m.category,
+                content: m.content,
+                confidence: m.confidence,
+                lastRecalledAt: m.lastRecalledAt,
+                createdAt: m.createdAt,
+              })),
+              tools: input.tools,
+              temperature: input.temperature,
+              maxTokens: input.maxTokens,
+              maxToolTurns: input.maxToolTurns ?? 4,
+              timeoutMs: input.timeoutMs ?? 30000,
+              stream: input.stream,
+              confirmedToolCallIds: input.confirmedToolCallIds || [],
+            },
+          ),
+        );
+      } catch (err: any) {
+        this.pendingChats.delete(input.requestId);
+        signal?.removeEventListener("abort", onAbort);
+        reject(err);
+      }
+    });
+  }
+
+  public async rankMemories(
+    input: MemoryRankInput,
+    signal?: AbortSignal,
+  ): Promise<MemoryRankResult> {
+    await this.ensureStarted();
+    const id = `mem_${crypto.randomUUID()}`;
+    return this.rpcCall<MemoryRankResult>(
+      "memory_rank_request",
+      "memory_rank_result",
+      id,
+      id,
+      {
+        query: input.query,
+        candidates: input.candidates,
+        topK: input.topK ?? 4,
+        maxChars: input.maxChars ?? 2000,
+      },
+      5000,
+      signal,
+    );
+  }
+
+  public async dispose(): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+    const proc = this.child;
+    if (!proc || proc.exitCode !== null) {
+      this.failAllPending(new Error("RUNTIME_SHUTDOWN"));
+      return;
+    }
+
+    try {
+      const sdId = `sd_${crypto.randomUUID()}`;
+      await this.rpcCall("shutdown", "shutdown_ack", sdId, sdId, {}, 2500);
+    } catch {
+      // Force kill below if graceful ACK didn't arrive
+    }
+
+    if (proc.exitCode === null) {
+      try {
+        proc.stdin.end();
+      } catch {}
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          try {
+            proc.kill();
+          } catch {}
+          resolve();
+        }, 1200);
+        proc.once("exit", () => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+    this.child = null;
+  }
+}

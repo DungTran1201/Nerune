@@ -2437,6 +2437,8 @@ function registerIpcHandlers(): void {
 }
 
 let embeddedAuthServer: import("node:http").Server | null = null;
+let embeddedServerDispose: (() => Promise<void>) | null = null;
+let embeddedDatabaseClose: (() => void) | null = null;
 
 async function verifyRunningAuthServer(port: number): Promise<boolean> {
   try {
@@ -2464,13 +2466,15 @@ async function verifyRunningAuthServer(port: number): Promise<boolean> {
 
 async function startEmbeddedAuthServer(): Promise<void> {
   try {
-    const { getDatabase } = await import("../server/database.js");
-    const { createServer } = await import("../server/server.js");
+    const { getDatabase, closeDatabase } =
+      await import("../server/database.js");
+    const { createManagedServer } = await import("../server/server.js");
     const { initMasterKey } = await import("../server/crypto.js");
     await initMasterKey(app.getPath("userData")).catch((err) => {
       console.warn("[Crypto] Master key init:", err.message);
     });
     const db = getDatabase();
+    embeddedDatabaseClose = closeDatabase;
     const desktopCorsOrigins = [
       "http://localhost:5173",
       "http://localhost:4173",
@@ -2482,17 +2486,24 @@ async function startEmbeddedAuthServer(): Promise<void> {
       "https://vrm.app",
       "https://app.vrm.app",
     ];
-    const server = createServer({ db, corsOrigins: desktopCorsOrigins });
+    const managed = createManagedServer({
+      db,
+      corsOrigins: desktopCorsOrigins,
+    });
+    const server = managed.server;
     const port = parseInt(process.env["AUTH_PORT"] || "3000", 10);
     await new Promise<void>((resolve) => {
       server.listen(port, "127.0.0.1", () => {
         embeddedAuthServer = server;
+        embeddedServerDispose = managed.dispose;
         const addr = server.address() as { port: number };
         const activePort = addr?.port ?? port;
         process.env["VITE_API_BASE_URL"] = `http://127.0.0.1:${activePort}`;
         console.log(
           `[Desktop Auth Server] Listening on http://127.0.0.1:${activePort}`,
         );
+        // Warm Python AI sidecar in the background without blocking first window render
+        void managed.runtimeLifecycle.gateway.getHealth().catch(() => {});
         resolve();
       });
       server.on("error", async (err: any) => {
@@ -2506,6 +2517,7 @@ async function startEmbeddedAuthServer(): Promise<void> {
               `[Desktop Auth Server] Verified compatible running auth service on port ${port}`,
             );
             process.env["VITE_API_BASE_URL"] = `http://127.0.0.1:${port}`;
+            await managed.dispose();
             resolve();
             return;
           }
@@ -2513,12 +2525,15 @@ async function startEmbeddedAuthServer(): Promise<void> {
           console.warn(
             `[Desktop Auth Server] Port ${port} is occupied by an incompatible process. Relocating to dynamic port...`,
           );
-          const fallbackServer = createServer({
+          await managed.dispose();
+          const fallbackManaged = createManagedServer({
             db,
             corsOrigins: desktopCorsOrigins,
           });
+          const fallbackServer = fallbackManaged.server;
           fallbackServer.listen(0, "127.0.0.1", () => {
             embeddedAuthServer = fallbackServer;
+            embeddedServerDispose = fallbackManaged.dispose;
             const fallbackAddr = fallbackServer.address() as { port: number };
             const fallbackPort = fallbackAddr?.port;
             process.env["VITE_API_BASE_URL"] =
@@ -2598,11 +2613,21 @@ if (!gotSingleInstanceLock) {
     stopCursorTracking();
     disposePlatformGlass();
     globalShortcut.unregisterAll();
-    if (embeddedAuthServer) {
+    if (embeddedServerDispose) {
+      void embeddedServerDispose();
+      embeddedServerDispose = null;
+      embeddedAuthServer = null;
+    } else if (embeddedAuthServer) {
       try {
         embeddedAuthServer.close();
       } catch {}
       embeddedAuthServer = null;
+    }
+    if (embeddedDatabaseClose) {
+      try {
+        embeddedDatabaseClose();
+      } catch {}
+      embeddedDatabaseClose = null;
     }
   });
 }

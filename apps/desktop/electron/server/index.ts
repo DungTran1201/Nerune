@@ -1,18 +1,19 @@
 import { getDatabase, closeDatabase } from "./database.js";
-import { createServer } from "./server.js";
+import { createManagedServer } from "./server.js";
 
 const PORT = parseInt(process.env.PORT || "3000", 10);
 const HOST = process.env.HOST || "127.0.0.1";
 
 const db = getDatabase();
-const server = createServer({ db });
+const managed = createManagedServer({ db });
+const server = managed.server;
 
 server.listen(PORT, HOST, () => {
   console.log(
     `\n================================================================`,
   );
   console.log(
-    `[VRM Backend] Identity & Auth Service is RUNNING on http://${HOST}:${PORT}`,
+    `[VRM Backend] Control Plane Service is RUNNING on http://${HOST}:${PORT}`,
   );
   console.log(
     `[VRM Backend] Health check endpoint: http://${HOST}:${PORT}/api/v1/health`,
@@ -35,14 +36,13 @@ server.listen(PORT, HOST, () => {
   );
 });
 
-function handleShutdown() {
+async function handleShutdown() {
   console.log("\n[VRM Backend] Shutting down gracefully...");
-  server.close(() => {
-    closeDatabase();
-    console.log("[VRM Backend] Closed HTTP server and database.");
-    process.exit(0);
-  });
+  await managed.dispose();
+  closeDatabase();
+  console.log("[VRM Backend] Closed HTTP server, runtime, and database.");
+  process.exit(0);
 }
 
-process.on("SIGINT", handleShutdown);
-process.on("SIGTERM", handleShutdown);
+process.on("SIGINT", () => void handleShutdown());
+process.on("SIGTERM", () => void handleShutdown());

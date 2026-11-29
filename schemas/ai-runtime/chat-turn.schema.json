@@ -1,0 +1,250 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yourcustomwaifu.local/schemas/ai-runtime/chat-turn.schema.json",
+  "title": "AIRuntimeChatTurnSchemas",
+  "description": "Contracts for chat requests, streaming deltas, completions, and normalized errors.",
+  "$defs": {
+    "ChatMessageItem": {
+      "type": "object",
+      "required": ["role", "content"],
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["system", "user", "assistant", "tool"]
+        },
+        "content": { "type": "string" },
+        "toolCallId": { "type": "string" },
+        "toolName": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "StructuredToolCall": {
+      "type": "object",
+      "required": ["callId", "name", "arguments"],
+      "properties": {
+        "callId": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "arguments": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "TokenUsage": {
+      "type": "object",
+      "properties": {
+        "promptTokens": { "type": "integer", "minimum": 0 },
+        "completionTokens": { "type": "integer", "minimum": 0 },
+        "totalTokens": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "ChatRequestPayload": {
+      "type": "object",
+      "required": [
+        "provider",
+        "model",
+        "apiKey",
+        "userMessage",
+        "history",
+        "agent"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": ["gemini", "openai", "anthropic"]
+        },
+        "model": { "type": "string", "minLength": 1 },
+        "apiKey": { "type": "string", "minLength": 1 },
+        "baseUrl": { "type": "string" },
+        "userMessage": { "type": "string", "minLength": 1 },
+        "history": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ChatMessageItem" }
+        },
+        "agent": {
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "personality",
+            "conversationalStyle",
+            "systemInstructions"
+          ],
+          "properties": {
+            "id": { "type": "string" },
+            "name": { "type": "string" },
+            "personality": { "type": "string" },
+            "conversationalStyle": { "type": "string" },
+            "systemInstructions": { "type": "string" },
+            "memoryRetention": { "type": "boolean", "default": true }
+          },
+          "additionalProperties": false
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "content", "priority"],
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "content": { "type": "string" },
+              "scope": { "type": "string", "enum": ["global", "agent"] },
+              "priority": { "type": "integer" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "content"],
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "category": { "type": "string" },
+              "content": { "type": "string" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "memories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "category", "content", "confidence"],
+            "properties": {
+              "id": { "type": "string" },
+              "category": { "type": "string" },
+              "content": { "type": "string" },
+              "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+              "createdAt": { "type": "string" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "$ref": "tool-execution.schema.json#/$defs/ToolSpec"
+          }
+        },
+        "temperature": { "type": "number", "minimum": 0, "maximum": 2 },
+        "maxTokens": { "type": "integer", "minimum": 1 },
+        "maxToolTurns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8,
+          "default": 4
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 300000,
+          "default": 30000
+        },
+        "stream": { "type": "boolean", "default": true },
+        "confirmedToolCallIds": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChatDeltaPayload": {
+      "type": "object",
+      "required": ["sequence", "kind"],
+      "properties": {
+        "sequence": { "type": "integer", "minimum": 0 },
+        "kind": {
+          "type": "string",
+          "enum": ["text_delta", "tool_status", "usage_delta"]
+        },
+        "text": { "type": "string" },
+        "toolCallId": { "type": "string" },
+        "toolName": { "type": "string" },
+        "toolStatus": {
+          "type": "string",
+          "enum": [
+            "requested",
+            "executing",
+            "confirmation_required",
+            "completed",
+            "failed"
+          ]
+        },
+        "usage": { "$ref": "#/$defs/TokenUsage" }
+      },
+      "additionalProperties": false
+    },
+    "ChatCompletePayload": {
+      "type": "object",
+      "required": ["content", "model", "finishReason"],
+      "properties": {
+        "content": { "type": "string" },
+        "model": { "type": "string" },
+        "finishReason": {
+          "type": "string",
+          "enum": [
+            "stop",
+            "length",
+            "tool_confirmation_required",
+            "cancelled",
+            "max_tool_turns"
+          ]
+        },
+        "usage": { "$ref": "#/$defs/TokenUsage" },
+        "toolExecutions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["callId", "toolId", "success"],
+            "properties": {
+              "callId": { "type": "string" },
+              "toolId": { "type": "string" },
+              "toolName": { "type": "string" },
+              "args": { "type": "object" },
+              "success": { "type": "boolean" },
+              "result": {},
+              "error": {
+                "type": "object",
+                "required": ["code", "message"],
+                "properties": {
+                  "code": { "type": "string" },
+                  "message": { "type": "string" }
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "latencyMs": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "ErrorPayload": {
+      "type": "object",
+      "required": ["code", "message", "retryable"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "invalid_request",
+            "provider_auth_error",
+            "rate_limit_exceeded",
+            "provider_timeout",
+            "model_generation_failed",
+            "request_cancelled",
+            "runtime_overloaded",
+            "runtime_crashed",
+            "internal_error"
+          ]
+        },
+        "message": { "type": "string" },
+        "httpStatus": { "type": "integer" },
+        "retryable": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

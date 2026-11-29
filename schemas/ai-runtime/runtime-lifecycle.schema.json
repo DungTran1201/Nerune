@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yourcustomwaifu.local/schemas/ai-runtime/runtime-lifecycle.schema.json",
+  "title": "AIRuntimeLifecycleSchemas",
+  "description": "Sidecar handshake, health metrics, provider verification, cancellation, and graceful shutdown payloads.",
+  "$defs": {
+    "HandshakePayload": {
+      "type": "object",
+      "required": ["clientName", "clientVersion", "maxConcurrentRequests"],
+      "properties": {
+        "clientName": { "type": "string" },
+        "clientVersion": { "type": "string" },
+        "maxConcurrentRequests": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128
+        }
+      },
+      "additionalProperties": false
+    },
+    "HandshakeAckPayload": {
+      "type": "object",
+      "required": [
+        "runtimeName",
+        "runtimeVersion",
+        "pythonVersion",
+        "capabilities"
+      ],
+      "properties": {
+        "runtimeName": { "type": "string" },
+        "runtimeVersion": { "type": "string" },
+        "pythonVersion": { "type": "string" },
+        "pid": { "type": "integer" },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "HealthStatusPayload": {
+      "type": "object",
+      "required": [
+        "status",
+        "uptimeSeconds",
+        "activeRequests",
+        "queuedRequests",
+        "maxConcurrentRequests"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["healthy", "degraded", "draining"]
+        },
+        "uptimeSeconds": { "type": "number", "minimum": 0 },
+        "activeRequests": { "type": "integer", "minimum": 0 },
+        "queuedRequests": { "type": "integer", "minimum": 0 },
+        "maxConcurrentRequests": { "type": "integer", "minimum": 1 },
+        "totalRequests": { "type": "integer", "minimum": 0 },
+        "failedRequests": { "type": "integer", "minimum": 0 },
+        "rssMb": { "type": "number", "minimum": 0 },
+        "cpuPercent": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "ProviderTestRequestPayload": {
+      "type": "object",
+      "required": ["provider", "apiKey"],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": ["gemini", "openai", "anthropic"]
+        },
+        "apiKey": { "type": "string" },
+        "baseUrl": { "type": "string" },
+        "timeoutMs": { "type": "integer", "minimum": 1000, "maximum": 60000 }
+      },
+      "additionalProperties": false
+    },
+    "ProviderTestResultPayload": {
+      "type": "object",
+      "required": ["success"],
+      "properties": {
+        "success": { "type": "boolean" },
+        "availableModels": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "errorMessage": { "type": "string" },
+        "latencyMs": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "CancelRequestPayload": {
+      "type": "object",
+      "required": ["targetRequestId"],
+      "properties": {
+        "targetRequestId": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

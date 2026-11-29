@@ -446,6 +446,51 @@ async function copyMessage(id: string, text: string) {
       </div>
     </div>
 
+    <!-- Tool Confirmation Prompt (when TypeScript ToolExecutor requires user approval) -->
+    <div
+      v-if="store.state.pendingToolConfirmations.length > 0"
+      class="chat-error-bar tool-confirm-bar"
+      role="dialog"
+      aria-label="Tool Confirmation Required"
+    >
+      <div class="error-content">
+        <AppIcon name="shield" size="14" />
+        <span>
+          Tool
+          <strong>{{
+            store.state.pendingToolConfirmations[0]?.toolName
+          }}</strong>
+          requires confirmation:
+          {{ store.state.pendingToolConfirmations[0]?.reason }}
+        </span>
+      </div>
+      <div class="tool-confirm-actions">
+        <button
+          id="chat-confirm-tool-btn"
+          type="button"
+          class="composer-send-btn"
+          @click="
+            store.confirmToolExecution(store.state.pendingToolConfirmations[0]!)
+          "
+        >
+          Allow
+        </button>
+        <button
+          id="chat-dismiss-tool-btn"
+          type="button"
+          class="error-dismiss-btn"
+          aria-label="Dismiss tool confirmation"
+          @click="
+            store.dismissToolConfirmation(
+              store.state.pendingToolConfirmations[0]!.callId,
+            )
+          "
+        >
+          <AppIcon name="close" size="13" />
+        </button>
+      </div>
+    </div>
+
     <!-- Error Banner -->
     <div v-if="store.state.chatError" class="chat-error-bar" role="alert">
       <div class="error-content">
@@ -484,18 +529,27 @@ async function copyMessage(id: string, text: string) {
             </span>
 
             <button
+              v-if="store.state.chatSending"
+              id="chat-cancel-btn"
+              type="button"
+              class="composer-send-btn composer-cancel-btn"
+              aria-label="Stop generation"
+              @click="store.cancelChatGeneration()"
+            >
+              <AppIcon name="close" size="14" />
+              <span>Stop</span>
+            </button>
+
+            <button
+              v-else
               id="chat-send-btn"
               class="composer-send-btn"
-              :disabled="
-                store.state.chatSending || !store.state.chatInput.trim()
-              "
-              :aria-label="
-                store.state.chatSending ? 'Sending message' : 'Send message'
-              "
+              :disabled="!store.state.chatInput.trim()"
+              aria-label="Send message"
               @click="store.sendChatMessage()"
             >
               <AppIcon name="send" size="14" />
-              <span>{{ store.state.chatSending ? "Sending" : "Send" }}</span>
+              <span>Send</span>
             </button>
           </div>
         </div>
@@ -1309,6 +1363,21 @@ async function copyMessage(id: string, text: string) {
 .composer-send-btn:disabled {
   opacity: 0.35;
   cursor: not-allowed;
+}
+
+.composer-cancel-btn {
+  background: rgba(239, 68, 68, 0.16);
+  color: var(--danger-text, #ef4444);
+}
+
+.tool-confirm-bar {
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.tool-confirm-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* Chat Responsive Media Queries */

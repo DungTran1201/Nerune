@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yourcustomwaifu.local/schemas/ai-runtime/protocol-envelope.schema.json",
+  "title": "AIRuntimeProtocolEnvelope",
+  "description": "Versioned NDJSON transport frame exchanged over stdin/stdout between TypeScript Control Plane and Python AI Sidecar.",
+  "type": "object",
+  "required": [
+    "protocolVersion",
+    "type",
+    "requestId",
+    "correlationId",
+    "timestamp",
+    "payload"
+  ],
+  "properties": {
+    "protocolVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "handshake",
+        "handshake_ack",
+        "health_check",
+        "health_status",
+        "provider_test_request",
+        "provider_test_result",
+        "chat_request",
+        "chat_delta",
+        "chat_complete",
+        "tool_call_request",
+        "tool_call_result",
+        "memory_rank_request",
+        "memory_rank_result",
+        "cancel_request",
+        "error",
+        "shutdown",
+        "shutdown_ack"
+      ]
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "correlationId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false
+}

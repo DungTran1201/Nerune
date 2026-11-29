@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yourcustomwaifu.local/schemas/ai-runtime/tool-execution.schema.json",
+  "title": "AIRuntimeToolExecutionSchemas",
+  "description": "Structured tool declaration and Python <-> TypeScript authorization/execution frames.",
+  "$defs": {
+    "ToolParameterSchema": {
+      "type": "object",
+      "required": ["type", "description"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["string", "number", "boolean", "object", "array"]
+        },
+        "description": { "type": "string" },
+        "required": { "type": "boolean" },
+        "enum": {
+          "type": "array",
+          "items": { "type": ["string", "number"] }
+        },
+        "default": {}
+      },
+      "additionalProperties": false
+    },
+    "ToolSpec": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "description",
+        "permissionLevel",
+        "requiresConfirmation",
+        "parameters"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "permissionLevel": {
+          "type": "string",
+          "enum": ["read-only", "user-action", "system"]
+        },
+        "requiresConfirmation": { "type": "boolean" },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/ToolParameterSchema" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolCallRequestPayload": {
+      "type": "object",
+      "required": ["callId", "toolNameOrId", "arguments"],
+      "properties": {
+        "callId": { "type": "string", "minLength": 1 },
+        "toolNameOrId": { "type": "string", "minLength": 1 },
+        "arguments": { "type": "object" },
+        "confirmed": { "type": "boolean", "default": false }
+      },
+      "additionalProperties": false
+    },
+    "ToolCallResultPayload": {
+      "type": "object",
+      "required": ["callId", "toolId", "success", "executionTimeMs"],
+      "properties": {
+        "callId": { "type": "string", "minLength": 1 },
+        "toolId": { "type": "string", "minLength": 1 },
+        "success": { "type": "boolean" },
+        "result": {},
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "unknown_tool",
+                "tool_disabled",
+                "permission_denied",
+                "confirmation_required",
+                "invalid_arguments",
+                "execution_timeout",
+                "execution_failed"
+              ]
+            },
+            "message": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        "executionTimeMs": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    }
+  }
+}

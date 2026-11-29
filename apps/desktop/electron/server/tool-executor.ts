@@ -95,9 +95,57 @@ export const BUILTIN_TOOL_DEFINITIONS = {
 const MAX_RESULT_BYTES = 64 * 1024; // 64 KB
 const DEFAULT_TIMEOUT_MS = 5000;
 
+/**
+ * Normalizes any tool display name or ID into a valid provider function identifier (`^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$`).
+ */
+export function sanitizeToolFunctionName(nameOrId: string): string {
+  const cleaned = nameOrId
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  if (!cleaned) return "tool_action";
+  const prefixed = /^[a-z_]/.test(cleaned) ? cleaned : `tool_${cleaned}`;
+  return prefixed.slice(0, 64);
+}
+
+/**
+ * Converts ToolParameterSchema records into JSON Schema object format expected by LLM providers.
+ */
+export function toToolJsonSchema(
+  parameters: Record<string, ToolParameterSchema>,
+): {
+  type: "object";
+  properties: Record<string, unknown>;
+  required: string[];
+} {
+  const properties: Record<string, unknown> = {};
+  const required: string[] = [];
+
+  for (const [paramName, paramDef] of Object.entries(parameters)) {
+    const prop: Record<string, unknown> = {
+      type: paramDef.type,
+      description: paramDef.description,
+    };
+    if (paramDef.enum) {
+      prop.enum = paramDef.enum;
+    }
+    if (paramDef.default !== undefined) {
+      prop.default = paramDef.default;
+    }
+    properties[paramName] = prop;
+    if (paramDef.required) {
+      required.push(paramName);
+    }
+  }
+
+  return { type: "object", properties, required };
+}
+
 export class ToolExecutor {
   private handlers = new Map<string, ToolHandler>();
   private definitions = new Map<string, ToolDefinition>();
+  private canonicalNames = new Map<string, string>();
   private companionRepo: CompanionRepository;
 
   constructor(companionRepo: CompanionRepository) {
@@ -185,13 +233,29 @@ export class ToolExecutor {
     definition: ToolDefinition,
     handler: ToolHandler,
   ): void {
+    const normalizedKey = sanitizeToolFunctionName(key);
     this.definitions.set(key, definition);
+    this.definitions.set(normalizedKey, definition);
     this.definitions.set(definition.id, definition);
     this.definitions.set(definition.name.toLowerCase(), definition);
 
+    this.canonicalNames.set(key, normalizedKey);
+    this.canonicalNames.set(normalizedKey, normalizedKey);
+    this.canonicalNames.set(definition.id, normalizedKey);
+    this.canonicalNames.set(definition.name.toLowerCase(), normalizedKey);
+
     this.handlers.set(key, handler);
+    this.handlers.set(normalizedKey, handler);
     this.handlers.set(definition.id, handler);
     this.handlers.set(definition.name.toLowerCase(), handler);
+  }
+
+  public getCanonicalToolName(toolNameOrId: string): string {
+    return (
+      this.canonicalNames.get(toolNameOrId) ||
+      this.canonicalNames.get(toolNameOrId.toLowerCase()) ||
+      sanitizeToolFunctionName(toolNameOrId)
+    );
   }
 
   public getDefinition(toolNameOrId: string): ToolDefinition | undefined {
@@ -302,6 +366,8 @@ export class ToolExecutor {
           (t) =>
             t.id === toolId ||
             t.name.toLowerCase() === toolId.toLowerCase() ||
+            sanitizeToolFunctionName(t.name) ===
+              sanitizeToolFunctionName(toolId) ||
             this.definitions.get(toolId)?.name.toLowerCase() ===
               t.name.toLowerCase(),
         ) || null;

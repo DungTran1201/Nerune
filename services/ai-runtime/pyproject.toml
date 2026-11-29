@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ycw-ai-runtime"
+version = "0.1.0"
+description = "Independent asyncio Python AI sidecar runtime for YourCustomWaifu"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "pydantic>=2.8.0,<3.0.0",
+  "httpx>=0.27.0,<1.0.0",
+]
+
+[project.optional-dependencies]
+api = [
+  "fastapi>=0.115.0,<1.0.0",
+  "uvicorn>=0.30.0,<1.0.0",
+]
+ml = [
+  "numpy>=1.26.0",
+  "onnxruntime>=1.18.0",
+]
+perf = [
+  "orjson>=3.10.0",
+  "psutil>=6.0.0",
+]
+dev = [
+  "pytest>=8.0.0",
+]
+# Note on future Rust acceleration (not compiled in Phase 01/02):
+# Build with `maturin develop` once a Rust `ycw_native` crate using PyO3 is added under `native/`.
+
+[project.scripts]
+ycw-ai-runtime = "ycw_runtime.main:cli_main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

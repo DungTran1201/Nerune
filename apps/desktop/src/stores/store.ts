@@ -12,7 +12,9 @@ import type {
   SkillItem,
   RuleItem,
   ToolItem,
+  ToolConfirmationPending,
   ToolExecutionResponse,
+  ToolExecutionSummary,
   ModelConnection,
   MemoryItem,
   ChatMessage,
@@ -89,6 +91,9 @@ export interface AppState {
   chatInput: string;
   chatSending: boolean;
   chatError: string | null;
+  activeChatRequestId: string | null;
+  lastChatPrompt: string | null;
+  pendingToolConfirmations: ToolConfirmationPending[];
   // UI Layout state
   windowMode: WorkspaceWindowMode;
   sidebarCollapsed: boolean;
@@ -316,6 +321,9 @@ const state = reactive<AppState>({
   chatInput: "",
   chatSending: false,
   chatError: null,
+  activeChatRequestId: null,
+  lastChatPrompt: null,
+  pendingToolConfirmations: [],
 });
 
 let cachedApiBaseUrl: string | null = null;
@@ -1349,54 +1357,236 @@ export function useAppStore() {
     }
   }
 
+  let activeChatAbortController: AbortController | null = null;
+
+  async function applyToolStageReactions(
+    executions?: ToolExecutionSummary[],
+  ): Promise<void> {
+    if (!executions || executions.length === 0) return;
+    for (const ex of executions) {
+      if (!ex.success) continue;
+      const resObj = ex.result as Record<string, unknown> | undefined;
+      if (
+        (ex.toolName === "avatar_expression" ||
+          ex.toolId === "tool_stage_expression" ||
+          ex.toolName?.toLowerCase().includes("expression")) &&
+        resObj &&
+        typeof resObj.expression === "string"
+      ) {
+        const api = getPlatformAPI();
+        if (api?.stage?.updateConfig) {
+          await api.stage
+            .updateConfig({ currentAnimation: resObj.expression })
+            .catch(() => {});
+        }
+      }
+    }
+  }
+
+  function processSseEventBlock(
+    block: string,
+    onEvent: (event: string, data: any) => void,
+  ): void {
+    let eventName = "message";
+    const dataLines: string[] = [];
+    for (const rawLine of block.split(/\r?\n/)) {
+      if (!rawLine || rawLine.startsWith(":")) continue;
+      if (rawLine.startsWith("event:")) {
+        eventName = rawLine.slice(6).trim();
+      } else if (rawLine.startsWith("data:")) {
+        dataLines.push(rawLine.slice(5).trimStart());
+      }
+    }
+    if (dataLines.length === 0) return;
+    try {
+      onEvent(eventName, JSON.parse(dataLines.join("\n")));
+    } catch {
+      // Ignore malformed partial JSON frame
+    }
+  }
+
   // --- Real Chat & Companion Runtime Actions ---
-  async function sendChatMessage(customContent?: string) {
+  async function sendChatMessage(
+    customContent?: string,
+    confirmedToolCallIds?: string[],
+  ) {
     const content = (customContent || state.chatInput || "").trim();
     if (!content || state.chatSending) return;
 
-    state.chatInput = "";
+    if (!confirmedToolCallIds || confirmedToolCallIds.length === 0) {
+      state.chatInput = "";
+      state.pendingToolConfirmations = [];
+      state.messages.push({
+        id: `msg_u_${Date.now()}`,
+        role: "user",
+        content,
+        timestamp: new Date().toISOString(),
+        status: "complete",
+      });
+    }
+
+    state.lastChatPrompt = content;
     state.chatSending = true;
     state.chatError = null;
 
-    const userMsg: ChatMessage = {
-      id: `msg_u_${Date.now()}`,
-      role: "user",
-      content,
+    const requestId = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    state.activeChatRequestId = requestId;
+    activeChatAbortController = new AbortController();
+
+    const assistantBubble: ChatMessage = {
+      id: `msg_stream_${requestId}`,
+      role: "assistant",
+      content: "",
       timestamp: new Date().toISOString(),
-      status: "complete",
+      status: "streaming",
     };
-    state.messages.push(userMsg);
 
     try {
       const activeAgent =
         state.agents.find((a) => a.id === state.activeAgentId) ||
         state.agents[0];
-      const res = await apiRequest("/api/v1/chat/completions", {
+      const baseUrl = await resolveApiBaseUrl();
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (state.csrfToken) headers["X-CSRF-Token"] = state.csrfToken;
+      if (state.sessionToken)
+        headers["Authorization"] = `Bearer ${state.sessionToken}`;
+
+      const payload = {
+        requestId,
+        message: content,
+        agentId: state.activeAgentId,
+        model: activeAgent?.preferredModel,
+        provider: activeAgent?.preferredProvider,
+        confirmedToolCallIds,
+      };
+
+      const res = await fetch(`${baseUrl}/api/v1/chat/stream`, {
         method: "POST",
-        body: JSON.stringify({
-          message: content,
-          agentId: state.activeAgentId,
-          model: activeAgent?.preferredModel,
-          provider: activeAgent?.preferredProvider,
-        }),
+        headers,
+        credentials: "include",
+        body: JSON.stringify(payload),
+        signal: activeChatAbortController.signal,
       });
 
-      if (res?.message) {
-        state.messages.push(res.message);
+      const contentType = res.headers.get("content-type") || "";
+      if (res.ok && contentType.includes("text/event-stream") && res.body) {
+        state.messages.push(assistantBubble);
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+        let completed = false;
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          let sep = buffer.indexOf("\n\n");
+          while (sep !== -1) {
+            const frame = buffer.slice(0, sep);
+            buffer = buffer.slice(sep + 2);
+            processSseEventBlock(frame, (ev, data) => {
+              if (ev === "delta" && data?.kind === "text_delta" && data.text) {
+                assistantBubble.content += String(data.text);
+              } else if (ev === "tool_confirmation_required") {
+                state.pendingToolConfirmations =
+                  data?.pendingConfirmations || [];
+              } else if (ev === "done" && data?.message) {
+                completed = true;
+                assistantBubble.id = data.message.id;
+                assistantBubble.content = data.message.content;
+                assistantBubble.timestamp = data.message.timestamp;
+                assistantBubble.status = "complete";
+                if (data.pendingConfirmations) {
+                  state.pendingToolConfirmations = data.pendingConfirmations;
+                }
+                void applyToolStageReactions(data.toolExecutions);
+              } else if (ev === "error") {
+                throw new Error(data?.message || "Streaming generation failed");
+              }
+            });
+            sep = buffer.indexOf("\n\n");
+          }
+        }
+        if (!completed && assistantBubble.status === "streaming") {
+          assistantBubble.status = "complete";
+        }
+      } else if (res.status === 404) {
+        // Fallback to non-streaming JSON completions if server does not expose SSE
+        const jsonRes = await apiRequest("/api/v1/chat/completions", {
+          method: "POST",
+          body: JSON.stringify(payload),
+          signal: activeChatAbortController.signal,
+        });
+        if (jsonRes?.message) {
+          state.messages.push(jsonRes.message);
+        }
+        if (jsonRes?.pendingConfirmations) {
+          state.pendingToolConfirmations = jsonRes.pendingConfirmations;
+        }
+        await applyToolStageReactions(jsonRes?.toolExecutions);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || `API Error (${res.status})`);
       }
     } catch (err: any) {
+      const idx = state.messages.findIndex((m) => m.id === assistantBubble.id);
+      if (err?.name === "AbortError") {
+        if (idx !== -1 && !assistantBubble.content) {
+          state.messages.splice(idx, 1);
+        } else if (idx !== -1) {
+          assistantBubble.status = "complete";
+        }
+        return;
+      }
+
+      if (idx !== -1 && !assistantBubble.content) {
+        state.messages.splice(idx, 1);
+      }
       state.chatError = err.message || "Failed to generate response";
-      const errorMsg: ChatMessage = {
+      state.messages.push({
         id: `msg_err_${Date.now()}`,
         role: "assistant",
         content: `[Error: ${state.chatError}]`,
         timestamp: new Date().toISOString(),
         status: "error",
-      };
-      state.messages.push(errorMsg);
+      });
     } finally {
+      activeChatAbortController = null;
+      state.activeChatRequestId = null;
       state.chatSending = false;
     }
+  }
+
+  async function cancelChatGeneration(): Promise<void> {
+    const requestId = state.activeChatRequestId;
+    activeChatAbortController?.abort();
+    if (requestId) {
+      await apiRequest("/api/v1/chat/cancel", {
+        method: "POST",
+        body: JSON.stringify({ requestId, reason: "USER_CANCELLED" }),
+      }).catch(() => {});
+    }
+    state.chatSending = false;
+    state.activeChatRequestId = null;
+  }
+
+  async function confirmToolExecution(
+    pending: ToolConfirmationPending,
+  ): Promise<void> {
+    const prompt = state.lastChatPrompt || `Confirm ${pending.toolName}`;
+    state.pendingToolConfirmations = state.pendingToolConfirmations.filter(
+      (p) => p.callId !== pending.callId,
+    );
+    await sendChatMessage(prompt, [pending.callId]);
+  }
+
+  function dismissToolConfirmation(callId: string): void {
+    state.pendingToolConfirmations = state.pendingToolConfirmations.filter(
+      (p) => p.callId !== callId,
+    );
   }
 
   async function setChatModel(
@@ -1891,6 +2081,9 @@ export function useAppStore() {
     // Companion & Chat exports
     fetchCompanionData,
     sendChatMessage,
+    cancelChatGeneration,
+    confirmToolExecution,
+    dismissToolConfirmation,
     clearChatMessages,
     setChatModel,
     updateAgent,

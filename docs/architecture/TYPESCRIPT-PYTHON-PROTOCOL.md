@@ -1,0 +1,45 @@
+# TypeScript <-> Python NDJSON Protocol (`v1.0`)
+
+Machine-readable JSON Schemas live in [`schemas/ai-runtime/`](../../schemas/ai-runtime/README.md) and mirrored TypeScript types live in [`packages/platform-contracts/src/index.ts`](../../packages/platform-contracts/src/index.ts).
+
+## 1. Wire Framing
+- **Transport**: Bidirectional UTF-8 **NDJSON** (one compact JSON object per `\n` line) over `stdin` (TypeScript -> Python) and `stdout` (Python -> TypeScript).
+- **Network footprint**: Zero listening TCP ports opened on the desktop host.
+- **Envelope (`protocol-envelope.schema.json`)**:
+  ```json
+  {
+    "protocolVersion": "1.0",
+    "type": "chat_request",
+    "requestId": "chat_...",
+    "correlationId": "corr-...",
+    "timestamp": "2026-11-29T00:00:00Z",
+    "payload": {}
+  }
+  ```
+
+## 2. Frame Catalog
+| Direction | Type | Purpose |
+|---|---|---|
+| TS -> Py | `handshake` | Negotiates client version & max concurrent request limit |
+| Py -> TS | `handshake_ack` | Confirms runtime version, Python version, PID, capabilities |
+| TS -> Py | `health_check` | Queries active/queued requests, RSS MB, CPU %, uptime |
+| Py -> TS | `health_status` | Returns runtime health snapshot |
+| TS -> Py | `provider_test_request` | Tests provider key connectivity inside Python `httpx` pool |
+| Py -> TS | `provider_test_result` | Returns `{ success, availableModels, errorMessage, latencyMs }` |
+| TS -> Py | `chat_request` | Carries ephemeral API key, prompt context, history, candidate memories, tool specs |
+| Py -> TS | `chat_delta` | Streams `text_delta`, `tool_status`, and `usage_delta` increments |
+| Py -> TS | `tool_call_request` | Pauses LLM turn and requests TypeScript `ToolExecutor` validation/execution |
+| TS -> Py | `tool_call_result` | Returns execution outcome or `confirmation_required` rejection |
+| Py -> TS | `chat_complete` | Final turn summary (`content`, `finishReason`, `usage`, `toolExecutions`, `pendingConfirmations`) |
+| TS -> Py | `memory_rank_request` | Sends query + TypeScript SQLite memory candidates for hybrid ranking |
+| Py -> TS | `memory_rank_result` | Returns scored items + compressed `maxChars` summary |
+| TS -> Py | `cancel_request` | Cancels in-flight `targetRequestId` `asyncio.Task` immediately |
+| Py -> TS | `error` | Isolated error scoped to a single `requestId` (`runtime_overloaded`, `provider_timeout`, `request_cancelled`, etc.) |
+| TS -> Py / Py -> TS | `shutdown` / `shutdown_ack` | Drains active tasks, closes HTTP pool, cleanly exits PID (`code 0`) |
+
+## 3. Tool Calling State Flow
+1. Python calls LLM provider with native structured `tools` / `functionDeclarations`.
+2. When LLM emits a tool call (`callId`, `name`, `arguments`), Python emits `tool_call_request` and awaits `tool_call_result` on `ToolBridge`.
+3. TypeScript calls `ToolExecutor.execute(...)`:
+   - If `requiresConfirmation` is true and `callId` is not in `confirmedToolCallIds`, TypeScript returns `confirmation_required`. Python pauses cleanly with `finishReason: "tool_confirmation_required"` and returns `pendingConfirmations` so Workspace UI prompts the user (`Allow` / dismiss).
+   - Once allowed/authorized, TypeScript returns the tool result JSON; Python appends the structured `tool` turn and completes synthesis.
