@@ -23,11 +23,11 @@ Single in-repo technical specification & verification tracker across `P00`–`P0
 | `REQ-001` | P01 | `docs/REQ-001-neural-memory-requirements` | Product Analysis & Neuron/Synapse Domain Specification | `DONE` |
 | `REQ-002` | P01 | `docs/REQ-001-neural-memory-requirements` | 15-Stage Memory Lifecycle, Epistemic States & 12 Core Use Cases | `DONE` |
 | `REQ-003` | P01 | `docs/REQ-001-neural-memory-requirements` | Measurable NFRs, Privacy Controls & Traceability Matrix | `DONE` |
-| `ARC-001` | P02 | `docs/ARC-001-neural-memory-architecture` | Target Memory Read/Write Architecture & ADRs (`ADR-0005`, `ADR-0006`) | `READY` |
-| `ARC-002` | P02 | `docs/ARC-001-neural-memory-architecture` | SQLite Neural Schema, Transactional Outbox & Integration Contracts | `READY` |
-| `ARC-003` | P02 | `docs/ARC-001-neural-memory-architecture` | Embedded Markdown Mermaid Diagrams (`D-MEM-001`..`D-MEM-004`) | `READY` |
-| `DATA-001` | P03 | `feat/DATA-001-neural-memory-foundation` | Typed Neuron/Synapse Domain Models, Invariants & Migration `004` | `BACKLOG` |
-| `DATA-002` | P03 | `feat/DATA-001-neural-memory-foundation` | Repositories, Domain Services, Indexers & Outbox Reconciliation | `BACKLOG` |
+| `ARC-001` | P02 | `docs/ARC-001-neural-memory-architecture` | Target Memory Read/Write Architecture & ADRs (`ADR-0005`, `ADR-0006`) | `DONE` |
+| `ARC-002` | P02 | `docs/ARC-001-neural-memory-architecture` | SQLite Neural Schema, Transactional Outbox & Integration Contracts | `DONE` |
+| `ARC-003` | P02 | `docs/ARC-001-neural-memory-architecture` | Embedded Markdown Mermaid Diagrams (`D-MEM-001`..`D-MEM-004`) | `DONE` |
+| `DATA-001` | P03 | `feat/DATA-001-neural-memory-foundation` | Typed Neuron/Synapse Domain Models, Invariants & Migration `004` | `READY` |
+| `DATA-002` | P03 | `feat/DATA-001-neural-memory-foundation` | Repositories, Domain Services, Indexers & Outbox Reconciliation | `READY` |
 | `MEM-001` | P04 | `feat/MEM-001-neural-memory-graph-and-ui` | `F-MEM-01` & `F-MEM-02`: Idempotent Memory Ingestion & Neural Graph | `BACKLOG` |
 | `MEM-002` | P04 | `feat/MEM-001-neural-memory-graph-and-ui` | `F-MEM-03` & `F-MEM-04`: Hybrid Retrieval, Context Compiler & Memory Capsule | `BACKLOG` |
 | `UI-001` | P04 | `feat/MEM-001-neural-memory-graph-and-ui` | `F-MEM-05` & `F-MEM-06`: Neural Graph Management UI & End-to-End Integration | `BACKLOG` |
