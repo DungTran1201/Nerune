@@ -1,6 +1,6 @@
 {
   "name": "@vrm/desktop",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "YourCustomWaifu — Desktop-first personal AI companion powered by Electron",
   "main": "./dist-electron/main/index.js",
   "type": "module",
@@ -15,6 +15,7 @@
     "build": "pnpm build:main && pnpm build:renderer",
     "typecheck": "pnpm build:packages && tsc -p tsconfig.node.json --noEmit && vue-tsc --noEmit",
     "test": "vitest run",
+    "bench:memory": "pnpm build:main && node ./scripts/benchmark-neural-memory.mjs",
     "test:smoke": "node ./node_modules/electron/cli.js scripts/electron-smoke.cjs",
     "test:guest": "node ./node_modules/electron/cli.js scripts/guest-smoke.cjs",
     "test:stage": "node ./node_modules/electron/cli.js scripts/visual-verify-stage.cjs",

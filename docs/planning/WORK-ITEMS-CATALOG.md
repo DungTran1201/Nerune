@@ -31,8 +31,8 @@ Single in-repo technical specification & verification tracker across `P00`–`P0
 | `MEM-001` | P04 | `feat/MEM-001-neural-memory-graph-and-ui` | `F-MEM-01` & `F-MEM-02`: Idempotent Memory Ingestion & Neural Graph | `DONE` |
 | `MEM-002` | P04 | `feat/MEM-001-neural-memory-graph-and-ui` | `F-MEM-03` & `F-MEM-04`: Hybrid Retrieval, Context Compiler & Memory Capsule | `DONE` |
 | `UI-001` | P04 | `feat/MEM-001-neural-memory-graph-and-ui` | `F-MEM-05` & `F-MEM-06`: Neural Graph Management UI & End-to-End Integration | `DONE` |
-| `SEC-001` | P05 | `test/QA-001-security-benchmarks-and-release` | Security Assessment, Prompt-Injection Guard & Threat Model | `READY` |
-| `QA-001` | P05 | `test/QA-001-security-benchmarks-and-release` | Fault-Injection Recovery, Performance Benchmarks, Observability & `0.5.0` RC | `READY` |
+| `SEC-001` | P05 | `test/QA-001-security-benchmarks-and-release` | Security Assessment, Prompt-Injection Guard & Threat Model | `DONE` |
+| `QA-001` | P05 | `test/QA-001-security-benchmarks-and-release` | Fault-Injection Recovery, Performance Benchmarks, Observability & `0.5.0` RC | `DONE` |
 
 ---
 

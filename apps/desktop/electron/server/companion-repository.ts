@@ -11,8 +11,8 @@ import type {
   ChatMessage,
   ConversationSummary,
 } from "@vrm/platform-contracts";
-import { coerceLegacyCategory } from "./memory/domain";
-import { NeuralMemoryFoundation } from "./memory/services";
+import { coerceLegacyCategory } from "./memory/domain.js";
+import { NeuralMemoryFoundation } from "./memory/services.js";
 
 export interface CreateMemoryInput {
   category: MemoryItem["category"];

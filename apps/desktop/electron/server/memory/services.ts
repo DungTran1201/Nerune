@@ -12,7 +12,7 @@ import type {
   Synapse,
   UpdateNeuronInput,
 } from "@vrm/platform-contracts";
-import { createLogger } from "../services/logger";
+import { createLogger } from "../services/logger.js";
 import {
   clampUnitInterval,
   coerceLegacyCategory,
@@ -29,14 +29,14 @@ import {
   VALID_SYNAPSE_DIRECTIONS,
   VALID_SYNAPSE_TYPES,
   validateEpistemicTransition,
-} from "./domain";
+} from "./domain.js";
 import {
   computeDeterministicEmbedding,
   cosineSimilarity,
   GraphIndexer,
   LexicalIndexer,
   SemanticIndexer,
-} from "./indexers";
+} from "./indexers.js";
 import {
   MemoryIndexRepository,
   MemoryOutboxRepository,
@@ -44,7 +44,7 @@ import {
   type NeuronListFilter,
   NeuronRepository,
   SynapseRepository,
-} from "./repositories";
+} from "./repositories.js";
 
 const logger = createLogger("NeuralMemoryServices");
 

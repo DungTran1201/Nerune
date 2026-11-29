@@ -1,44 +1,67 @@
 ---
 id: QA-BENCHMARK-PLAN
-title: "AI Runtime Test Plan & Performance Evaluation"
+title: "AI Runtime & Neural Memory Graph Test Plan & Measured Performance Evaluation"
 domain: quality
 owner: qa-engineer
 status: verified
 last_updated: 2026-11-29
 ---
 
-# AI Runtime Test Plan & Performance Evaluation
+# AI Runtime & Neural Memory Graph Test Plan & Performance Evaluation (`QA-BENCHMARK-PLAN`)
 
-## 1. Automated Test Pyramid
-1. **TypeScript Unit & Contract Tests (`apps/desktop/tests/`)**:
-   - `ai-runtime-contracts.spec.ts`: JSON Schema validation (`schemas/ai-runtime/*.schema.json`), tool identifier sanitization, JSON Schema conversion, recursive secret redaction.
-   - `chat-streaming-tools.spec.ts`: SSE streaming (`/api/v1/chat/stream`), structured tool calling without Markdown regex, confirmation pause/resume (`confirmedToolCallIds`), explicit request cancellation (`/api/v1/chat/cancel`), concurrency backpressure (`503 runtime_overloaded`), and `/api/v1/runtime/health`.
-   - Regression suites: all 28 baseline Vitest suites (`auth`, `crypto`, `companion-*`, `tool-executor`, `provider-*`, `server-startup`, `stage-*`, `vrm-*`).
+## 1. Automated Verification Pyramid
+1. **TypeScript Unit, Migration, Security & Recovery Suites (`apps/desktop/tests/`)**:
+   - [`neural-memory-foundation.spec.ts`](../../../apps/desktop/tests/neural-memory-foundation.spec.ts): Domain invariants, epistemic promotion guardrails, additive Migration `004` backfill, SHA-256 + cosine deduplication, `supersedes` vs `contradicts` resolution, user/agent scope isolation, `ON DELETE CASCADE`, Outbox failure & `reconcile()`, and JSON backup/restore.
+   - [`neural-memory-e2e.spec.ts`](../../../apps/desktop/tests/neural-memory-e2e.spec.ts): End-to-end conversational extraction, 2-hop synapse expansion, `restricted` privacy exclusion, token-budget enforcement, and cross-provider (`OpenAI` -> `Anthropic`) `MemoryCapsule` reuse.
+   - [`memory-graph-ui.spec.ts`](../../../apps/desktop/tests/memory-graph-ui.spec.ts): `MemoryView.vue` + `NeuralGraphCanvas.vue` SVG rendering, filters, Provenance/Version Inspector, candidate confirmation, and confirmation-gated deletion.
+   - [`neural-memory-recovery-security.spec.ts`](../../../apps/desktop/tests/neural-memory-recovery-security.spec.ts): Sidecar timeout fallback, corrupted vector JSON recovery via `reconcile()`, 3-node cyclic graph safety, indirect prompt-injection neutralization (`<memory_capsule trust="untrusted_data">`), temporal `validUntil` expiration, zero-secret metrics, and file-backed SQLite restart durability.
+   - Full baseline regression suites (`36` Vitest files total covering Auth, Crypto, Companion, Conversation Manager, Streaming Tools, Python Sidecar Integration, Avatar Stage, VRM Blink/Pose).
 2. **Python Standalone Tests (`services/ai-runtime/tests/`)**:
-   - `test_protocol_and_redaction.py`: NDJSON envelope defaults, key/token redaction, strict `stderr` log isolation.
-   - `test_provider_adapters_and_streaming.py`: Async `httpx.MockTransport` SSE streaming + structured tool call delta accumulation for Gemini, OpenAI, and Anthropic.
-   - `test_agent_tool_calling_and_memory.py`: `MemoryRetriever` hybrid scoring/compression + `AgentRunner` multi-turn tool loop + `confirmation_required` pause.
-   - `test_runtime_lifecycle_and_concurrency.py`: Bounded semaphore queue backpressure, per-request cancellation, and fault isolation.
-   - `test_ndjson_e2e_process.py`: Real Windows binary pipe OS subprocess test (`--health-check`, `handshake`, `health_check`, `memory_rank_request`, clean `shutdown` exit `0`).
-3. **Cross-Runtime Node <-> Python E2E (`apps/desktop/tests/python-sidecar-integration.spec.ts`)**:
-   - Spawns real `PythonSidecarGateway` from Node Control Plane against a local HTTP OpenAI-compatible SSE server: verifies health, provider test, streamed SSE + structured tool execution, `requiresConfirmation` security block, concurrent cancellation, and automatic recovery after `SIGKILL` crash.
-4. **Electron Runtime Smoke Checks**: `pnpm test:smoke` & `pnpm test:guest`.
+   - `18` passing `pytest` tests including [`test_neural_memory_runtime.py`](../../../services/ai-runtime/tests/test_neural_memory_runtime.py) (`MemoryExtractor`, `memory_extract_request` NDJSON dispatch, and capsule tag-escape sanitization).
 
-## 2. Measured Performance Benchmark (`services/ai-runtime/scripts/benchmark_sidecar.py`)
-Executed directly on **Windows 10 Pro (`19045`), Python `3.12.9` (`numpy` backend), max concurrency = `16`**:
+---
+
+## 2. Measured Neural Memory Graph Benchmark (`apps/desktop/scripts/benchmark-neural-memory.mjs`)
+
+Executed directly on actual workstation hardware (`2026-11-29`):
+- **Hardware & OS**: `12th Gen Intel(R) Core(TM) i5-12400F` (`12` logical cores), `7.8 GB` RAM, `Windows 10.0.19045 (x64)`.
+- **Runtime**: `Node.js v24.18.0` (`node:sqlite` WAL mode), dataset = **`659` Neurons** & **`2,366` Synapses**, query iterations = **`200`**, failure rate = **`0%`**.
+
+| Operation / Stage | Avg (ms) | P50 (ms) | P95 (ms) | P99 (ms) | Notes |
+|---|---:|---:|---:|---:|---|
+| **BEFORE**: Legacy `CompanionRepository.searchRelevantMemories` | `16.885` | `16.998` | `18.792` | `20.242` | Flat lexical scan + per-item recall timestamp write |
+| **AFTER**: End-to-End Hybrid Retrieval + `MemoryCapsule` | **`15.696`** | **`15.635`** | **`17.487`** | **`19.052`** | Lexical + 128-d cosine + 2-hop BFS + capsule compile (`< 40 ms` NFR target met) |
+| Lexical Scoring Batch (`600` active neurons) | `2.230` | `2.116` | `2.722` | `3.075` | Normalized token + bigram + category + subject-slot scoring |
+| Semantic Vector Scoring Batch (`128-d` cosine) | `2.873` | `2.648` | `3.743` | `4.212` | L2-normalized hashed word/char-3gram vectors from `memory_embeddings` |
+| Bounded Graph BFS Expansion (`<= 2` hops, `maxVisited = 40`) | `2.123` | `2.003` | `2.762` | `3.328` | Cycle-safe traversal over `2,366` active synapses |
+| `MemoryCapsule` Compile & Injection Sanitization | `0.031` | `0.023` | `0.037` | `0.066` | Budget enforcement + prompt-injection delimiter stripping |
+| Deduplication Scan (SHA-256 + near-duplicate vector) | `1.129` | `1.025` | `1.666` | `2.531` | Prevents duplicate neurons on retries/repeats |
+| Neuron ACID Write + Provenance + Version + Auto-Index | `23.446` | `22.943` | `29.438` | `37.928` | Full SQLite WAL transaction + embedding + auto-synapse (`< 25 ms` avg) |
+| Explicit Synapse Creation | `2.904` | `2.708` | `3.314` | `7.218` | Validated edge upsert with uniqueness constraint |
+| Conversational Multi-Clause Ingestion | `30.013` | `28.615` | `41.898` | `44.100` | Multi-clause extraction + persistence + co-mention synapses |
+
+### Storage & Memory Footprint (`659` Neurons / `2,366` Synapses)
+- **SQLite `vrm.db` Size (post-WAL checkpoint)**: `4,520 KB` (`~7,023 bytes` per neuron including provenance, version history, 128-d vector, synapses, and outbox).
+- **Node Control Plane Memory**: `216.25 MB` RSS (`53.70 MB` V8 heap used).
+
+---
+
+## 3. Measured Python AI Sidecar Benchmark (`services/ai-runtime/scripts/benchmark_sidecar.py`)
+
+Executed on the same workstation (`Python 3.12.9`, `LangChain` + `LangGraph` + `MemoryExtractor` + `MemoryRetriever` loaded):
 
 | Metric | Measured Result | Conditions |
 |---|---:|---|
-| Sidecar Cold Start (`spawn` -> `handshake_ack`) | **669.48 ms** | One-time startup per desktop session (warmed async in background) |
-| Sequential Roundtrip Avg (`memory_rank_request`, 25 candidates, N=100) | **1.85 ms** | Full NDJSON serialize -> Pydantic v2 validate -> hybrid cosine score -> NDJSON parse |
-| Sequential P50 / P95 / P99 Latency | **1.811 / 1.988 / 2.348 ms** | Same-machine binary pipe NDJSON (`stdout`) |
-| Pipelined Concurrent Burst Throughput (N=120) | **608.6 req/s** | `asyncio.Semaphore(16)` multiplexing over single persistent sidecar |
-| Concurrent Burst P50 / P95 / P99 Latency | **98.793 / 185.236 / 192.718 ms** | Queue wait under 120 simultaneous burst frames behind semaphore(16) |
-| Sidecar RSS Memory Footprint | **50.61 MB** | Idle/post-burst `psutil` measurement |
+| Sidecar Cold Start (`spawn` -> `handshake_ack`) | **2,047.92 ms** | One-time startup importing `langchain`, `langgraph`, `google-genai`, `pydantic` |
+| Sequential Roundtrip Avg (`memory_rank_request`, N=100) | **1.752 ms** | Full NDJSON serialize -> Pydantic validate -> cosine rank -> NDJSON parse |
+| Sequential P50 / P95 / P99 Latency | **1.726 / 1.873 / 1.983 ms** | Binary pipe `stdin`/`stdout` NDJSON (`v1.0`) |
+| Pipelined Concurrent Burst Throughput (N=120) | **594.7 req/s** | `asyncio.Semaphore(16)` multiplexing |
+| Concurrent Burst P50 / P95 / P99 Latency | **96.634 / 189.124 / 196.970 ms** | Queue wait under 120 simultaneous burst frames |
+| Python Sidecar RSS Memory Footprint | **99.36 MB** | Measured with LangGraph + LangChain loaded (`< 180 MB` NFR target met) |
 
-> Note: Remote LLM network latency depends on external provider APIs and user internet; local benchmarks measure IPC, orchestration, memory ranking, and framing overhead accurately without fabricated live-provider latency claims.
+---
 
-## 3. Manual Desktop Verification Checklist
-- [ ] Configure a real Gemini/OpenAI/Anthropic key in AI Keys, run connection test in Connections, and verify streamed token display + Stop cancellation in Chat.
-- [ ] Enable `requiresConfirmation` on a tool in Tools tab, trigger a chat tool call, and verify the **Allow** banner gates execution until clicked.
-- [ ] Trigger `avatar_expression` while Avatar Stage window is open and verify VRM expression updates cleanly while Workspace and Stage remain independent.
+## 4. Manual Desktop Verification Checklist (`UNVERIFIED` in Headless CLI)
+- [ ] Launch interactive desktop GUI (`pnpm dev`), open **Memory & Privacy Vault**, toggle between **Vault List** and **Neural Graph**, pan/zoom SVG nodes, and confirm a candidate neuron.
+- [ ] Chat with a live external provider key (Gemini / OpenAI / Anthropic), switch models mid-thread, and verify personalized recall + Avatar Stage independence when closing Workspace.
+- [ ] Build Windows installer (`pnpm package`) on a code-signing-configured release runner before publishing a GitHub Release.

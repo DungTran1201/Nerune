@@ -10,11 +10,11 @@ import {
   normalizeMemoryContent,
   resolveSubjectSlot,
   summarizeNeuronContent,
-} from "./memory/domain";
+} from "./memory/domain.js";
 import {
   computeDeterministicEmbedding,
   DEFAULT_EMBEDDING_MODEL,
-} from "./memory/indexers";
+} from "./memory/indexers.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

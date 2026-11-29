@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.0] - 2026-11-29
+
+### Added — Neural Memory Graph, Hybrid Retrieval, Sandboxed MemoryCapsule & Engineering Governance
+- **Neural Memory Graph Foundation (`P01`–`P03`, Migration `004_neural_memory_graph`)**:
+  - Added typed `Neuron` and `Synapse` domain models (10 categories, 8 relationship types: `related_to`, `supports`, `contradicts`, `depends_on`, `derived_from`, `supersedes`, `part_of`, `associated_with`), 15-stage lifecycle, provenance lineage (`memory_provenance`), revision history (`memory_neuron_versions`), rebuildable 128-d vector index (`memory_embeddings`), and transactional `memory_index_outbox`.
+  - Implemented non-destructive, idempotent backfill of legacy `memories` rows and bidirectional sync in `CompanionRepository` so existing `/api/v1/memories` callers remain 100% compatible.
+  - Enforced strict epistemic guardrails preventing AI inferences (`candidate` / `inferred`) from auto-promoting to `confirmed` without explicit user action (`ADR-0006`).
+- **Conversational Ingestion, Hybrid Retrieval & Provider-Independent `MemoryCapsule` (`P04`)**:
+  - Added stateless NDJSON `memory_extract_request` / `memory_extract_result` (`MemoryExtractor` in `services/ai-runtime`) with local TypeScript fallback, duplicate reinforcement, idempotency keys, and slot-based `supersedes` / `contradicts` resolution.
+  - Implemented `HybridMemoryRetrievalService` combining lexical, 128-d cosine similarity, and cycle-safe 2-hop graph expansion (`maxDepth <= 2`, `maxVisited <= 40`) with automatic degraded fallback.
+  - Implemented `MemoryContextCompiler` generating portable `<memory_capsule trust="untrusted_data" provider_independent="true">` blocks with prompt-injection sanitization and `restricted` privacy exclusion across Gemini, OpenAI, and Anthropic.
+- **Interactive Neural Graph Management UI & Observability (`P04`–`P05`)**:
+  - Upgraded `MemoryView.vue` with `Vault List` / `Neural Graph` (`NeuralGraphCanvas.vue`) modes, zoom/pan controls, bounded node rendering, category/certainty/lifecycle filters, synapse linker, candidate confirmation, inline editing, and Provenance/Version Inspector.
+  - Added Neural Memory runtime telemetry in `/api/v1/runtime/health`, `/api/v1/memory-graph/metrics`, and `DiagnosticsView.vue`, plus user-scoped JSON backup/restore (`/api/v1/memory-graph/export` & `/import`).
+
 ## [0.4.0] - 2026-11-29
 
 ### Added — Hybrid AI Sidecar, LangGraph Orchestration, Multimodal Chat & Governance Baseline

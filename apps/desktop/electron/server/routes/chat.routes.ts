@@ -294,6 +294,12 @@ export async function handleChatRoutes(
       rawContent,
       attachments,
     );
+    // Snapshot history synchronously right after recording userMsg so concurrent requests on the same conversation never interleave history!
+    const chatHistory = conversationService.getHistoryWindow(
+      userId,
+      conversationId,
+      12,
+    );
     const updatedConversation = companionRepo.getConversationById(
       userId,
       conversationId,
@@ -303,6 +309,19 @@ export async function handleChatRoutes(
       requestedModel: body.model,
       requestedProvider: body.provider,
     });
+
+    const decryptedKey = authService.getDecryptedSecret(
+      userId,
+      prepared.provider,
+    );
+    if (!decryptedKey) {
+      sendError(
+        400,
+        "missing_provider_key",
+        `No API key configured for ${prepared.provider}. Please add your key in AI Keys.`,
+      );
+      return true;
+    }
 
     if (
       agent.behaviorPreferences?.memoryRetention !== false &&
@@ -325,24 +344,6 @@ export async function handleChatRoutes(
       }
     }
 
-    const decryptedKey = authService.getDecryptedSecret(
-      userId,
-      prepared.provider,
-    );
-    if (!decryptedKey) {
-      sendError(
-        400,
-        "missing_provider_key",
-        `No API key configured for ${prepared.provider}. Please add your key in AI Keys.`,
-      );
-      return true;
-    }
-
-    const chatHistory = conversationService.getHistoryWindow(
-      userId,
-      conversationId,
-      12,
-    );
     const requestId =
       typeof body.requestId === "string" && body.requestId.trim()
         ? body.requestId.trim()

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ycw-ai-runtime"
-version = "0.4.0"
+version = "0.5.0"
 description = "Independent asyncio Python AI sidecar runtime for YourCustomWaifu"
 readme = "README.md"
 requires-python = ">=3.11"

@@ -1,11 +1,11 @@
 import crypto from "node:crypto";
 import type { Neuron, Synapse } from "@vrm/platform-contracts";
-import { normalizeMemoryContent, tokenizeMemoryText } from "./domain";
+import { normalizeMemoryContent, tokenizeMemoryText } from "./domain.js";
 import type {
   MemoryIndexRepository,
   NeuronRepository,
   SynapseRepository,
-} from "./repositories";
+} from "./repositories.js";
 
 export const DEFAULT_EMBEDDING_DIMENSIONS = 128;
 export const DEFAULT_EMBEDDING_MODEL = "ycw-hashed-ngram-128d-v1";
