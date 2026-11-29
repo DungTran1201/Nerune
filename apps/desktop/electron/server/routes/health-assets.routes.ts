@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { APP_METADATA } from "@vrm/shared";
 import type { HttpRequestContext } from "../http/http-helpers.js";
 
 /**
@@ -46,7 +47,7 @@ export function handleHealthAndAssetsRoute(ctx: HttpRequestContext): boolean {
     sendJson(200, {
       service: "VRM Identity & Auth Platform",
       status: "online",
-      version: "0.1.0",
+      version: APP_METADATA.version,
       timestamp,
       healthCheck: "/api/v1/health",
       webClientUrl: "http://localhost:5173",
@@ -58,7 +59,11 @@ export function handleHealthAndAssetsRoute(ctx: HttpRequestContext): boolean {
     method === "GET" &&
     (pathname === "/api/v1/health" || pathname === "/health")
   ) {
-    sendJson(200, { status: "healthy", version: "0.1.0", timestamp });
+    sendJson(200, {
+      status: "healthy",
+      version: APP_METADATA.version,
+      timestamp,
+    });
     return true;
   }
 

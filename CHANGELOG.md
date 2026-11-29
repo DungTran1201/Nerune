@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.4.0] - 2026-11-29
+
+### Added — Hybrid AI Sidecar, LangGraph Orchestration, Multimodal Chat & Governance Baseline
+- **Hybrid TypeScript Control Plane & Python AI Sidecar (`services/ai-runtime`)**:
+  - Decomposed backend into modular TypeScript domain routes/services while preserving SQLite WAL (`vrm.db`), `AuthService`, OS `safeStorage`, and `ToolExecutor` authority in TypeScript.
+  - Added stateless `asyncio` Python AI Sidecar over versioned NDJSON v1.0 (`stdin`/`stdout`), compiled **LangGraph `StateGraph`** orchestration, and official **LangChain `ChatGoogleGenerativeAI`** integration (`thoughtSignature` preservation, zero stale model fallbacks).
+  - Upgraded structured ANSI-colored concise logging across Node and Python with direct secret-scrubbed `stderr` passthrough.
+- **Conversation Manager & Multimodal Input (`F06`)**:
+  - Added collapsible Conversation Menubar (create, rename, pin/unpin, delete, question-based auto-titling).
+  - Added text/image/audio file & drag-and-drop attachments, inline prompt URL auto-enrichment (`UrlContextService` with SSRF blocking), and XSS-safe clickable hyperlinks.
+- **Governance & Version Unification (`P00`)**:
+  - Unified all workspace manifests, `APP_METADATA.version`, health endpoints, and Python sidecar version to `0.4.0` baseline.
+  - Added GitHub Flow branching policy, Conventional Commits policy, PR/Issue/Work-Item templates, and ID-tagged verification registries (`QUAL-TEST-PLAN`, `DOC-TRACE-MASTER`).
+
 ## [0.3.0] - 2026-10-27
 
 ### Added — Operation Dev Feature Completion & Evidence-Based Remediation

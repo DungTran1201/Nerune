@@ -10,6 +10,7 @@ import {
   type ChatTurnDelta,
   type StructuredToolCall,
 } from "@vrm/platform-contracts";
+import { APP_METADATA } from "@vrm/shared";
 import type { ProviderTestResult } from "../provider-adapters.js";
 import { createLogger, scrubTextSecrets } from "../services/logger.js";
 import type {
@@ -229,7 +230,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
       hsId,
       {
         clientName: "ycw-desktop",
-        clientVersion: "0.1.0",
+        clientVersion: APP_METADATA.version,
         maxConcurrentRequests: this.maxConcurrentRequests,
       },
       10000,
