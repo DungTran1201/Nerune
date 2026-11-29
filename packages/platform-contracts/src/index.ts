@@ -454,7 +454,7 @@ export interface AIRuntimeHealthStatus {
   failedRequests?: number;
   rssMb?: number;
   cpuPercent?: number;
-  memoryMetrics?: import("./neural-memory").MemoryRuntimeMetrics;
+  memoryMetrics?: import("./neural-memory.js").MemoryRuntimeMetrics;
 }
 
 export interface DesktopAuthResult {
@@ -628,7 +628,7 @@ export const IPC_CHANNELS = {
 
 export type IPCChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
 
-export * from "./neural-memory";
+export * from "./neural-memory.js";
 
 declare global {
   interface Window {

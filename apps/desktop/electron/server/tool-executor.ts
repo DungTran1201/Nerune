@@ -6,7 +6,7 @@ import type {
   ToolItem,
   ToolParameterSchema,
 } from "@vrm/platform-contracts";
-import type { CompanionRepository } from "./companion-repository";
+import type { CompanionRepository } from "./companion-repository.js";
 
 export interface ToolHandlerContext {
   userId: string;

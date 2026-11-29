@@ -33,6 +33,7 @@ Single in-repo technical specification & verification tracker across `P00`–`P0
 | `UI-001` | P04 | `feat/MEM-001-neural-memory-graph-and-ui` | `F-MEM-05` & `F-MEM-06`: Neural Graph Management UI & End-to-End Integration | `DONE` |
 | `SEC-001` | P05 | `test/QA-001-security-benchmarks-and-release` | Security Assessment, Prompt-Injection Guard & Threat Model | `DONE` |
 | `QA-001` | P05 | `test/QA-001-security-benchmarks-and-release` | Fault-Injection Recovery, Performance Benchmarks, Observability & `0.5.0` RC | `DONE` |
+| `OPS-001` | P05 | `fix/OPS-001-electron-esm-neural-memory-resolution-and-lint` | Fix Electron Main ESM `./neural-memory.js` Resolution, `NodeNext` Compiler Guardrail & Prettier Hygiene | `DONE` |
 
 ---
 

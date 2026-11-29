@@ -44,7 +44,8 @@ Validate end-to-end reliability, fault-injection recovery, indirect prompt-injec
 - `pnpm lint` -> `PASSED`
 - `pnpm typecheck` -> `PASSED`
 - `py -3.12 -m pytest services/ai-runtime/tests -v` -> `18 passed`
-- `pnpm test` -> `36/36` test suites (`279/279` tests) `PASSED`
+- `pnpm test` -> `36/36` test suites (`280/280` tests including `OPS-001` native Node ESM resolution contract) `PASSED`
+- `pnpm test:smoke`, `pnpm test:guest` & live `electron .` boot probe -> `PASSED` (`healthy`, `v0.5.0`)
 - `pnpm build` -> `PASSED`
 - Hardware benchmarks (`benchmark-neural-memory.mjs` & `benchmark_sidecar.py`) -> `PASSED` (`15.696 ms` avg hybrid retrieval over 659 neurons & 2,366 synapses; `0%` failure rate).
 
