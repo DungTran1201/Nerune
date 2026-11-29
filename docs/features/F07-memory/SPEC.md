@@ -33,6 +33,7 @@ F07 provides private, long-term memory retention for user preferences, facts, ha
 - **`D-DATA-002`** (Memory Retrieval & Compression Data Flow) — [`diagrams/data/D-DATA-002-memory-data-flow.md`](../../../diagrams/data/D-DATA-002-memory-data-flow.md)
 
 ### Related Documents
+- **`FEAT-007-NEURAL-REQ`** (P01 Requirements Specification — Neural Memory Graph `F-MEM-01..F-MEM-06`) — [`docs/features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md`](NEURAL-MEMORY-REQUIREMENTS.md)
 - **`AI-MEMORY`** (Hybrid Memory Retrieval & Context Compression) — [`docs/ai/memory/hybrid-retrieval.md`](../../ai/memory/hybrid-retrieval.md)
 - **`DATA-ARCH`** (Local Data Architecture) — [`docs/data/data-architecture.md`](../../data/data-architecture.md)
 

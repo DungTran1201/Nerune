@@ -20,12 +20,12 @@ Single in-repo technical specification & verification tracker across `P00`–`P0
 | `GOV-003` | P00 | `chore/GOV-001-governance-and-baseline` | GitHub Flow, Conventional Commits & PR Policy | `DONE` |
 | `GOV-004` | P00 | `chore/GOV-001-governance-and-baseline` | GitHub PR, Issue & Security Templates | `DONE` |
 | `GOV-005` | P00 | `chore/GOV-001-governance-and-baseline` | Agent Governance, DoR/DoD & Work Item Standard | `DONE` |
-| `REQ-001` | P01 | `docs/REQ-001-neural-memory-requirements` | Product Analysis & Neuron/Synapse Domain Specification | `READY` |
-| `REQ-002` | P01 | `docs/REQ-001-neural-memory-requirements` | 15-Stage Memory Lifecycle, Epistemic States & 12 Core Use Cases | `READY` |
-| `REQ-003` | P01 | `docs/REQ-001-neural-memory-requirements` | Measurable NFRs, Privacy Controls & Traceability Matrix | `READY` |
-| `ARC-001` | P02 | `docs/ARC-001-neural-memory-architecture` | Target Memory Read/Write Architecture & ADRs (`ADR-0005`, `ADR-0006`) | `BACKLOG` |
-| `ARC-002` | P02 | `docs/ARC-001-neural-memory-architecture` | SQLite Neural Schema, Transactional Outbox & Integration Contracts | `BACKLOG` |
-| `ARC-003` | P02 | `docs/ARC-001-neural-memory-architecture` | Embedded Markdown Mermaid Diagrams (`D-MEM-001`..`D-MEM-004`) | `BACKLOG` |
+| `REQ-001` | P01 | `docs/REQ-001-neural-memory-requirements` | Product Analysis & Neuron/Synapse Domain Specification | `DONE` |
+| `REQ-002` | P01 | `docs/REQ-001-neural-memory-requirements` | 15-Stage Memory Lifecycle, Epistemic States & 12 Core Use Cases | `DONE` |
+| `REQ-003` | P01 | `docs/REQ-001-neural-memory-requirements` | Measurable NFRs, Privacy Controls & Traceability Matrix | `DONE` |
+| `ARC-001` | P02 | `docs/ARC-001-neural-memory-architecture` | Target Memory Read/Write Architecture & ADRs (`ADR-0005`, `ADR-0006`) | `READY` |
+| `ARC-002` | P02 | `docs/ARC-001-neural-memory-architecture` | SQLite Neural Schema, Transactional Outbox & Integration Contracts | `READY` |
+| `ARC-003` | P02 | `docs/ARC-001-neural-memory-architecture` | Embedded Markdown Mermaid Diagrams (`D-MEM-001`..`D-MEM-004`) | `READY` |
 | `DATA-001` | P03 | `feat/DATA-001-neural-memory-foundation` | Typed Neuron/Synapse Domain Models, Invariants & Migration `004` | `BACKLOG` |
 | `DATA-002` | P03 | `feat/DATA-001-neural-memory-foundation` | Repositories, Domain Services, Indexers & Outbox Reconciliation | `BACKLOG` |
 | `MEM-001` | P04 | `feat/MEM-001-neural-memory-graph-and-ui` | `F-MEM-01` & `F-MEM-02`: Idempotent Memory Ingestion & Neural Graph | `BACKLOG` |
