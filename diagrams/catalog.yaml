@@ -92,6 +92,13 @@ diagrams:
     status: verified
     owner: devops-sre
     path: diagrams/deployment/D-DEP-002-runtime-packaging.md
+  - id: D-DEP-003
+    title: "Docker Multi-Stage Build & Container Deployment Pipeline"
+    domain: deployment
+    type: deployment
+    status: verified
+    owner: devops-sre
+    path: diagrams/deployment/D-DEP-003-docker-pipeline.md
   - id: D-DES-001
     title: "Electron Multi-Process Desktop Architecture"
     domain: desktop

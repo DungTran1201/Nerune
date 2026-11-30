@@ -39,6 +39,7 @@ To render fenced ` ```mermaid ` diagrams cleanly inside your editor:
 | `D-DATA-003` | [`data/D-DATA-003-persistence-flow.md`](data/D-DATA-003-persistence-flow.md) | `data` | `dataflow` | `verified` |
 | `D-DEP-001` | [`deployment/D-DEP-001-desktop-deployment.md`](deployment/D-DEP-001-desktop-deployment.md) | `deployment` | `deployment` | `verified` |
 | `D-DEP-002` | [`deployment/D-DEP-002-runtime-packaging.md`](deployment/D-DEP-002-runtime-packaging.md) | `deployment` | `deployment` | `verified` |
+| `D-DEP-003` | [`deployment/D-DEP-003-docker-pipeline.md`](deployment/D-DEP-003-docker-pipeline.md) | `deployment` | `deployment` | `verified` |
 | `D-DES-001` | [`desktop/D-DES-001-electron-process-architecture.md`](desktop/D-DES-001-electron-process-architecture.md) | `desktop` | `architecture` | `verified` |
 | `D-DES-002` | [`desktop/D-DES-002-window-lifecycle.md`](desktop/D-DES-002-window-lifecycle.md) | `desktop` | `state` | `verified` |
 | `D-DES-003` | [`desktop/D-DES-003-ipc-communication.md`](desktop/D-DES-003-ipc-communication.md) | `desktop` | `sequence` | `verified` |

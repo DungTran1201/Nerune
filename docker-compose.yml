@@ -1,0 +1,71 @@
+services:
+  control-plane:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: control-plane
+    image: yourcustomwaifu/control-plane:${YCW_IMAGE_TAG:-dev}
+    container_name: ycw-control-plane
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: ${PORT:-3000}
+      DATABASE_PATH: /data/vrm.db
+      # Generate your own key for local/prod use: openssl rand -hex 32
+      KMS_MASTER_KEY: ${KMS_MASTER_KEY:-ycw-local-docker-dev-kms-key-change-in-prod}
+      YCW_PYTHON_BIN: /opt/ycw-venv/bin/python
+      YCW_AI_RUNTIME_SRC: /app/services/ai-runtime/src
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - ycw_sqlite_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  workspace-preview:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: workspace-preview
+    image: yourcustomwaifu/workspace-preview:${YCW_IMAGE_TAG:-dev}
+    container_name: ycw-workspace-preview
+    restart: unless-stopped
+    depends_on:
+      control-plane:
+        condition: service_healthy
+    ports:
+      - "${WORKSPACE_PORT:-4173}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/nginx-health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  ai-runtime:
+    profiles: ["sidecar"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: ai-runtime
+    image: yourcustomwaifu/ai-runtime:${YCW_IMAGE_TAG:-dev}
+    container_name: ycw-ai-runtime
+    stdin_open: true
+
+  ci-gate:
+    profiles: ["ci"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: ci-runner
+    image: yourcustomwaifu/ci-runner:${YCW_IMAGE_TAG:-dev}
+    container_name: ycw-ci-runner
+
+volumes:
+  ycw_sqlite_data:
+    name: ycw_sqlite_data

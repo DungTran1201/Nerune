@@ -82,6 +82,7 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `FEAT-011` | F11 — Application Settings and Diagnostics | [`docs/features/F11-settings-diagnostics/SPEC.md`](features/F11-settings-diagnostics/SPEC.md) |
 | `FEAT-INDEX` | Feature Specifications Index | [`docs/features/README.md`](features/README.md) |
 | `OPS-DEV-GUIDE` | Local Development Guide | [`docs/operations/development-guide.md`](operations/development-guide.md) |
+| `OPS-DOCKER` | Docker Build, Image & Container Deployment Workflow | [`docs/operations/docker-build-and-deploy.md`](operations/docker-build-and-deploy.md) |
 | `OPS-INDEX` | Operations & Development Index | [`docs/operations/README.md`](operations/README.md) |
 | `OPS-LEGACY-DEV` | Development and Operations Runbook | [`docs/operations/legacy-dev-and-release.md`](operations/legacy-dev-and-release.md) |
 | `OPS-RUNTIME` | Runtime Lifecycle & Sidecar Management | [`docs/operations/runtime-management.md`](operations/runtime-management.md) |
@@ -150,6 +151,7 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `D-DATA-003` | Local Persistence Ownership & Config Flow | [`diagrams/data/D-DATA-003-persistence-flow.md`](../diagrams/data/D-DATA-003-persistence-flow.md) |
 | `D-DEP-001` | Desktop Build, Governance & CI Deployment Pipeline | [`diagrams/deployment/D-DEP-001-desktop-deployment.md`](../diagrams/deployment/D-DEP-001-desktop-deployment.md) |
 | `D-DEP-002` | Desktop & Python Sidecar Runtime Resolution | [`diagrams/deployment/D-DEP-002-runtime-packaging.md`](../diagrams/deployment/D-DEP-002-runtime-packaging.md) |
+| `D-DEP-003` | Docker Multi-Stage Build & Container Deployment Pipeline | [`diagrams/deployment/D-DEP-003-docker-pipeline.md`](../diagrams/deployment/D-DEP-003-docker-pipeline.md) |
 | `D-DES-001` | Electron Multi-Process Desktop Architecture | [`diagrams/desktop/D-DES-001-electron-process-architecture.md`](../diagrams/desktop/D-DES-001-electron-process-architecture.md) |
 | `D-DES-002` | Workspace & Avatar Stage Window Lifecycle | [`diagrams/desktop/D-DES-002-window-lifecycle.md`](../diagrams/desktop/D-DES-002-window-lifecycle.md) |
 | `D-DES-003` | Electron Startup & IPC ContextBridge Handshake | [`diagrams/desktop/D-DES-003-ipc-communication.md`](../diagrams/desktop/D-DES-003-ipc-communication.md) |

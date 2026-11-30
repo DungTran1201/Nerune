@@ -1,0 +1,46 @@
+# Dependencies & Virtual Environments
+node_modules/
+**/node_modules/
+.pnpm-store/
+.venv/
+**/.venv/
+venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+
+# Git & VCS
+.git/
+.gitignore
+package-lock.json
+
+# Build & Packaging Outputs
+dist/
+**/dist/
+dist-electron/
+**/dist-electron/
+release/
+**/release/
+out/
+build/
+*.tsbuildinfo
+
+# Local Databases, Secrets & Logs
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.log
+logs/
+
+# Local Visual Artifacts & Assets
+apps/*.png
+assets/sample-vrm/
+*.vrm
+coverage/
+test-results/
+playwright-report/
