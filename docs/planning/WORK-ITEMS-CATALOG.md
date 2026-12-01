@@ -34,6 +34,7 @@ Single in-repo technical specification & verification tracker across `P00`–`P0
 | `SEC-001` | P05 | `test/QA-001-security-benchmarks-and-release` | Security Assessment, Prompt-Injection Guard & Threat Model | `DONE` |
 | `QA-001` | P05 | `test/QA-001-security-benchmarks-and-release` | Fault-Injection Recovery, Performance Benchmarks, Observability & `0.5.0` RC | `DONE` |
 | `OPS-001` | P05 | `fix/OPS-001-electron-esm-neural-memory-resolution-and-lint` | Fix Electron Main ESM `./neural-memory.js` Resolution, `NodeNext` Compiler Guardrail & Prettier Hygiene | `DONE` |
+| `MEM-REDESIGN-P00..P03` | P00–P03 | `feat/autonomous-memory-redesign` | Autonomous Companion Memory Engine Analysis, Architecture, ADRs & Contracts (`MEM-PLAN-P04-P12` for P04–P12: [`AUTONOMOUS-MEMORY-WORK-ITEMS.md`](AUTONOMOUS-MEMORY-WORK-ITEMS.md)) | `DONE` |
 
 ---
 

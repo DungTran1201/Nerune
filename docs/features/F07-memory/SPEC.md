@@ -33,7 +33,11 @@ F07 provides private, long-term memory retention for user preferences, facts, ha
 - **`D-DATA-002`** (Memory Retrieval & Compression Data Flow) — [`diagrams/data/D-DATA-002-memory-data-flow.md`](../../../diagrams/data/D-DATA-002-memory-data-flow.md)
 
 ### Related Documents
-- **`FEAT-007-NEURAL-REQ`** (P01 Requirements Specification — Neural Memory Graph `F-MEM-01..F-MEM-06`) — [`docs/features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md`](NEURAL-MEMORY-REQUIREMENTS.md)
+- **`MEM-ENGINE-INDEX`** (Autonomous Companion Memory Engine Hub — **P00–P03 F07 Redesign**) — [`docs/memory-engine/README.md`](../../memory-engine/README.md)
+- **`MEM-P01-SRS`** (P01 Autonomous Memory SRS & 5-Setting Matrix) — [`docs/memory-engine/p01-requirements/SRS.md`](../../memory-engine/p01-requirements/SRS.md)
+- **`MEM-P02-SYS-ARCH`** (P02 System Architecture & Dual-Phase Cloud-First Sync) — [`docs/memory-engine/p02-architecture/SYSTEM-ARCHITECTURE.md`](../../memory-engine/p02-architecture/SYSTEM-ARCHITECTURE.md)
+- **`MEM-P03-DB-DESIGN`** (P03 16-Table 3-Tier Database & Migration `005` Spec) — [`docs/memory-engine/p03-contracts/DATABASE-DESIGN.md`](../../memory-engine/p03-contracts/DATABASE-DESIGN.md)
+- **`FEAT-007-NEURAL-REQ`** (Legacy Migration `004` Requirements — `F-MEM-01..F-MEM-06`) — [`docs/features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md`](NEURAL-MEMORY-REQUIREMENTS.md)
 - **`AI-MEMORY`** (Hybrid Memory Retrieval & Context Compression) — [`docs/ai/memory/hybrid-retrieval.md`](../../ai/memory/hybrid-retrieval.md)
 - **`DATA-ARCH`** (Local Data Architecture) — [`docs/data/data-architecture.md`](../../data/data-architecture.md)
 
