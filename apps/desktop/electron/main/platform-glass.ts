@@ -913,7 +913,7 @@ const ACRYLIC_MINIMAL_DARK_ABGR = "04000000";
 export function applyPlatformGlass(
   win: BrowserWindow | null,
   theme: "light" | "dark",
-  radiusDip = 24,
+  radiusDip = 10,
   dock: MenubarDockPosition = "floating",
 ): void {
   if (!win || win.isDestroyed()) return;
@@ -976,7 +976,7 @@ export function hidePlatformGlass(win: BrowserWindow | null): void {
  */
 export function updatePlatformGlassRegion(
   win: BrowserWindow | null,
-  radiusDip = 24,
+  radiusDip = 10,
   dock: MenubarDockPosition = "floating",
 ): void {
   if (process.platform !== "win32" || !win || win.isDestroyed()) return;

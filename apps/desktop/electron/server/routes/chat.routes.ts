@@ -17,9 +17,16 @@ import { createLogger } from "../services/logger.js";
 
 const logger = createLogger("ChatRoutes");
 
+const DEFAULT_CHAT_TIMEOUT_MS = Math.max(
+  1000,
+  Math.min(600000, Number(process.env.YCW_CHAT_TIMEOUT_MS) || 180000),
+);
+const MAX_CHAT_TIMEOUT_MS = 600000;
+
 function mapProviderFailure(
   err: any,
   timedOut: boolean,
+  timeoutMs: number = DEFAULT_CHAT_TIMEOUT_MS,
 ): { status: number; code: string; message: string } {
   if (err?.code === "runtime_overloaded") {
     return {
@@ -48,10 +55,11 @@ function mapProviderFailure(
     err?.message === "PROVIDER_REQUEST_TIMEOUT" ||
     (err?.name === "AbortError" && timedOut)
   ) {
+    const secs = Math.max(1, Math.round(timeoutMs / 1000));
     return {
       status: 504,
       code: "provider_timeout",
-      message: "The AI model provider request timed out after 30 seconds",
+      message: `The AI model provider request timed out after ${secs} seconds`,
     };
   }
 
@@ -330,6 +338,11 @@ export async function handleChatRoutes(
         ? body.requestId.trim()
         : `chat_${crypto.randomUUID()}`;
 
+    const requestTimeoutMs =
+      typeof body.timeoutMs === "number" && body.timeoutMs > 0
+        ? Math.min(MAX_CHAT_TIMEOUT_MS, Math.max(1000, body.timeoutMs))
+        : DEFAULT_CHAT_TIMEOUT_MS;
+
     let tracked;
     try {
       tracked = runtime.requestRegistry.beginRequest({
@@ -337,10 +350,7 @@ export async function handleChatRoutes(
         userId,
         correlationId,
         kind: "chat",
-        timeoutMs:
-          typeof body.timeoutMs === "number" && body.timeoutMs > 0
-            ? Math.min(300000, body.timeoutMs)
-            : 30000,
+        timeoutMs: requestTimeoutMs,
       });
     } catch (err) {
       if (err instanceof RequestOverloadedError) {
@@ -416,6 +426,7 @@ export async function handleChatRoutes(
             typeof body.temperature === "number" ? body.temperature : undefined,
           maxTokens:
             typeof body.maxTokens === "number" ? body.maxTokens : undefined,
+          timeoutMs: requestTimeoutMs,
           confirmedToolCallIds: Array.isArray(body.confirmedToolCallIds)
             ? body.confirmedToolCallIds.map(String)
             : undefined,
@@ -435,7 +446,7 @@ export async function handleChatRoutes(
                 args: call.arguments,
                 confirmed,
               },
-              { timeoutMs: 5000 },
+              { timeoutMs: 15000 },
             );
           },
         },
@@ -556,7 +567,7 @@ export async function handleChatRoutes(
       tracked.cleanup(true);
       res.off("close", onClose);
 
-      const mapped = mapProviderFailure(err, timedOut);
+      const mapped = mapProviderFailure(err, timedOut, requestTimeoutMs);
       logger.warn("chat_turn_failed", {
         system: "TS-ControlPlane",
         service: `AIRuntimeGateway(${runtime.gateway.name}).executeChatTurn`,

@@ -47,7 +47,7 @@ function makeClaims(): MemoryClaimDTO[] {
       userId: "u1",
       topicId: "top_1",
       learnedByAgentId: "agent_aiko",
-      statement: "Prefers concise TypeScript explanations",
+      statement: "User prefers concise TypeScript explanations",
       normalizedHash: "h1",
       subjectSlot: "preference:style",
       provenanceSource: "user_direct",
@@ -73,7 +73,7 @@ function makeClaims(): MemoryClaimDTO[] {
       userId: "u1",
       topicId: "top_2",
       learnedByAgentId: "agent_aiko",
-      statement: "Interested in WebGPU shader experiments",
+      statement: "User is interested in WebGPU shader experiments",
       normalizedHash: "h2",
       subjectSlot: "goal:webgpu",
       provenanceSource: "inferred_unverified",
@@ -105,6 +105,12 @@ function makeOverview(): MemoryOverviewResponseDTO {
       globalMemoryUsageEnabled: true,
       sensitiveMemoryPolicy: "redact",
       softForgetRetentionDays: 30,
+      graphPreferences: {
+        partitionBy: "topic",
+        labelDensity: "focused",
+        showSynapses: true,
+        showRegionHalos: true,
+      },
       updatedAt: now,
     },
     agentPolicies: [
@@ -137,7 +143,7 @@ function makeOverview(): MemoryOverviewResponseDTO {
   };
 }
 
-describe("AMEM-10: 6-Area Read-Only Memory Observatory UI & Diagnostics Telemetry", () => {
+describe("MEM3D-05 & MEM3D-06: Spatial 3D Memory Observatory, Liquid Glass Rail & Left Flyout Drawers", () => {
   const store = useAppStore();
 
   beforeEach(() => {
@@ -164,6 +170,11 @@ describe("AMEM-10: 6-Area Read-Only Memory Observatory UI & Diagnostics Telemetr
           updatedAt: now,
         },
       ],
+      partitionBy: "topic",
+      shortLabels: {
+        clm_1: "Concise TypeScript…",
+        clm_2: "WebGPU shader experi…",
+      },
     };
     const log: LearningLogResponseDTO = {
       events: [
@@ -217,6 +228,12 @@ describe("AMEM-10: 6-Area Read-Only Memory Observatory UI & Diagnostics Telemetr
     store.state.memoryObservatoryGraph = graph;
     store.state.memoryLearningLog = log;
     store.state.memoryTrash = [trashed];
+    store.state.memoryGraphPreferences = {
+      partitionBy: "topic",
+      labelDensity: "focused",
+      showSynapses: true,
+      showRegionHalos: true,
+    };
     store.state.selectedClaimDetail = null;
     store.state.memoryObservatoryLoading = false;
     store.state.memoryObservatoryError = null;
@@ -226,48 +243,7 @@ describe("AMEM-10: 6-Area Read-Only Memory Observatory UI & Diagnostics Telemetr
     vi.restoreAllMocks();
   });
 
-  it("renders all 6 Read-Only Observatory Areas, filters claims, switches to Graph & Inspector, and blocks manual CRUD forms", async () => {
-    const wrapper = mount(MemoryView);
-
-    // Preserves heading and strictly enforces Read-Only notice (zero Add/Edit modals)
-    expect(wrapper.text()).toContain("Memory & Privacy Vault");
-    expect(wrapper.find("#readonly-observatory-notice").exists()).toBe(true);
-    expect(wrapper.text()).not.toContain("+ Add Memory");
-    expect(wrapper.text()).not.toContain("Link Synapses");
-
-    // Area 1: Overview & 5-Setting Policy Matrix
-    const areaOverview = wrapper.find("#area-overview");
-    expect(areaOverview.exists()).toBe(true);
-    expect(areaOverview.text()).toContain("local_sqlite_wal");
-    expect(wrapper.find("#toggle-global-learning").exists()).toBe(true);
-    expect(wrapper.find("#toggle-global-usage").exists()).toBe(true);
-    expect(wrapper.find("#select-sensitive-policy").exists()).toBe(true);
-
-    // Area 2: Topics & Claims Explorer + filter
-    expect(wrapper.findAll(".memory-card")).toHaveLength(2);
-    await wrapper.find(".search-input").setValue("WebGPU");
-    expect(wrapper.findAll(".memory-card")).toHaveLength(1);
-    await wrapper.find(".search-input").setValue("");
-    expect(wrapper.findAll(".memory-card")).toHaveLength(2);
-
-    // Two-step confirmation before Hard Forget
-    await wrapper.find(".hard-forget-btn").trigger("click");
-    expect(wrapper.find(".btn-confirm-forget").exists()).toBe(true);
-
-    // Area 4: Activity & Working Memory
-    await wrapper.find("#tab-observatory-activity").trigger("click");
-    expect(wrapper.find("#area-learning-log").exists()).toBe(true);
-    expect(wrapper.text()).toContain("Debugging shader compilation");
-    expect(wrapper.text()).toContain("Learned WebGPU shader interest");
-
-    // Area 5: Read-Only Interactive Graph
-    await wrapper.find("#tab-observatory-graph").trigger("click");
-    const canvas = wrapper.find('[data-testid="neural-graph-canvas"]');
-    expect(canvas.exists()).toBe(true);
-    expect(canvas.findAll(".graph-node-group")).toHaveLength(2);
-    expect(canvas.findAll(".graph-edge-group")).toHaveLength(1);
-
-    // Area 3: Evidence & Version Inspector
+  it("renders full-bleed 3D space, Right Liquid Glass search/filter/partition list, bidirectional scrollIntoView sync, and Left Flyout drawers with icon buttons", async () => {
     const detail: ClaimDetailResponseDTO = {
       claim: store.state.memoryTopics[1]!.claims[0]!,
       topic: store.state.memoryTopics[1]!,
@@ -284,7 +260,7 @@ describe("AMEM-10: 6-Area Read-Only Memory Observatory UI & Diagnostics Telemetr
           actor: "ai_extractor",
           idempotencyKey: "k1",
           stance: "supports",
-          excerpt: "Interested in WebGPU shader experiments",
+          excerpt: "User is interested in WebGPU shader experiments",
           trustDelta: 0.2,
           capturedAt: now,
         },
@@ -295,7 +271,7 @@ describe("AMEM-10: 6-Area Read-Only Memory Observatory UI & Diagnostics Telemetr
           userId: "u1",
           claimId: "clm_2",
           versionNumber: 1,
-          statementSnapshot: "Interested in WebGPU shader experiments",
+          statementSnapshot: "User is interested in WebGPU shader experiments",
           trustStateSnapshot: "unverified",
           lifecycleStateSnapshot: "active",
           changeReason: "initial_learn",
@@ -305,22 +281,113 @@ describe("AMEM-10: 6-Area Read-Only Memory Observatory UI & Diagnostics Telemetr
       ],
       synapses: store.state.memoryObservatoryGraph!.synapses,
     };
-    store.state.selectedClaimDetail = detail;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (String(url).includes("/api/v1/memory/claims/clm_2")) {
+          return new Response(JSON.stringify(detail), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify(makeOverview().profile), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+
+    // Mock scrollIntoView to verify 3D click -> Right List auto-scroll behavior
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+
+    const wrapper = mount(MemoryView);
+
+    // Layer 0 + Read-Only notice (zero manual CRUD forms)
+    expect(wrapper.find("#memory-spatial-stage").exists()).toBe(true);
+    expect(wrapper.find("#readonly-observatory-notice").exists()).toBe(true);
+    expect(wrapper.text()).not.toContain("+ Add Memory");
+    expect(wrapper.text()).not.toContain("Link Synapses");
+
+    // Layer 1: Right Liquid Glass Rail + Search & Filter + Topic-grouped cards + Bottom Settings
+    const rightRail = wrapper.find("#right-liquid-glass-rail");
+    expect(rightRail.exists()).toBe(true);
+    expect(rightRail.findAll(".neural-list-card")).toHaveLength(2);
+    expect(rightRail.find("#open-graph-settings-btn").exists()).toBe(true);
+
+    // Search filter narrows both Right List and 3D canvas
+    await rightRail.find("#memory-search-input").setValue("WebGPU");
+    expect(rightRail.findAll(".neural-list-card")).toHaveLength(1);
+    await rightRail.find("#memory-search-input").setValue("");
+    expect(rightRail.findAll(".neural-list-card")).toHaveLength(2);
+
+    // Filter toggle opens filter selects cleanly
+    await rightRail.find("#toggle-filter-btn").trigger("click");
+    expect(wrapper.find("#trust-filter-select").exists()).toBe(true);
+    expect(wrapper.find("#visibility-filter-select").exists()).toBe(true);
+    expect(wrapper.find("#domain-filter-select").exists()).toBe(true);
+
+    // Spatial node click -> scrolls right list card into view AND opens Left Claim Flyout
+    const canvas = wrapper.find('[data-testid="neural-graph-canvas"]');
+    expect(canvas.exists()).toBe(true);
+    const nodeBtn = canvas.find('[data-claim-id="clm_2"]');
+    expect(nodeBtn.exists()).toBe(true);
+    expect(nodeBtn.text().length).toBeLessThanOrEqual(24);
+    await nodeBtn.trigger("click");
+    await new Promise((r) => setTimeout(r, 10));
     await wrapper.vm.$nextTick();
 
-    const inspector = wrapper.find("#claim-inspector-panel");
+    expect(scrollSpy).toHaveBeenCalled();
+    const flyout = wrapper.find("#left-flyout-drawer");
+    expect(flyout.exists()).toBe(true);
+    const inspector = flyout.find("#claim-inspector-panel");
     expect(inspector.exists()).toBe(true);
-    expect(inspector.text()).toContain("Provenance Lineage (1)");
+    expect(inspector.text()).toContain("Evidence Excerpts (1)");
     expect(inspector.text()).toContain("Version History (1)");
     expect(inspector.text()).toContain("Connected Synapses (1)");
 
-    // Area 6: Trash & Verified Backup/Restore
-    await wrapper.find("#tab-observatory-trash").trigger("click");
-    expect(wrapper.find("#area-trash").exists()).toBe(true);
-    expect(wrapper.text()).toContain("Old discarded hobby");
-    expect(wrapper.find("#export-backup-btn").exists()).toBe(true);
-    expect(wrapper.find("#restore-backup-btn").exists()).toBe(true);
-    expect(wrapper.find("#forget-all-btn").exists()).toBe(true);
+    // Prominent Governance Action Buttons include basic SVG icons
+    const corroborateBtn = inspector.find(".corroborate-btn");
+    expect(corroborateBtn.find("svg.app-icon").exists()).toBe(true);
+    expect(inspector.find(".toggle-visibility-btn svg.app-icon").exists()).toBe(
+      true,
+    );
+    expect(inspector.find(".soft-forget-btn svg.app-icon").exists()).toBe(true);
+
+    // Two-step confirmation before Hard Forget
+    await inspector.find(".hard-forget-btn").trigger("click");
+    expect(inspector.find(".btn-confirm-forget").exists()).toBe(true);
+
+    // Bottom Settings button opens Settings Flyout (Partitioning + Matrix + Activity + Trash)
+    await rightRail.find("#open-graph-settings-btn").trigger("click");
+    const settingsFlyout = wrapper.find("#settings-flyout-panel");
+    expect(settingsFlyout.exists()).toBe(true);
+    expect(settingsFlyout.find("#partition-mode-grid").exists()).toBe(true);
+    expect(settingsFlyout.find("#partition-opt-content").exists()).toBe(true);
+    expect(settingsFlyout.find("#partition-opt-type").exists()).toBe(true);
+
+    // Switch to Policies subtab -> verify 5-setting controls
+    await settingsFlyout.find("#settings-tab-policy").trigger("click");
+    expect(settingsFlyout.find("#area-overview").exists()).toBe(true);
+    expect(settingsFlyout.find("#toggle-global-learning").exists()).toBe(true);
+    expect(settingsFlyout.find("#toggle-global-usage").exists()).toBe(true);
+    expect(settingsFlyout.find("#select-sensitive-policy").exists()).toBe(true);
+
+    // Switch to Activity subtab -> Working Memory + Learning Events
+    await settingsFlyout.find("#settings-tab-activity").trigger("click");
+    expect(settingsFlyout.find("#area-learning-log").exists()).toBe(true);
+    expect(settingsFlyout.text()).toContain("Debugging shader compilation");
+
+    // Switch to Trash & Backup subtab -> Trash + Export/Restore/Forget All
+    await settingsFlyout.find("#settings-tab-trash").trigger("click");
+    expect(settingsFlyout.find("#area-trash").exists()).toBe(true);
+    expect(settingsFlyout.text()).toContain("Old discarded hobby");
+    expect(
+      settingsFlyout.find("#export-backup-btn svg.app-icon").exists(),
+    ).toBe(true);
+    expect(settingsFlyout.find("#restore-backup-btn").exists()).toBe(true);
+    expect(settingsFlyout.find("#forget-all-btn").exists()).toBe(true);
   });
 
   it("displays Autonomous Memory Engine telemetry inside DiagnosticsView", async () => {

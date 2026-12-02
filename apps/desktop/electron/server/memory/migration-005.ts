@@ -301,6 +301,7 @@ export function runMigration005(
         global_memory_usage_enabled INTEGER NOT NULL DEFAULT 1 CHECK (global_memory_usage_enabled IN (0, 1)),
         sensitive_memory_policy TEXT NOT NULL DEFAULT 'redact' CHECK (sensitive_memory_policy IN ('block', 'redact', 'allow_with_consent')),
         soft_forget_retention_days INTEGER NOT NULL DEFAULT 30 CHECK (soft_forget_retention_days BETWEEN 1 AND 365),
+        graph_preferences_json TEXT NOT NULL DEFAULT '{}',
         updated_at TEXT NOT NULL,
         FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
       );

@@ -608,7 +608,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
               temperature: input.temperature,
               maxTokens: input.maxTokens,
               maxToolTurns: input.maxToolTurns ?? 4,
-              timeoutMs: input.timeoutMs ?? 30000,
+              timeoutMs: input.timeoutMs ?? 180000,
               stream: input.stream,
               confirmedToolCallIds: input.confirmedToolCallIds || [],
             },
@@ -639,7 +639,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
         topK: input.topK ?? 4,
         maxChars: input.maxChars ?? 2000,
       },
-      5000,
+      15000,
       signal,
     );
   }
@@ -661,7 +661,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
         messageId: input.messageId ?? null,
         agentId: input.agentId ?? null,
       },
-      3000,
+      15000,
       signal,
     );
   }
@@ -693,7 +693,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
         activeTopicsSummary: input.activeTopicsSummary || [],
         ...(input.llmConfig ? { llmConfig: input.llmConfig } : {}),
       },
-      12000,
+      60000,
       signal,
     );
   }

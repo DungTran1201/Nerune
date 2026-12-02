@@ -70,12 +70,25 @@ export type LearningEventActorKind =
 
 export type WorkingMemoryScopeKind = "session" | "task_24h";
 
+export type MemoryGraphPartitionMode =
+  "topic" | "type" | "content" | "trust" | "visibility" | "agent";
+
+export type MemoryGraphLabelDensity = "focused" | "balanced" | "all";
+
+export interface MemoryGraphPreferencesDTO {
+  partitionBy: MemoryGraphPartitionMode;
+  labelDensity: MemoryGraphLabelDensity;
+  showSynapses: boolean;
+  showRegionHalos: boolean;
+}
+
 export interface UserMemoryProfileDTO {
   userId: string;
   globalLearningEnabled: boolean;
   globalMemoryUsageEnabled: boolean;
   sensitiveMemoryPolicy: SensitiveMemoryPolicy;
   softForgetRetentionDays: number;
+  graphPreferences?: MemoryGraphPreferencesDTO;
   updatedAt: string;
 }
 
@@ -399,8 +412,19 @@ export interface LearningLogResponseDTO {
   };
 }
 
+export interface SpatialGraphRegionDTO {
+  key: string;
+  label: string;
+  partitionBy: MemoryGraphPartitionMode;
+  colorHex: string;
+  claimIds: string[];
+}
+
 export interface MemoryGraphViewResponseDTO {
   topics: MemoryTopicDTO[];
   claims: MemoryClaimDTO[];
   synapses: MemorySynapseDTO[];
+  partitionBy?: MemoryGraphPartitionMode;
+  regions?: SpatialGraphRegionDTO[];
+  shortLabels?: Record<string, string>;
 }

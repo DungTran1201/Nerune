@@ -128,6 +128,7 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `OPS-RUNTIME` | Runtime Lifecycle & Sidecar Management | [`docs/operations/runtime-management.md`](operations/runtime-management.md) |
 | `OPS-TROUBLESHOOT` | Troubleshooting Guide | [`docs/operations/troubleshooting.md`](operations/troubleshooting.md) |
 | `PLAN-INDEX` | Phase Planning, Work Items & Completion Reports Index | [`docs/planning/README.md`](planning/README.md) |
+| `PLAN-MEM-3D-OBSERVATORY` | Spatial 3D Memory Neural Graph & Liquid Glass Observatory — Upgrade Plan | [`docs/planning/SPATIAL-3D-MEMORY-OBSERVATORY-PLAN.md`](planning/SPATIAL-3D-MEMORY-OBSERVATORY-PLAN.md) |
 | `PLAN-P00-REPORT` | P00 Completion Report — Project Governance & Baseline | [`docs/planning/P00-COMPLETION-REPORT.md`](planning/P00-COMPLETION-REPORT.md) |
 | `PLAN-P01-REPORT` | P01 Completion Report — Product Scope & Neural Memory Requirements | [`docs/planning/P01-COMPLETION-REPORT.md`](planning/P01-COMPLETION-REPORT.md) |
 | `PLAN-P02-REPORT` | P02 Completion Report — System Architecture, ADRs, Schemas & Diagrams | [`docs/planning/P02-COMPLETION-REPORT.md`](planning/P02-COMPLETION-REPORT.md) |
@@ -201,6 +202,7 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `D-MEM-002` | Autonomous Hybrid Read Path, Policy Gate & Untrusted Capsule Compilation | [`diagrams/data/D-MEM-002-memory-read-hybrid-retrieval.md`](../diagrams/data/D-MEM-002-memory-read-hybrid-retrieval.md) |
 | `D-MEM-003` | Claim Trust, Lifecycle, Soft Forget Grace & Hard Forget State Machine | [`diagrams/data/D-MEM-003-neuron-lifecycle-state.md`](../diagrams/data/D-MEM-003-neuron-lifecycle-state.md) |
 | `D-MEM-004` | Migration 005 3-Tier Memory Schema, Observatory Projection & Recovery Model | [`diagrams/data/D-MEM-004-neuron-synapse-graph-model.md`](../diagrams/data/D-MEM-004-neuron-synapse-graph-model.md) |
+| `D-MEM-005` | Spatial 3D Neural Graph & Liquid Glass Observatory Interaction | [`diagrams/data/D-MEM-005-spatial-3d-observatory-interaction.md`](../diagrams/data/D-MEM-005-spatial-3d-observatory-interaction.md) |
 | `D-DEP-001` | Desktop Build, Governance & CI Deployment Pipeline | [`diagrams/deployment/D-DEP-001-desktop-deployment.md`](../diagrams/deployment/D-DEP-001-desktop-deployment.md) |
 | `D-DEP-002` | Desktop & Python Sidecar Runtime Resolution | [`diagrams/deployment/D-DEP-002-runtime-packaging.md`](../diagrams/deployment/D-DEP-002-runtime-packaging.md) |
 | `D-DES-001` | Electron Multi-Process Desktop Architecture | [`diagrams/desktop/D-DES-001-electron-process-architecture.md`](../diagrams/desktop/D-DES-001-electron-process-architecture.md) |

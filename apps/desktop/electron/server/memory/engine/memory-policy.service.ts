@@ -1,5 +1,6 @@
 import type {
   AgentMemoryPolicyDTO,
+  MemoryGraphPreferencesDTO,
   SensitiveMemoryPolicy,
   UserMemoryProfileDTO,
   VisibilityScope,
@@ -27,6 +28,7 @@ export class MemoryPolicyService {
       globalMemoryUsageEnabled: boolean;
       sensitiveMemoryPolicy: SensitiveMemoryPolicy;
       softForgetRetentionDays: number;
+      graphPreferences: Partial<MemoryGraphPreferencesDTO>;
     }>,
   ): UserMemoryProfileDTO {
     return this.policyRepo.updateProfile(userId, patch);

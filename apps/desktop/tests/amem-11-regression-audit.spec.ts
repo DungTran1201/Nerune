@@ -601,4 +601,229 @@ describe("AMEM-11: WAL Purge Audit, Python Sidecar Recovery & Cross-Provider Par
       db.close();
     }
   });
+
+  it("forwards raised 180s default and up to 600s chat response timeout end-to-end", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const auth = new AuthService(db);
+    const repo = new CompanionRepository(db);
+    const seenTimeouts: Array<number | undefined> = [];
+
+    const managed = createManagedServer({
+      db,
+      runtimeGateway: {
+        name: "mock-timeout-spy",
+        getHealth: async () => ({
+          status: "healthy",
+          uptimeSeconds: 1,
+          activeRequests: 0,
+          queuedRequests: 0,
+          maxConcurrentRequests: 16,
+        }),
+        testProviderConnection: async () => ({
+          success: true,
+          availableModels: ["gpt-4o"],
+        }),
+        executeChatTurn: async (input) => {
+          seenTimeouts.push(input.timeoutMs);
+          return {
+            content: "ok",
+            model: input.model,
+            finishReason: "stop",
+            toolExecutions: [],
+            pendingConfirmations: [],
+            latencyMs: 1,
+          };
+        },
+        dispose: async () => {},
+      },
+      adminToken: "amem11-timeout-test",
+    });
+
+    await new Promise<void>((resolve) =>
+      managed.server.listen(0, "127.0.0.1", () => resolve()),
+    );
+    const port = (managed.server.address() as { port: number }).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      expect(managed.server.requestTimeout).toBeGreaterThanOrEqual(600000);
+      const reg = await auth.register(
+        "timeout.check@example.com",
+        "StrongPass123!@#",
+        "TimeoutTester",
+      );
+      const agent = repo.createAgent(reg.user.id, { name: "Nora" });
+      auth.saveSecret(reg.user.id, "openai", "sk-openai-mock-secret-value");
+
+      const loginRes = await fetch(`${baseUrl}/api/v1/auth/desktop-login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: "timeout.check@example.com",
+          password: "StrongPass123!@#",
+        }),
+      });
+      const { refreshToken } = (await loginRes.json()) as {
+        refreshToken: string;
+      };
+
+      const callChat = async (timeoutMs?: number) => {
+        const res = await fetch(`${baseUrl}/api/v1/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${refreshToken}`,
+          },
+          body: JSON.stringify({
+            agentId: agent.id,
+            provider: "openai",
+            model: "gpt-4o",
+            message: "Slow reasoning check",
+            ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+          }),
+        });
+        expect(res.status).toBe(200);
+      };
+
+      await callChat();
+      await callChat(450000);
+      await callChat(999999);
+
+      expect(seenTimeouts).toEqual([180000, 450000, 600000]);
+    } finally {
+      await managed.dispose();
+      db.close();
+    }
+  });
+
+  it("persists 3D spatial graphPreferences and partitions /api/v1/memory/graph by content, type, and topic", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const auth = new AuthService(db);
+    const repo = new CompanionRepository(db);
+    const managed = createManagedServer({
+      db,
+      adminToken: "amem11-partition-test",
+    });
+
+    await new Promise<void>((resolve) =>
+      managed.server.listen(0, "127.0.0.1", () => resolve()),
+    );
+    const port = (managed.server.address() as { port: number }).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+      const reg = await auth.register(
+        "partition.test@example.com",
+        "StrongPass123!@#",
+        "PartUser",
+      );
+      const agent = repo.createAgent(reg.user.id, { name: "Kira" });
+      repo.autonomousMemory.integration.integrateChangeSet(
+        reg.user.id,
+        {
+          changesetId: "cs_part_1",
+          userId: reg.user.id,
+          idempotencyKey: "k_part_1",
+          claimOps: [
+            {
+              operation: "create",
+              topicCanonicalKey: "preference.drink",
+              topicLabel: "Drinks",
+              domainKind: "preference",
+              subjectSlot: "drink:a",
+              statement: "User prefers black cold brew coffee in mornings",
+              provenanceSource: "user_direct",
+              proposedVisibilityScope: "user_global",
+              privacyClassification: "standard",
+              confidence: 0.95,
+              importance: 0.85,
+              salienceScore: 0.85,
+              evidenceExcerpt: "black cold brew coffee",
+            },
+            {
+              operation: "create",
+              topicCanonicalKey: "skill.rust",
+              topicLabel: "Rust Programming",
+              domainKind: "skill_context",
+              subjectSlot: "skill:rust",
+              statement: "User builds async Rust services for telemetry",
+              provenanceSource: "user_direct",
+              proposedVisibilityScope: "user_global",
+              privacyClassification: "standard",
+              confidence: 0.9,
+              importance: 0.8,
+              salienceScore: 0.8,
+              evidenceExcerpt: "async Rust services",
+            },
+          ],
+        },
+        { agentId: agent.id },
+      );
+
+      const loginRes = await fetch(`${baseUrl}/api/v1/auth/desktop-login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: "partition.test@example.com",
+          password: "StrongPass123!@#",
+        }),
+      });
+      const { refreshToken, csrfToken } = (await loginRes.json()) as {
+        refreshToken: string;
+        csrfToken: string;
+      };
+
+      // Reject invalid partition mode cleanly
+      const badGraph = await fetch(
+        `${baseUrl}/api/v1/memory/graph?partitionBy=invalid_mode`,
+        { headers: { Authorization: `Bearer ${refreshToken}` } },
+      );
+      expect(badGraph.status).toBe(400);
+
+      // Persist graphPreferences via global policy PATCH
+      const patchRes = await fetch(`${baseUrl}/api/v1/memory/policies/global`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${refreshToken}`,
+          "X-CSRF-Token": csrfToken,
+        },
+        body: JSON.stringify({
+          graphPreferences: {
+            partitionBy: "content",
+            labelDensity: "all",
+            showSynapses: true,
+            showRegionHalos: false,
+          },
+        }),
+      });
+      expect(patchRes.status).toBe(200);
+      const patched = (await patchRes.json()) as {
+        graphPreferences?: { partitionBy: string; showRegionHalos: boolean };
+      };
+      expect(patched.graphPreferences?.partitionBy).toBe("content");
+      expect(patched.graphPreferences?.showRegionHalos).toBe(false);
+
+      // Default GET /memory/graph honors persisted 'content' partition & returns shortLabels
+      const graphRes = await fetch(`${baseUrl}/api/v1/memory/graph`, {
+        headers: { Authorization: `Bearer ${refreshToken}` },
+      });
+      expect(graphRes.status).toBe(200);
+      const graphData = (await graphRes.json()) as {
+        partitionBy: string;
+        regions: Array<{ label: string; claimIds: string[] }>;
+        shortLabels: Record<string, string>;
+      };
+      expect(graphData.partitionBy).toBe("content");
+      expect(graphData.regions.length).toBeGreaterThanOrEqual(2);
+      for (const lbl of Object.values(graphData.shortLabels)) {
+        expect(lbl.length).toBeLessThanOrEqual(24);
+      }
+    } finally {
+      await managed.dispose();
+      db.close();
+    }
+  });
 });

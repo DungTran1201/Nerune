@@ -152,7 +152,7 @@ class GeminiProviderAdapter(ProviderAdapter):
         model: str,
         temperature: float | None = None,
         max_tokens: int | None = None,
-        timeout_sec: float = 60.0,
+        timeout_sec: float = 180.0,
         base_url: str | None = None,
         streaming: bool = True,
         client: httpx.AsyncClient | None = None,

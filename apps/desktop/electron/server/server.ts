@@ -427,6 +427,8 @@ export function createManagedServer(
     }
   });
 
+  server.requestTimeout = 610_000;
+
   server.on("close", () => {
     void autonomousMemory.stop();
     void runtimeLifecycle.shutdown();

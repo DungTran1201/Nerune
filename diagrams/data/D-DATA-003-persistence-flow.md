@@ -14,7 +14,7 @@ last_updated: 2026-12-02
 ```mermaid
 flowchart TB
     subgraph Renderer["Workspace UI (Sandboxed Vue 3 Renderer)"]
-        MEMUI["MemoryView.vue (6-Area Read-Only Observatory)"]
+        MEMUI["MemoryView.vue (Full-Bleed 3D Space + Right Liquid Glass + Left Flyouts)"]
         CHATUI["ChatView.vue (Live Stream & Learning Trigger)"]
     end
 

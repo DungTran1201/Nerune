@@ -272,7 +272,7 @@ class MemoryAttentionRouter:
                 messages=[ChatMessageItem(role="user", content=user_payload)],
                 temperature=0.0,
                 max_tokens=900,
-                timeout_sec=12.0,
+                timeout_sec=55.0,
                 base_url=req.llmConfig.baseUrl,
             ),
             stream=False,

@@ -23,6 +23,8 @@ import type {
   ClaimDetailResponseDTO,
   LearningLogResponseDTO,
   MemoryGraphViewResponseDTO,
+  MemoryGraphPartitionMode,
+  MemoryGraphPreferencesDTO,
   MemoryClaimDTO,
   SensitiveMemoryPolicy,
   VisibilityScope,
@@ -104,6 +106,7 @@ export interface AppState {
   selectedClaimDetail: ClaimDetailResponseDTO | null;
   memoryLearningLog: LearningLogResponseDTO | null;
   memoryObservatoryGraph: MemoryGraphViewResponseDTO | null;
+  memoryGraphPreferences: MemoryGraphPreferencesDTO;
   memoryTrash: MemoryClaimDTO[];
   memoryObservatoryLoading: boolean;
   memoryObservatoryError: string | null;
@@ -368,6 +371,12 @@ const state = reactive<AppState>({
   activeChatRequestId: null,
   lastChatPrompt: null,
   pendingToolConfirmations: [],
+  memoryGraphPreferences: {
+    partitionBy: "topic",
+    labelDensity: "focused",
+    showSynapses: true,
+    showRegionHalos: true,
+  },
 });
 
 let cachedApiBaseUrl: string | null = null;
@@ -2266,6 +2275,12 @@ export function useAppStore() {
       )) as MemoryOverviewResponseDTO;
       if (overview?.profile) {
         state.memoryOverview = overview;
+        if (overview.profile.graphPreferences) {
+          state.memoryGraphPreferences = {
+            ...state.memoryGraphPreferences,
+            ...overview.profile.graphPreferences,
+          };
+        }
       }
       return overview;
     } catch (err: any) {
@@ -2281,6 +2296,7 @@ export function useAppStore() {
       globalMemoryUsageEnabled: boolean;
       sensitiveMemoryPolicy: SensitiveMemoryPolicy;
       softForgetRetentionDays: number;
+      graphPreferences: Partial<MemoryGraphPreferencesDTO>;
     }>,
   ): Promise<UserMemoryProfileDTO> {
     const prevOverview = state.memoryOverview
@@ -2426,10 +2442,13 @@ export function useAppStore() {
     }
   }
 
-  async function fetchObservatoryGraph(): Promise<MemoryGraphViewResponseDTO | null> {
+  async function fetchObservatoryGraph(
+    partitionBy?: MemoryGraphPartitionMode,
+  ): Promise<MemoryGraphViewResponseDTO | null> {
+    const mode = partitionBy ?? state.memoryGraphPreferences.partitionBy;
     try {
       const graph = (await apiRequest(
-        "/api/v1/memory/graph",
+        `/api/v1/memory/graph?partitionBy=${encodeURIComponent(mode)}`,
       )) as MemoryGraphViewResponseDTO;
       if (graph && Array.isArray(graph.claims)) {
         state.memoryObservatoryGraph = graph;
@@ -2439,6 +2458,23 @@ export function useAppStore() {
       state.memoryObservatoryError =
         err?.message || "Failed to load memory graph";
       return null;
+    }
+  }
+
+  async function updateMemoryGraphPreferences(
+    patch: Partial<MemoryGraphPreferencesDTO>,
+  ): Promise<void> {
+    const prevPrefs = { ...state.memoryGraphPreferences };
+    const nextPrefs = { ...prevPrefs, ...patch };
+    state.memoryGraphPreferences = nextPrefs;
+    try {
+      await updateGlobalMemoryPolicy({ graphPreferences: nextPrefs });
+      if (patch.partitionBy && patch.partitionBy !== prevPrefs.partitionBy) {
+        await fetchObservatoryGraph(patch.partitionBy);
+      }
+    } catch (err) {
+      state.memoryGraphPreferences = prevPrefs;
+      throw err;
     }
   }
 
@@ -2778,6 +2814,7 @@ export function useAppStore() {
     fetchClaimDetail,
     fetchLearningLog,
     fetchObservatoryGraph,
+    updateMemoryGraphPreferences,
     fetchMemoryTrash,
     loadObservatoryData,
     submitClaimFeedback,

@@ -2,10 +2,71 @@ import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type {
   AgentMemoryPolicyDTO,
+  MemoryGraphLabelDensity,
+  MemoryGraphPartitionMode,
+  MemoryGraphPreferencesDTO,
   SensitiveMemoryPolicy,
   UserMemoryProfileDTO,
   VisibilityScope,
 } from "@vrm/platform-contracts";
+
+export const DEFAULT_GRAPH_PREFERENCES: MemoryGraphPreferencesDTO = {
+  partitionBy: "topic",
+  labelDensity: "focused",
+  showSynapses: true,
+  showRegionHalos: true,
+};
+
+const VALID_PARTITION_MODES = new Set<MemoryGraphPartitionMode>([
+  "topic",
+  "type",
+  "content",
+  "trust",
+  "visibility",
+  "agent",
+]);
+const VALID_LABEL_DENSITIES = new Set<MemoryGraphLabelDensity>([
+  "focused",
+  "balanced",
+  "all",
+]);
+
+function normalizeGraphPreferences(raw: unknown): MemoryGraphPreferencesDTO {
+  let obj: Record<string, unknown> = {};
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        obj = parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Fallback cleanly on corrupt JSON
+    }
+  } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    obj = raw as Record<string, unknown>;
+  }
+
+  return {
+    partitionBy: VALID_PARTITION_MODES.has(
+      obj.partitionBy as MemoryGraphPartitionMode,
+    )
+      ? (obj.partitionBy as MemoryGraphPartitionMode)
+      : DEFAULT_GRAPH_PREFERENCES.partitionBy,
+    labelDensity: VALID_LABEL_DENSITIES.has(
+      obj.labelDensity as MemoryGraphLabelDensity,
+    )
+      ? (obj.labelDensity as MemoryGraphLabelDensity)
+      : DEFAULT_GRAPH_PREFERENCES.labelDensity,
+    showSynapses:
+      typeof obj.showSynapses === "boolean"
+        ? obj.showSynapses
+        : DEFAULT_GRAPH_PREFERENCES.showSynapses,
+    showRegionHalos:
+      typeof obj.showRegionHalos === "boolean"
+        ? obj.showRegionHalos
+        : DEFAULT_GRAPH_PREFERENCES.showRegionHalos,
+  };
+}
 
 function mapProfileRow(r: any): UserMemoryProfileDTO {
   return {
@@ -14,6 +75,7 @@ function mapProfileRow(r: any): UserMemoryProfileDTO {
     globalMemoryUsageEnabled: Boolean(r.global_memory_usage_enabled),
     sensitiveMemoryPolicy: r.sensitive_memory_policy as SensitiveMemoryPolicy,
     softForgetRetentionDays: Number(r.soft_forget_retention_days),
+    graphPreferences: normalizeGraphPreferences(r.graph_preferences_json),
     updatedAt: r.updated_at,
   };
 }
@@ -47,8 +109,8 @@ export class MemoryPolicyRepository {
       .prepare(
         `INSERT OR IGNORE INTO user_memory_profiles (
           user_id, global_learning_enabled, global_memory_usage_enabled,
-          sensitive_memory_policy, soft_forget_retention_days, updated_at
-        ) VALUES (?, 1, 1, 'redact', 30, ?)`,
+          sensitive_memory_policy, soft_forget_retention_days, graph_preferences_json, updated_at
+        ) VALUES (?, 1, 1, 'redact', 30, '{}', ?)`,
       )
       .run(userId, now);
 
@@ -65,6 +127,7 @@ export class MemoryPolicyRepository {
       globalMemoryUsageEnabled: boolean;
       sensitiveMemoryPolicy: SensitiveMemoryPolicy;
       softForgetRetentionDays: number;
+      graphPreferences: Partial<MemoryGraphPreferencesDTO>;
     }>,
   ): UserMemoryProfileDTO {
     const cur = this.getOrCreateProfile(userId);
@@ -83,6 +146,10 @@ export class MemoryPolicyRepository {
       patch.softForgetRetentionDays !== undefined
         ? Math.max(1, Math.min(365, Math.floor(patch.softForgetRetentionDays)))
         : cur.softForgetRetentionDays;
+    const nextGraphPrefs = normalizeGraphPreferences({
+      ...(cur.graphPreferences ?? DEFAULT_GRAPH_PREFERENCES),
+      ...(patch.graphPreferences ?? {}),
+    });
 
     this.db
       .prepare(
@@ -91,6 +158,7 @@ export class MemoryPolicyRepository {
              global_memory_usage_enabled = ?,
              sensitive_memory_policy = ?,
              soft_forget_retention_days = ?,
+             graph_preferences_json = ?,
              updated_at = ?
          WHERE user_id = ?`,
       )
@@ -99,6 +167,7 @@ export class MemoryPolicyRepository {
         nextUsage ? 1 : 0,
         nextSensitive,
         nextDays,
+        JSON.stringify(nextGraphPrefs),
         now,
         userId,
       );

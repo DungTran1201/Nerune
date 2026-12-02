@@ -42,7 +42,7 @@ flowchart TB
         WORK -->|"Incremental sync"| EMB
         WORK -->|"Incremental sync"| FTS
         ADMIN["POST /api/v1/admin/memory/reconcile"] -->|"Full rebuild"| TierC
-        UI["MemoryView.vue (Read-Only Observatory)"] -->|"Read-only projection + Export/Forget/Feedback"| TierA
+        UI["MemoryView.vue (3D Observatory + Right Liquid Glass + Left Flyouts)"] -->|"Read-only projection + partitionBy + Governance"| TierA
         UI -->|"Inspect Learning Log"| EVTS
         EXPORT["Verified SHA-256 Export / Restore"] <-->|"Blocked by SHA-256 hash match"| TOMB
     end

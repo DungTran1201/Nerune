@@ -38,7 +38,7 @@ class YcwProviderChatModel(BaseChatModel):
     provider_name: str
     temperature: float | None = None
     max_tokens: int | None = None
-    timeout_sec: float = 60.0
+    timeout_sec: float = 180.0
     base_url: str | None = None
     streaming_enabled: bool = True
 
@@ -59,7 +59,7 @@ class YcwProviderChatModel(BaseChatModel):
         tools: list[ToolSpec] | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
-        timeout_sec: float = 60.0,
+        timeout_sec: float = 180.0,
         base_url: str | None = None,
         streaming_enabled: bool = True,
         on_delta: DeltaEmitter | None = None,

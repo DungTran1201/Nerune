@@ -58,6 +58,7 @@ erDiagram
         integer global_memory_usage_enabled
         text sensitive_memory_policy
         integer soft_forget_retention_days
+        text graph_preferences_json
     }
 
     agent_memory_policies {

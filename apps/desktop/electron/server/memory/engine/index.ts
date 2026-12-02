@@ -27,6 +27,7 @@ export * from "./working-memory.service.js";
 export * from "./local-index-worker.service.js";
 export * from "./memory-integration.service.js";
 export * from "./learning-job-scheduler.service.js";
+export * from "./graph-projection.js";
 
 /**
  * Modular facade composing the Local-First Autonomous Memory Engine services

@@ -156,7 +156,7 @@ class ChatRequestPayload(StrictModel):
     temperature: float | None = None
     maxTokens: int | None = None
     maxToolTurns: int = Field(default=4, ge=0, le=8)
-    timeoutMs: int = Field(default=30000, ge=1000, le=300000)
+    timeoutMs: int = Field(default=180000, ge=1000, le=600000)
     stream: bool = True
     confirmedToolCallIds: list[str] = Field(default_factory=list)
 

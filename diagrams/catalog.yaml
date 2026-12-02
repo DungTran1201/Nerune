@@ -106,6 +106,13 @@ diagrams:
     status: verified
     owner: data-engineer
     path: diagrams/data/D-MEM-004-neuron-synapse-graph-model.md
+  - id: D-MEM-005
+    title: "Spatial 3D Neural Graph & Liquid Glass Observatory Interaction"
+    domain: memory
+    type: flowchart
+    status: verified
+    owner: ui-ux-designer
+    path: diagrams/data/D-MEM-005-spatial-3d-observatory-interaction.md
   - id: D-DEP-001
     title: "Desktop Build, Governance & CI Deployment Pipeline"
     domain: deployment

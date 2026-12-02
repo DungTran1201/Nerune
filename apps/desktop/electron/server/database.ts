@@ -641,4 +641,14 @@ export function initSchema(
   if (!appliedVersions.has(5)) {
     runMigration005(db, options);
   }
+
+  // Idempotent additive column guard for Spatial 3D Observatory preferences on existing 005 DBs
+  const profileCols = db
+    .prepare("PRAGMA table_info(user_memory_profiles)")
+    .all() as Array<{ name: string }>;
+  if (!profileCols.some((c) => c.name === "graph_preferences_json")) {
+    db.exec(
+      "ALTER TABLE user_memory_profiles ADD COLUMN graph_preferences_json TEXT NOT NULL DEFAULT '{}';",
+    );
+  }
 }

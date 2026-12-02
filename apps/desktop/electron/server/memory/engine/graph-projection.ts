@@ -1,0 +1,267 @@
+import type {
+  MemoryClaimDTO,
+  MemoryGraphPartitionMode,
+  MemoryTopicDTO,
+  SpatialGraphRegionDTO,
+} from "@vrm/platform-contracts";
+import {
+  computeDeterministicEmbedding,
+  cosineSimilarity,
+} from "../indexers.js";
+
+const DOMAIN_COLORS: Record<string, string> = {
+  identity: "#6366f1",
+  preference: "#ec4899",
+  fact: "#0284c7",
+  habit: "#059669",
+  goal: "#d97706",
+  constraint: "#dc2626",
+  relationship: "#7c3aed",
+  skill_context: "#2563eb",
+  episode: "#0d9488",
+};
+
+const PARTITION_PALETTE = [
+  "#0284c7",
+  "#4f46e5",
+  "#059669",
+  "#d97706",
+  "#db2777",
+  "#7c3aed",
+  "#0d9488",
+  "#e11d48",
+];
+
+const STOP_WORDS = new Set([
+  "user",
+  "prefers",
+  "prefer",
+  "likes",
+  "like",
+  "loves",
+  "love",
+  "wants",
+  "want",
+  "uses",
+  "using",
+  "used",
+  "their",
+  "there",
+  "about",
+  "this",
+  "that",
+  "with",
+  "from",
+  "into",
+  "have",
+  "been",
+  "they",
+  "nguoi",
+  "dung",
+  "thich",
+  "dang",
+  "trong",
+  "cua",
+  "minh",
+]);
+
+/**
+ * Produces a concise display label for a 3D neural sphere (`<= maxChars`),
+ * stripping verbose conversational prefixes and breaking on word boundaries.
+ */
+export function buildConciseClaimLabel(
+  claim: Pick<MemoryClaimDTO, "statement" | "subjectSlot">,
+  maxChars: number = 24,
+): string {
+  const cleaned = claim.statement
+    .replace(/\s+/g, " ")
+    .replace(
+      /^(?:the\s+)?(?:user|người\s+dùng|mình|tôi)\s+(?:prefers?|likes?|loves?|enjoys?|is|has|wants?|currently|usually|thích|yêu\s+thích|đang|sống\s+tại|làm\s+nghề)\s+/i,
+      "",
+    )
+    .trim();
+
+  const candidate =
+    cleaned || claim.statement.trim() || claim.subjectSlot || "Claim";
+  if (candidate.length <= maxChars) return candidate;
+
+  const sliced = candidate.slice(0, Math.max(8, maxChars - 1));
+  const lastSpace = sliced.lastIndexOf(" ");
+  const cut =
+    lastSpace >= Math.floor(maxChars * 0.45)
+      ? sliced.slice(0, lastSpace)
+      : sliced;
+  return `${cut.replace(/[,:;.\s]+$/, "")}…`;
+}
+
+function extractClusterKeywords(text: string): string {
+  const tokens = text
+    .toLowerCase()
+    .split(/[^a-z0-9\p{L}]+/u)
+    .filter((t) => t.length >= 3 && !STOP_WORDS.has(t));
+  if (tokens.length === 0) return "General Context";
+  return tokens
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" / ");
+}
+
+function clusterClaimsByContent(
+  claims: MemoryClaimDTO[],
+  threshold: number = 0.42,
+): SpatialGraphRegionDTO[] {
+  const clusters: Array<{
+    key: string;
+    label: string;
+    centroid: number[];
+    claimIds: string[];
+    sumVec: number[];
+  }> = [];
+
+  for (const claim of claims) {
+    const vec = computeDeterministicEmbedding(claim.statement);
+    let bestIdx = -1;
+    let bestSim = threshold;
+    for (let i = 0; i < clusters.length; i++) {
+      const sim = cosineSimilarity(vec, clusters[i]!.centroid);
+      if (sim > bestSim) {
+        bestSim = sim;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx !== -1 && clusters.length > 0) {
+      const target = clusters[bestIdx]!;
+      target.claimIds.push(claim.id);
+      for (let d = 0; d < vec.length; d++) {
+        target.sumVec[d] = (target.sumVec[d] || 0) + (vec[d] || 0);
+      }
+      const norm = Math.sqrt(target.sumVec.reduce((acc, v) => acc + v * v, 0));
+      if (norm > 0) {
+        target.centroid = target.sumVec.map((v) => v / norm);
+      }
+    } else {
+      const label = extractClusterKeywords(claim.statement);
+      clusters.push({
+        key: `content:${clusters.length}:${label.toLowerCase().replace(/\s+/g, "_")}`,
+        label,
+        centroid: [...vec],
+        sumVec: [...vec],
+        claimIds: [claim.id],
+      });
+    }
+  }
+
+  return clusters.map((c, idx) => ({
+    key: c.key,
+    label: c.label,
+    partitionBy: "content",
+    colorHex: PARTITION_PALETTE[idx % PARTITION_PALETTE.length]!,
+    claimIds: c.claimIds,
+  }));
+}
+
+/**
+ * Computes deterministic spatial partition regions and concise 3D node labels
+ * for the Read-Only 3D Memory Observatory.
+ */
+export function buildSpatialGraphProjection(
+  topics: MemoryTopicDTO[],
+  claims: MemoryClaimDTO[],
+  partitionBy: MemoryGraphPartitionMode,
+  agentNames: Map<string, string> = new Map(),
+): {
+  regions: SpatialGraphRegionDTO[];
+  shortLabels: Record<string, string>;
+} {
+  const shortLabels: Record<string, string> = {};
+  for (const c of claims) {
+    shortLabels[c.id] = buildConciseClaimLabel(c, 24);
+  }
+
+  if (partitionBy === "content") {
+    return {
+      regions: clusterClaimsByContent(claims),
+      shortLabels,
+    };
+  }
+
+  const topicMap = new Map(topics.map((t) => [t.id, t]));
+  const buckets = new Map<
+    string,
+    { label: string; colorHex: string; claimIds: string[] }
+  >();
+
+  claims.forEach((claim) => {
+    const topic = topicMap.get(claim.topicId);
+    let key = claim.topicId;
+    let label = topic?.label || "General Topic";
+    let colorHex =
+      DOMAIN_COLORS[topic?.domainKind || "fact"] || PARTITION_PALETTE[0]!;
+
+    if (partitionBy === "type") {
+      const dk = topic?.domainKind || "fact";
+      key = `type:${dk}`;
+      label = dk.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
+      colorHex = DOMAIN_COLORS[dk] || PARTITION_PALETTE[0]!;
+    } else if (partitionBy === "trust") {
+      key = `trust:${claim.trustState}`;
+      label =
+        claim.trustState === "corroborated"
+          ? "Corroborated"
+          : claim.trustState === "unverified"
+            ? "Unverified"
+            : claim.trustState === "contested"
+              ? "Contested"
+              : "Retracted";
+      colorHex =
+        claim.trustState === "corroborated"
+          ? "#059669"
+          : claim.trustState === "contested"
+            ? "#dc2626"
+            : claim.trustState === "unverified"
+              ? "#d97706"
+              : "#64748b";
+    } else if (partitionBy === "visibility") {
+      key = `vis:${claim.visibilityScope}`;
+      label =
+        claim.visibilityScope === "user_global"
+          ? "Global Recall"
+          : claim.visibilityScope === "agent_scoped"
+            ? "Agent Scoped"
+            : "Hidden (Private)";
+      colorHex =
+        claim.visibilityScope === "user_private"
+          ? "#64748b"
+          : claim.visibilityScope === "agent_scoped"
+            ? "#7c3aed"
+            : "#0284c7";
+    } else if (partitionBy === "agent") {
+      const agId = claim.learnedByAgentId || "global";
+      key = `agent:${agId}`;
+      label = claim.learnedByAgentId
+        ? agentNames.get(claim.learnedByAgentId) || claim.learnedByAgentId
+        : "Shared / Imported";
+      colorHex =
+        PARTITION_PALETTE[buckets.size % PARTITION_PALETTE.length] || "#4f46e5";
+    }
+
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.claimIds.push(claim.id);
+    } else {
+      buckets.set(key, { label, colorHex, claimIds: [claim.id] });
+    }
+  });
+
+  const regions: SpatialGraphRegionDTO[] = Array.from(buckets.entries()).map(
+    ([key, val]) => ({
+      key,
+      label: val.label,
+      partitionBy,
+      colorHex: val.colorHex,
+      claimIds: val.claimIds,
+    }),
+  );
+
+  return { regions, shortLabels };
+}

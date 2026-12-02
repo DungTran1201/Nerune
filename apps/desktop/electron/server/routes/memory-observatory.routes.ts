@@ -4,6 +4,9 @@ import type {
   ClaimLifecycleState,
   LearningLogResponseDTO,
   MemoryClaimDTO,
+  MemoryGraphLabelDensity,
+  MemoryGraphPartitionMode,
+  MemoryGraphPreferencesDTO,
   MemoryGraphViewResponseDTO,
   MemoryOverviewResponseDTO,
   SensitiveMemoryPolicy,
@@ -13,6 +16,7 @@ import type {
 } from "@vrm/platform-contracts";
 import type { CompanionRepository } from "../companion-repository.js";
 import type { HttpRequestContext } from "../http/http-helpers.js";
+import { buildSpatialGraphProjection } from "../memory/engine/graph-projection.js";
 import type { VerifiedMemoryBundle } from "../memory/engine/memory-governance.service.js";
 import { createLogger } from "../services/logger.js";
 
@@ -40,6 +44,19 @@ const VALID_LIFECYCLE = new Set<ClaimLifecycleState>([
   "archived",
   "soft_forgotten",
   "purged",
+]);
+const VALID_PARTITION_MODES = new Set<MemoryGraphPartitionMode>([
+  "topic",
+  "type",
+  "content",
+  "trust",
+  "visibility",
+  "agent",
+]);
+const VALID_LABEL_DENSITY = new Set<MemoryGraphLabelDensity>([
+  "focused",
+  "balanced",
+  "all",
 ]);
 
 function constantTimeTokenMatch(a?: string | null, b?: string | null): boolean {
@@ -228,6 +245,7 @@ export async function handleMemoryObservatoryRoutes(
       globalMemoryUsageEnabled: boolean;
       sensitiveMemoryPolicy: SensitiveMemoryPolicy;
       softForgetRetentionDays: number;
+      graphPreferences: Partial<MemoryGraphPreferencesDTO>;
     }> = {};
 
     if (body.globalLearningEnabled !== undefined) {
@@ -280,6 +298,76 @@ export async function handleMemoryObservatoryRoutes(
         return true;
       }
       patch.softForgetRetentionDays = body.softForgetRetentionDays;
+    }
+    if (body.graphPreferences !== undefined) {
+      if (
+        !body.graphPreferences ||
+        typeof body.graphPreferences !== "object" ||
+        Array.isArray(body.graphPreferences)
+      ) {
+        sendError(
+          400,
+          "validation_error",
+          "graphPreferences must be an object",
+          rateHeaders,
+        );
+        return true;
+      }
+      const gp = body.graphPreferences as Record<string, unknown>;
+      const gpPatch: Partial<MemoryGraphPreferencesDTO> = {};
+      if (gp.partitionBy !== undefined) {
+        if (
+          !VALID_PARTITION_MODES.has(gp.partitionBy as MemoryGraphPartitionMode)
+        ) {
+          sendError(
+            400,
+            "validation_error",
+            "graphPreferences.partitionBy must be topic, type, content, trust, visibility, or agent",
+            rateHeaders,
+          );
+          return true;
+        }
+        gpPatch.partitionBy = gp.partitionBy as MemoryGraphPartitionMode;
+      }
+      if (gp.labelDensity !== undefined) {
+        if (
+          !VALID_LABEL_DENSITY.has(gp.labelDensity as MemoryGraphLabelDensity)
+        ) {
+          sendError(
+            400,
+            "validation_error",
+            "graphPreferences.labelDensity must be focused, balanced, or all",
+            rateHeaders,
+          );
+          return true;
+        }
+        gpPatch.labelDensity = gp.labelDensity as MemoryGraphLabelDensity;
+      }
+      if (gp.showSynapses !== undefined) {
+        if (typeof gp.showSynapses !== "boolean") {
+          sendError(
+            400,
+            "validation_error",
+            "graphPreferences.showSynapses must be boolean",
+            rateHeaders,
+          );
+          return true;
+        }
+        gpPatch.showSynapses = gp.showSynapses;
+      }
+      if (gp.showRegionHalos !== undefined) {
+        if (typeof gp.showRegionHalos !== "boolean") {
+          sendError(
+            400,
+            "validation_error",
+            "graphPreferences.showRegionHalos must be boolean",
+            rateHeaders,
+          );
+          return true;
+        }
+        gpPatch.showRegionHalos = gp.showRegionHalos;
+      }
+      patch.graphPreferences = gpPatch;
     }
 
     const updated = engine.policyService.updateGlobalProfile(userId, patch);
@@ -479,8 +567,27 @@ export async function handleMemoryObservatoryRoutes(
     return true;
   }
 
-  // Area 5: Read-Only Interactive Graph Projection
+  // Area 5: Read-Only Interactive Graph Projection (with Spatial Partition Regions & Concise Labels)
   if (method === "GET" && pathname === "/api/v1/memory/graph") {
+    const profile = engine.policyService.getGlobalProfile(userId);
+    const reqPart = url.searchParams.get("partitionBy");
+    if (
+      reqPart !== null &&
+      !VALID_PARTITION_MODES.has(reqPart as MemoryGraphPartitionMode)
+    ) {
+      sendError(
+        400,
+        "validation_error",
+        "partitionBy must be topic, type, content, trust, visibility, or agent",
+        rateHeaders,
+      );
+      return true;
+    }
+    const partitionBy: MemoryGraphPartitionMode =
+      (reqPart as MemoryGraphPartitionMode | null) ||
+      profile.graphPreferences?.partitionBy ||
+      "topic";
+
     const claims = engine.topicClaimRepo.listClaims(userId, {
       lifecycleState: "active",
       includeUserPrivate: true,
@@ -497,7 +604,23 @@ export async function handleMemoryObservatoryRoutes(
         (s) =>
           claimIdSet.has(s.sourceClaimId) && claimIdSet.has(s.targetClaimId),
       );
-    const payload: MemoryGraphViewResponseDTO = { topics, claims, synapses };
+    const agentNames = new Map(
+      deps.companionRepo.listAgents(userId).map((a) => [a.id, a.name]),
+    );
+    const { regions, shortLabels } = buildSpatialGraphProjection(
+      topics,
+      claims,
+      partitionBy,
+      agentNames,
+    );
+    const payload: MemoryGraphViewResponseDTO = {
+      topics,
+      claims,
+      synapses,
+      partitionBy,
+      regions,
+      shortLabels,
+    };
     sendJson(200, payload, rateHeaders);
     return true;
   }
