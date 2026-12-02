@@ -370,6 +370,8 @@ export type AIRuntimeMessageType =
   | "memory_rank_result"
   | "memory_extract_request"
   | "memory_extract_result"
+  | "memory_route_request"
+  | "memory_route_result"
   | "cancel_request"
   | "error"
   | "shutdown"
@@ -629,6 +631,7 @@ export const IPC_CHANNELS = {
 export type IPCChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
 
 export * from "./neural-memory.js";
+export * from "./autonomous-memory.js";
 
 declare global {
   interface Window {

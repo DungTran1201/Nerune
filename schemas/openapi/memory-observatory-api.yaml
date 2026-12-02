@@ -276,16 +276,16 @@ paths:
 
   /memory/export:
     get:
-      summary: Export Signed User Memory Snapshot (Excludes Hard/Soft-Forgotten Secrets)
+      summary: Export Verified User Memory Snapshot (Excludes Hard/Soft-Forgotten Secrets)
       operationId: exportVerifiedMemoryBundle
       tags: [Backup]
       responses:
         "200":
-          description: Versioned JSON archive with SHA-256 and HMAC signature.
+          description: Versioned JSON archive with SHA-256 checksum.
 
   /memory/restore:
     post:
-      summary: Verified Backup Restore with HMAC Check & Tombstone Suppression Filter
+      summary: Verified Backup Restore with SHA-256 Check & Tombstone Suppression Filter
       operationId: restoreVerifiedMemoryBundle
       tags: [Backup]
       requestBody:
@@ -294,13 +294,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [bundleVersion, checksumSha256, hmacSignature, payload]
+              required: [bundleVersion, checksumSha256, payload]
               properties:
                 bundleVersion:
                   type: string
                 checksumSha256:
-                  type: string
-                hmacSignature:
                   type: string
                 payload:
                   type: object
@@ -308,7 +306,7 @@ paths:
         "200":
           description: Restore finished with counts of restored claims and tombstoned skips.
         "422":
-          description: Integrity checksum / HMAC signature failed or user mismatch.
+          description: Integrity checksum failed or user mismatch.
 
   /admin/memory/reconcile:
     post:
@@ -368,7 +366,7 @@ components:
   schemas:
     TrustState:
       type: string
-      enum: [unverified, corroborated, contested, retracted, soft_forgotten]
+      enum: [unverified, corroborated, contested, retracted]
     ProvenanceSource:
       type: string
       enum: [user_direct, tool_or_document, model_generated, inferred_unverified]
@@ -377,7 +375,10 @@ components:
       enum: [active, superseded, archived, soft_forgotten, purged]
     VisibilityScope:
       type: string
-      enum: [user_global, agent_scoped, project_scoped, user_private]
+      enum: [user_global, agent_scoped, user_private]
+    PrivacyClassification:
+      type: string
+      enum: [public_profile, standard, sensitive, restricted]
     SensitiveMemoryPolicy:
       type: string
       enum: [block, redact, allow_with_consent]
@@ -407,7 +408,7 @@ components:
           type: boolean
         defaultVisibilityScope:
           type: string
-          enum: [user_global, agent_scoped, project_scoped]
+          enum: [user_global, agent_scoped]
     UpdateGlobalPolicyRequest:
       type: object
       properties:
@@ -426,10 +427,10 @@ components:
           type: boolean
         defaultVisibilityScope:
           type: string
-          enum: [user_global, agent_scoped, project_scoped]
+          enum: [user_global, agent_scoped]
     MemoryOverviewResponse:
       type: object
-      required: [profile, agentPolicies, counts, syncMode]
+      required: [profile, agentPolicies, counts, storageMode]
       properties:
         profile:
           $ref: "#/components/schemas/UserMemoryProfile"
@@ -450,9 +451,9 @@ components:
               type: integer
             workingMemoryCount:
               type: integer
-        syncMode:
+        storageMode:
           type: string
-          enum: [phase_a_local_bridge, phase_b_cloud_auth]
+          enum: [local_sqlite_wal]
     TopicSummary:
       type: object
       required: [id, canonicalKey, label, domainKind]
@@ -467,7 +468,7 @@ components:
           type: string
     ClaimSummary:
       type: object
-      required: [id, topicId, statement, provenanceSource, trustState, lifecycleState, visibilityScope, confidence]
+      required: [id, topicId, statement, provenanceSource, trustState, lifecycleState, visibilityScope, privacyClassification, confidence]
       properties:
         id:
           type: string
@@ -485,6 +486,8 @@ components:
           $ref: "#/components/schemas/LifecycleState"
         visibilityScope:
           $ref: "#/components/schemas/VisibilityScope"
+        privacyClassification:
+          $ref: "#/components/schemas/PrivacyClassification"
         confidence:
           type: number
         purgeAfterAt:

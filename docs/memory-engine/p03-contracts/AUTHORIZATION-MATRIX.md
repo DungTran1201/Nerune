@@ -25,7 +25,7 @@ last_updated: 2026-12-01
 | Commit to SQLite `memory_claims` | Only via TS `ChangeSetValidator` | DENY | **DENY** (Zero SQL handle) | **DENY** | DENY |
 | Recall `user_global` / `agent_scoped` Claims | N/A | **ALLOW** (Strict Policy + Capsule) | Read-only prompt input | DENY | DENY |
 | Recall `user_private` (Hidden) or `soft_forgotten` | Viewable in Observatory only | **BLOCKED** | **BLOCKED** | **BLOCKED** | DENY |
-| Verified Export & Verified Restore | **ALLOW** (HMAC + Tombstone filter) | DENY | DENY | DENY | DENY |
+| Verified Export & Verified Restore | **ALLOW** (SHA-256 + Tombstone filter) | DENY | DENY | DENY | DENY |
 | Rebuild Local FTS5 / Embeddings (`/admin/memory/reconcile`) | DENY (unless local Admin/Operator) | DENY | DENY | DENY | **ALLOW** (Audit logged) |
 
 ---
@@ -33,5 +33,5 @@ last_updated: 2026-12-01
 ## 2. Cryptographic & CSRF Enforcement
 
 1. Mutating HTTP endpoints (`PATCH /policies/*`, `POST /claims/*/forget`, `POST /claims/*/restore`, `PATCH /claims/*/visibility`, `POST /restore`, `POST /forget-all`) require valid session auth (`ADR-0003`) **and** `X-CSRF-Token` validation.
-2. `memory_tombstones.hmac_signature` uses per-user cryptographic key material stored in OS Keychain / Electron `safeStorage` (`crypto.ts`), ensuring local DB inspection cannot trivially spoof tombstones cleanly.
+2. `memory_tombstones` stores zero-plaintext SHA-256 digests (`content_sha256`, `claim_id`) to block local backup resurrection without introducing Cloud KMS dependencies.
 3. No plaintext secrets, passwords, API keys, or claim bodies appear in `memory_tombstones` or application logs (`logger.ts`).

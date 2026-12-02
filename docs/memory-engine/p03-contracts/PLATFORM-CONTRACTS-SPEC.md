@@ -3,13 +3,13 @@ id: MEM-P03-PLATFORM-CONTRACTS
 title: "P03 Platform Contracts Specification — TypeScript DTOs & IPC Boundaries"
 domain: architecture
 owner: backend-engineer
-status: draft
-last_updated: 2026-12-01
+status: accepted
+last_updated: 2026-12-02
 ---
 
 # P03 `@vrm/platform-contracts` & Electron IPC Spec
 
-Target updates to `packages/platform-contracts/src/` (implemented starting **P04**; zero TypeScript edits performed in P00–P03):
+Implemented in [`packages/platform-contracts/src/autonomous-memory.ts`](../../../packages/platform-contracts/src/autonomous-memory.ts) and exported from [`packages/platform-contracts/src/index.ts`](../../../packages/platform-contracts/src/index.ts).
 
 ## 1. Canonical TypeScript Union Types & DTOs
 
@@ -24,8 +24,7 @@ export type TrustState =
   | "unverified"
   | "corroborated"
   | "contested"
-  | "retracted"
-  | "soft_forgotten";
+  | "retracted";
 
 export type ClaimLifecycleState =
   | "active"
@@ -34,32 +33,19 @@ export type ClaimLifecycleState =
   | "soft_forgotten"
   | "purged";
 
-export type VisibilityScope =
-  | "user_global"
-  | "agent_scoped"
-  | "project_scoped"
-  | "user_private";
+export type VisibilityScope = "user_global" | "agent_scoped" | "user_private";
+
+export type PrivacyClassification =
+  | "public_profile"
+  | "standard"
+  | "sensitive"
+  | "restricted";
 
 export type SensitiveMemoryPolicy = "block" | "redact" | "allow_with_consent";
-
-export interface UserMemoryProfileDTO {
-  userId: string;
-  globalLearningEnabled: boolean;
-  globalMemoryUsageEnabled: boolean;
-  sensitiveMemoryPolicy: SensitiveMemoryPolicy;
-  softForgetRetentionDays: number;
-}
-
-export interface AgentMemoryPolicyDTO {
-  agentId: string;
-  memoryContextEnabled: boolean;
-  memoryLearningEnabled: boolean;
-  defaultVisibilityScope: Exclude<VisibilityScope, "user_private">;
-}
 ```
 
 ## 2. Electron Preload / Renderer Boundary (`AGENTS.md` Invariant)
 
-- Electron Main & Renderer communicate **strictly** via typed Preload invoke channels (`memory:overview`, `memory:policy:update`, `memory:forget`, `memory:restore`) or authenticated Fastify HTTP routes under `memory-observatory-api.yaml`.
-- Legacy Pinia store CRUD methods (`addMemory`, `createGraphNeuron`, `updateGraphNeuron`, `confirmGraphNeuron`, `createGraphSynapse`, `deleteGraphSynapse`) are slated for removal in **P10** and replacement by read-only Observatory selectors + Governance dispatchers.
-- Renderer processes **never** import `node:sqlite`, HMAC keys, or raw filesystem export paths directly.
+- Electron Main & Renderer communicate **strictly** via typed Preload invoke channels or authenticated Fastify HTTP routes under `memory-observatory-api.yaml`.
+- Legacy Pinia store CRUD methods (`addMemory`, `createGraphNeuron`, `updateGraphNeuron`, `confirmGraphNeuron`, `createGraphSynapse`, `deleteGraphSynapse`) remain bridged until `AMEM-10` Observatory UI cutover.
+- Renderer processes **never** import `node:sqlite` or access `vrm.db` directly.

@@ -15,6 +15,7 @@ import {
   computeDeterministicEmbedding,
   DEFAULT_EMBEDDING_MODEL,
 } from "./memory/indexers.js";
+import { runMigration005 } from "./memory/migration-005.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,13 +46,15 @@ export function getDatabase(dbPath?: string): DatabaseSync {
 
   const db = new DatabaseSync(targetPath);
 
-  // Enable foreign keys and WAL mode for high concurrency & integrity
+  // Enable foreign keys, busy timeout, and WAL mode for high concurrency & integrity
   db.exec("PRAGMA foreign_keys = ON;");
+  db.exec("PRAGMA busy_timeout = 5000;");
   if (targetPath !== ":memory:") {
     db.exec("PRAGMA journal_mode = WAL;");
+    db.exec("PRAGMA synchronous = NORMAL;");
   }
 
-  initSchema(db);
+  initSchema(db, { dbPath: targetPath });
   activeDb = db;
   return db;
 }
@@ -67,8 +70,12 @@ export function closeDatabase(): void {
  * Initializes and upgrades the database schema using versioned, additive migrations.
  * Guarantees preservation of existing user, profile, session, and secret data.
  */
-export function initSchema(db: DatabaseSync): void {
+export function initSchema(
+  db: DatabaseSync,
+  options?: { dbPath?: string; failureInjector?: (stage: string) => void },
+): void {
   db.exec("PRAGMA foreign_keys = ON;");
+  db.exec("PRAGMA busy_timeout = 5000;");
   // Create schema migrations ledger
   db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -628,5 +635,10 @@ export function initSchema(db: DatabaseSync): void {
     db.prepare(
       "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
     ).run(4, "004_neural_memory_graph", new Date().toISOString());
+  }
+
+  // Migration 005: Autonomous Companion Memory Engine (Local-First 13 tables + FTS5)
+  if (!appliedVersions.has(5)) {
+    runMigration005(db, options);
   }
 }

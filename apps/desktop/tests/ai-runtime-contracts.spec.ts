@@ -21,6 +21,7 @@ describe("Phase 01 Contracts: AI Runtime Schemas, Sanitization & Secret Redactio
       "chat-turn.schema.json",
       "tool-execution.schema.json",
       "memory-retrieval.schema.json",
+      "autonomous-memory.schema.json",
       "runtime-lifecycle.schema.json",
     ];
 
@@ -33,6 +34,27 @@ describe("Phase 01 Contracts: AI Runtime Schemas, Sanitization & Secret Redactio
         expect(parsed.properties.protocolVersion.const).toBe(
           AI_RUNTIME_PROTOCOL_VERSION,
         );
+        expect(parsed.properties.type.enum).toContain("memory_route_request");
+        expect(parsed.properties.type.enum).toContain("memory_route_result");
+      }
+      if (file === "autonomous-memory.schema.json") {
+        expect(parsed.$defs.TrustState.enum).toEqual([
+          "unverified",
+          "corroborated",
+          "contested",
+          "retracted",
+        ]);
+        expect(parsed.$defs.PrivacyClassification.enum).toEqual([
+          "public_profile",
+          "standard",
+          "sensitive",
+          "restricted",
+        ]);
+        expect(parsed.$defs.VisibilityScope.enum).toEqual([
+          "user_global",
+          "agent_scoped",
+          "user_private",
+        ]);
       }
     }
   });
