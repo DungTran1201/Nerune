@@ -16,15 +16,17 @@ import type {
   ToolExecutionResponse,
   ToolExecutionSummary,
   ModelConnection,
-  MemoryItem,
-  Neuron,
-  Synapse,
-  MemoryGraphSnapshot,
-  NeuronDetailView,
-  MemoryRuntimeMetrics,
-  CreateNeuronInput,
-  UpdateNeuronInput,
-  CreateSynapseInput,
+  UserMemoryProfileDTO,
+  AgentMemoryPolicyDTO,
+  MemoryOverviewResponseDTO,
+  TopicWithClaimsDTO,
+  ClaimDetailResponseDTO,
+  LearningLogResponseDTO,
+  MemoryGraphViewResponseDTO,
+  MemoryClaimDTO,
+  SensitiveMemoryPolicy,
+  VisibilityScope,
+  TrustState,
   ChatAttachment,
   ChatMessage,
   ConversationSummary,
@@ -96,12 +98,15 @@ export interface AppState {
   rules: RuleItem[];
   tools: ToolItem[];
   modelConnections: ModelConnection[];
-  memories: MemoryItem[];
-  memoryGraph: MemoryGraphSnapshot | null;
-  memoryGraphLoading: boolean;
-  memoryGraphError: string | null;
-  selectedNeuronDetail: NeuronDetailView | null;
-  memoryRuntimeMetrics: MemoryRuntimeMetrics | null;
+  // Read-Only Autonomous Memory Observatory state (AMEM-10)
+  memoryOverview: MemoryOverviewResponseDTO | null;
+  memoryTopics: TopicWithClaimsDTO[];
+  selectedClaimDetail: ClaimDetailResponseDTO | null;
+  memoryLearningLog: LearningLogResponseDTO | null;
+  memoryObservatoryGraph: MemoryGraphViewResponseDTO | null;
+  memoryTrash: MemoryClaimDTO[];
+  memoryObservatoryLoading: boolean;
+  memoryObservatoryError: string | null;
   conversations: ConversationSummary[];
   activeConversationId: string | null;
   conversationSidebarOpen: boolean;
@@ -339,28 +344,14 @@ const state = reactive<AppState>({
   activeConversationId: "conv_default",
   conversationSidebarOpen: true,
   pendingAttachments: [],
-  memoryGraph: null,
-  memoryGraphLoading: false,
-  memoryGraphError: null,
-  selectedNeuronDetail: null,
-  memoryRuntimeMetrics: null,
-  memories: [
-    {
-      id: "mem_1",
-      category: "preference",
-      content:
-        "Prefers dark, refined desktop aesthetics without bright neon overload",
-      createdAt: new Date().toISOString(),
-      confidence: 0.98,
-    },
-    {
-      id: "mem_2",
-      category: "fact",
-      content: "Developing TypeScript and Vue 3 desktop architectures",
-      createdAt: new Date().toISOString(),
-      confidence: 0.94,
-    },
-  ],
+  memoryOverview: null,
+  memoryTopics: [],
+  selectedClaimDetail: null,
+  memoryLearningLog: null,
+  memoryObservatoryGraph: null,
+  memoryTrash: [],
+  memoryObservatoryLoading: false,
+  memoryObservatoryError: null,
   messages: [
     {
       id: "msg_welcome",
@@ -692,11 +683,11 @@ export function useAppStore() {
       const api = getPlatformAPI();
       state.diagnostics = await api.getDiagnostics();
       if (state.isAuthenticated) {
-        const metricsRes = await apiRequest(
-          "/api/v1/memory-graph/metrics",
-        ).catch(() => null);
-        if (metricsRes?.metrics) {
-          state.memoryRuntimeMetrics = metricsRes.metrics;
+        const overviewRes = (await apiRequest("/api/v1/memory/overview").catch(
+          () => null,
+        )) as MemoryOverviewResponseDTO | null;
+        if (overviewRes?.profile) {
+          state.memoryOverview = overviewRes;
         }
       }
     } catch (err: unknown) {
@@ -905,6 +896,12 @@ export function useAppStore() {
       state.isGuest = false;
       state.sessions = [];
       state.secrets = [];
+      state.memoryOverview = null;
+      state.memoryTopics = [];
+      state.selectedClaimDetail = null;
+      state.memoryLearningLog = null;
+      state.memoryObservatoryGraph = null;
+      state.memoryTrash = [];
       state.authLoading = false;
       setTab("signin");
       pushWorkspaceStateToMain({
@@ -933,6 +930,12 @@ export function useAppStore() {
       state.isGuest = false;
       state.sessions = [];
       state.secrets = [];
+      state.memoryOverview = null;
+      state.memoryTopics = [];
+      state.selectedClaimDetail = null;
+      state.memoryLearningLog = null;
+      state.memoryObservatoryGraph = null;
+      state.memoryTrash = [];
       state.authLoading = false;
       setTab("signin");
       pushWorkspaceStateToMain({
@@ -1371,23 +1374,15 @@ export function useAppStore() {
     try {
       await fetchSecrets();
 
-      const [
-        agentsRes,
-        skillsRes,
-        rulesRes,
-        toolsRes,
-        connsRes,
-        memsRes,
-        convsRes,
-      ] = await Promise.all([
-        apiRequest("/api/v1/agents").catch(() => null),
-        apiRequest("/api/v1/skills").catch(() => null),
-        apiRequest("/api/v1/rules").catch(() => null),
-        apiRequest("/api/v1/tools").catch(() => null),
-        apiRequest("/api/v1/providers/settings").catch(() => null),
-        apiRequest("/api/v1/memories").catch(() => null),
-        apiRequest("/api/v1/conversations").catch(() => null),
-      ]);
+      const [agentsRes, skillsRes, rulesRes, toolsRes, connsRes, convsRes] =
+        await Promise.all([
+          apiRequest("/api/v1/agents").catch(() => null),
+          apiRequest("/api/v1/skills").catch(() => null),
+          apiRequest("/api/v1/rules").catch(() => null),
+          apiRequest("/api/v1/tools").catch(() => null),
+          apiRequest("/api/v1/providers/settings").catch(() => null),
+          apiRequest("/api/v1/conversations").catch(() => null),
+        ]);
 
       if (agentsRes?.agents && agentsRes.agents.length > 0) {
         state.agents = agentsRes.agents;
@@ -1407,10 +1402,7 @@ export function useAppStore() {
       if (connsRes?.connections && connsRes.connections.length > 0) {
         state.modelConnections = connsRes.connections;
       }
-      if (memsRes?.memories) {
-        state.memories = memsRes.memories;
-      }
-      fetchMemoryGraph().catch(() => {});
+      fetchMemoryOverview().catch(() => {});
 
       if (convsRes?.conversations && Array.isArray(convsRes.conversations)) {
         state.conversations = convsRes.conversations;
@@ -2265,232 +2257,340 @@ export function useAppStore() {
     }
   }
 
-  // --- Memory Actions ---
-  async function addMemory(
-    content: string,
-    category: MemoryItem["category"] = "fact",
-    agentId?: string,
-  ) {
-    const prevMemories = [...state.memories];
-    const newMemory: MemoryItem = {
-      id: `mem_${Date.now()}`,
-      category,
-      content,
-      agentId,
-      createdAt: new Date().toISOString(),
-      confidence: 1.0,
-    };
-    state.memories.unshift(newMemory);
+  // --- Read-Only Memory Observatory & Governance Actions (AMEM-10) ---
+  async function fetchMemoryOverview(): Promise<MemoryOverviewResponseDTO | null> {
+    state.memoryObservatoryError = null;
     try {
-      const res = await apiRequest("/api/v1/memories", {
-        method: "POST",
-        body: JSON.stringify({ content, category, agentId }),
-      });
-      if (res?.id) newMemory.id = res.id;
-      fetchMemoryGraph().catch(() => {});
-    } catch (err: any) {
-      state.memories = prevMemories;
-      state.errorMessage = err?.message || "Failed to save memory";
-      throw err;
-    }
-  }
-
-  async function deleteMemory(id: string) {
-    const prevMemories = [...state.memories];
-    state.memories = state.memories.filter((m) => m.id !== id);
-    try {
-      await apiRequest(`/api/v1/memories/${id}`, { method: "DELETE" });
-      fetchMemoryGraph().catch(() => {});
-    } catch (err: any) {
-      state.memories = prevMemories;
-      state.errorMessage = err?.message || "Failed to delete memory";
-      throw err;
-    }
-  }
-
-  async function clearAllMemories() {
-    const prevMemories = [...state.memories];
-    state.memories = [];
-    try {
-      await apiRequest("/api/v1/memories/clear", {
-        method: "POST",
-        body: "{}",
-      });
-      state.memoryGraph = null;
-      state.selectedNeuronDetail = null;
-      fetchMemoryGraph().catch(() => {});
-    } catch (err: any) {
-      state.memories = prevMemories;
-      state.errorMessage = err?.message || "Failed to clear memories";
-      throw err;
-    }
-  }
-
-  async function fetchMemoryGraph(filters?: {
-    query?: string;
-    category?: string;
-    epistemicStatus?: string;
-    lifecycleStatus?: string;
-    agentId?: string;
-    limit?: number;
-    offset?: number;
-  }): Promise<MemoryGraphSnapshot | null> {
-    state.memoryGraphLoading = true;
-    state.memoryGraphError = null;
-    try {
-      const params = new URLSearchParams();
-      if (filters?.query) params.set("query", filters.query);
-      if (filters?.category && filters.category !== "all")
-        params.set("category", filters.category);
-      if (filters?.epistemicStatus && filters.epistemicStatus !== "all")
-        params.set("epistemicStatus", filters.epistemicStatus);
-      if (filters?.lifecycleStatus)
-        params.set("lifecycleStatus", filters.lifecycleStatus);
-      if (filters?.agentId) params.set("agentId", filters.agentId);
-      if (filters?.limit) params.set("limit", String(filters.limit));
-      if (filters?.offset) params.set("offset", String(filters.offset));
-      const qs = params.toString();
-      const snapshot = (await apiRequest(
-        `/api/v1/memory-graph${qs ? `?${qs}` : ""}`,
-      )) as MemoryGraphSnapshot;
-      if (snapshot && Array.isArray(snapshot.neurons)) {
-        state.memoryGraph = snapshot;
+      const overview = (await apiRequest(
+        "/api/v1/memory/overview",
+      )) as MemoryOverviewResponseDTO;
+      if (overview?.profile) {
+        state.memoryOverview = overview;
       }
-      return snapshot;
+      return overview;
     } catch (err: any) {
-      state.memoryGraphError =
-        err?.message || "Failed to load Neural Memory Graph";
+      state.memoryObservatoryError =
+        err?.message || "Failed to load memory observatory overview";
       return null;
-    } finally {
-      state.memoryGraphLoading = false;
     }
   }
 
-  async function fetchNeuronDetail(
-    neuronId: string,
-  ): Promise<NeuronDetailView | null> {
+  async function updateGlobalMemoryPolicy(
+    patch: Partial<{
+      globalLearningEnabled: boolean;
+      globalMemoryUsageEnabled: boolean;
+      sensitiveMemoryPolicy: SensitiveMemoryPolicy;
+      softForgetRetentionDays: number;
+    }>,
+  ): Promise<UserMemoryProfileDTO> {
+    const prevOverview = state.memoryOverview
+      ? {
+          ...state.memoryOverview,
+          profile: { ...state.memoryOverview.profile },
+        }
+      : null;
+    if (state.memoryOverview) {
+      Object.assign(state.memoryOverview.profile, patch);
+    }
     try {
-      const detail = (await apiRequest(
-        `/api/v1/memory-graph/neurons/${encodeURIComponent(neuronId)}`,
-      )) as NeuronDetailView;
-      state.selectedNeuronDetail = detail;
-      return detail;
-    } catch (err: any) {
-      state.memoryGraphError = err?.message || "Failed to load neuron detail";
-      return null;
-    }
-  }
-
-  async function createGraphNeuron(
-    input: CreateNeuronInput,
-  ): Promise<Neuron | null> {
-    const res = await apiRequest("/api/v1/memory-graph/neurons", {
-      method: "POST",
-      body: JSON.stringify(input),
-    });
-    const memsRes = await apiRequest("/api/v1/memories").catch(() => null);
-    if (memsRes?.memories) {
-      state.memories = memsRes.memories;
-    }
-    await fetchMemoryGraph();
-    return (res?.neuron as Neuron) || null;
-  }
-
-  async function updateGraphNeuron(
-    neuronId: string,
-    patch: UpdateNeuronInput,
-  ): Promise<Neuron | null> {
-    const res = await apiRequest(
-      `/api/v1/memory-graph/neurons/${encodeURIComponent(neuronId)}`,
-      {
+      const updated = (await apiRequest("/api/v1/memory/policies/global", {
         method: "PATCH",
         body: JSON.stringify(patch),
-      },
-    );
-    const memsRes = await apiRequest("/api/v1/memories").catch(() => null);
-    if (memsRes?.memories) {
-      state.memories = memsRes.memories;
+      })) as UserMemoryProfileDTO;
+      if (state.memoryOverview && updated) {
+        state.memoryOverview.profile = updated;
+      }
+      return updated;
+    } catch (err: any) {
+      if (prevOverview) {
+        state.memoryOverview = prevOverview;
+      }
+      state.errorMessage =
+        err?.message || "Failed to update global memory policy";
+      state.memoryObservatoryError = state.errorMessage;
+      throw err;
     }
-    await fetchMemoryGraph();
-    if (state.selectedNeuronDetail?.neuron.id === neuronId) {
-      await fetchNeuronDetail(neuronId);
-    }
-    return (res?.neuron as Neuron) || null;
   }
 
-  async function confirmGraphNeuron(neuronId: string): Promise<Neuron | null> {
-    const res = await apiRequest(
-      `/api/v1/memory-graph/neurons/${encodeURIComponent(neuronId)}/confirm`,
+  async function updateAgentMemoryPolicy(
+    agentId: string,
+    patch: Partial<{
+      memoryContextEnabled: boolean;
+      memoryLearningEnabled: boolean;
+      defaultVisibilityScope: Exclude<VisibilityScope, "user_private">;
+    }>,
+  ): Promise<AgentMemoryPolicyDTO> {
+    const prevPolicies = state.memoryOverview
+      ? state.memoryOverview.agentPolicies.map((p) => ({ ...p }))
+      : null;
+    if (state.memoryOverview) {
+      const target = state.memoryOverview.agentPolicies.find(
+        (p) => p.agentId === agentId,
+      );
+      if (target) Object.assign(target, patch);
+    }
+    try {
+      const updated = (await apiRequest(
+        `/api/v1/memory/policies/agents/${encodeURIComponent(agentId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(patch),
+        },
+      )) as AgentMemoryPolicyDTO;
+      if (state.memoryOverview && updated) {
+        const idx = state.memoryOverview.agentPolicies.findIndex(
+          (p) => p.agentId === agentId,
+        );
+        if (idx >= 0) {
+          state.memoryOverview.agentPolicies[idx] = updated;
+        } else {
+          state.memoryOverview.agentPolicies.push(updated);
+        }
+      }
+      return updated;
+    } catch (err: any) {
+      if (state.memoryOverview && prevPolicies) {
+        state.memoryOverview.agentPolicies = prevPolicies;
+      }
+      state.errorMessage =
+        err?.message || "Failed to update agent memory policy";
+      state.memoryObservatoryError = state.errorMessage;
+      throw err;
+    }
+  }
+
+  async function fetchMemoryTopics(filters?: {
+    query?: string;
+    trustState?: TrustState | "all";
+    visibilityScope?: VisibilityScope | "all";
+  }): Promise<TopicWithClaimsDTO[]> {
+    state.memoryObservatoryLoading = true;
+    state.memoryObservatoryError = null;
+    try {
+      const params = new URLSearchParams();
+      if (filters?.query?.trim()) params.set("query", filters.query.trim());
+      if (filters?.trustState && filters.trustState !== "all") {
+        params.set("trustState", filters.trustState);
+      }
+      if (filters?.visibilityScope && filters.visibilityScope !== "all") {
+        params.set("visibilityScope", filters.visibilityScope);
+      }
+      const qs = params.toString();
+      const res = (await apiRequest(
+        `/api/v1/memory/topics${qs ? `?${qs}` : ""}`,
+      )) as { topics?: TopicWithClaimsDTO[] };
+      const topics = Array.isArray(res?.topics) ? res.topics : [];
+      state.memoryTopics = topics;
+      return topics;
+    } catch (err: any) {
+      state.memoryObservatoryError =
+        err?.message || "Failed to load memory topics";
+      return [];
+    } finally {
+      state.memoryObservatoryLoading = false;
+    }
+  }
+
+  async function fetchClaimDetail(
+    claimId: string,
+  ): Promise<ClaimDetailResponseDTO | null> {
+    state.memoryObservatoryError = null;
+    try {
+      const detail = (await apiRequest(
+        `/api/v1/memory/claims/${encodeURIComponent(claimId)}`,
+      )) as ClaimDetailResponseDTO;
+      state.selectedClaimDetail = detail;
+      return detail;
+    } catch (err: any) {
+      state.memoryObservatoryError =
+        err?.message || "Failed to load claim detail";
+      return null;
+    }
+  }
+
+  async function fetchLearningLog(
+    limit: number = 80,
+  ): Promise<LearningLogResponseDTO | null> {
+    try {
+      const log = (await apiRequest(
+        `/api/v1/memory/learning-log?limit=${limit}`,
+      )) as LearningLogResponseDTO;
+      if (log) {
+        state.memoryLearningLog = log;
+      }
+      return log;
+    } catch (err: any) {
+      state.memoryObservatoryError =
+        err?.message || "Failed to load learning activity";
+      return null;
+    }
+  }
+
+  async function fetchObservatoryGraph(): Promise<MemoryGraphViewResponseDTO | null> {
+    try {
+      const graph = (await apiRequest(
+        "/api/v1/memory/graph",
+      )) as MemoryGraphViewResponseDTO;
+      if (graph && Array.isArray(graph.claims)) {
+        state.memoryObservatoryGraph = graph;
+      }
+      return graph;
+    } catch (err: any) {
+      state.memoryObservatoryError =
+        err?.message || "Failed to load memory graph";
+      return null;
+    }
+  }
+
+  async function fetchMemoryTrash(): Promise<MemoryClaimDTO[]> {
+    try {
+      const res = (await apiRequest("/api/v1/memory/trash")) as {
+        items?: MemoryClaimDTO[];
+      };
+      const items = Array.isArray(res?.items) ? res.items : [];
+      state.memoryTrash = items;
+      return items;
+    } catch (err: any) {
+      state.memoryObservatoryError =
+        err?.message || "Failed to load memory trash";
+      return [];
+    }
+  }
+
+  async function loadObservatoryData(filters?: {
+    query?: string;
+    trustState?: TrustState | "all";
+    visibilityScope?: VisibilityScope | "all";
+  }): Promise<void> {
+    state.memoryObservatoryLoading = true;
+    state.memoryObservatoryError = null;
+    try {
+      await Promise.all([
+        fetchMemoryOverview(),
+        fetchMemoryTopics(filters),
+        fetchLearningLog(),
+        fetchObservatoryGraph(),
+        fetchMemoryTrash(),
+      ]);
+    } finally {
+      state.memoryObservatoryLoading = false;
+    }
+  }
+
+  async function submitClaimFeedback(
+    claimId: string,
+    action: "corroborate" | "contest",
+    note?: string,
+  ): Promise<MemoryClaimDTO | null> {
+    const res = (await apiRequest(
+      `/api/v1/memory/claims/${encodeURIComponent(claimId)}/feedback`,
+      {
+        method: "POST",
+        body: JSON.stringify({ action, note }),
+      },
+    )) as { claim?: MemoryClaimDTO };
+    await Promise.all([
+      fetchMemoryOverview(),
+      fetchMemoryTopics(),
+      fetchObservatoryGraph(),
+      state.selectedClaimDetail?.claim.id === claimId
+        ? fetchClaimDetail(claimId)
+        : Promise.resolve(null),
+    ]);
+    return res?.claim ?? null;
+  }
+
+  async function updateClaimVisibility(
+    claimId: string,
+    visibilityScope: VisibilityScope,
+  ): Promise<MemoryClaimDTO | null> {
+    const prevTopics = state.memoryTopics.map((t) => ({
+      ...t,
+      claims: t.claims.map((c) => ({ ...c })),
+    }));
+    for (const topic of state.memoryTopics) {
+      const c = topic.claims.find((item) => item.id === claimId);
+      if (c) c.visibilityScope = visibilityScope;
+    }
+    try {
+      const res = (await apiRequest(
+        `/api/v1/memory/claims/${encodeURIComponent(claimId)}/visibility`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ visibilityScope }),
+        },
+      )) as { claim?: MemoryClaimDTO };
+      await Promise.all([
+        fetchMemoryTopics(),
+        fetchObservatoryGraph(),
+        state.selectedClaimDetail?.claim.id === claimId
+          ? fetchClaimDetail(claimId)
+          : Promise.resolve(null),
+      ]);
+      return res?.claim ?? null;
+    } catch (err: any) {
+      state.memoryTopics = prevTopics;
+      state.errorMessage =
+        err?.message || "Failed to update claim visibility scope";
+      state.memoryObservatoryError = state.errorMessage;
+      throw err;
+    }
+  }
+
+  async function forgetClaim(
+    claimId: string,
+    mode: "soft" | "hard",
+    confirmIrreversible: boolean = false,
+  ): Promise<void> {
+    await apiRequest(
+      `/api/v1/memory/claims/${encodeURIComponent(claimId)}/forget`,
+      {
+        method: "POST",
+        body: JSON.stringify({ mode, confirmIrreversible }),
+      },
+    );
+    if (state.selectedClaimDetail?.claim.id === claimId) {
+      state.selectedClaimDetail = null;
+    }
+    await loadObservatoryData();
+  }
+
+  async function restoreSoftForgottenClaim(claimId: string): Promise<void> {
+    await apiRequest(
+      `/api/v1/memory/claims/${encodeURIComponent(claimId)}/restore`,
       {
         method: "POST",
         body: "{}",
       },
     );
-    await fetchMemoryGraph();
-    if (state.selectedNeuronDetail?.neuron.id === neuronId) {
-      await fetchNeuronDetail(neuronId);
-    }
-    return (res?.neuron as Neuron) || null;
+    await loadObservatoryData();
   }
 
-  async function deleteGraphNeuron(neuronId: string): Promise<void> {
-    await apiRequest(
-      `/api/v1/memory-graph/neurons/${encodeURIComponent(neuronId)}`,
-      { method: "DELETE" },
-    );
-    if (state.selectedNeuronDetail?.neuron.id === neuronId) {
-      state.selectedNeuronDetail = null;
-    }
-    const memsRes = await apiRequest("/api/v1/memories").catch(() => null);
-    if (memsRes?.memories) {
-      state.memories = memsRes.memories;
-    }
-    await fetchMemoryGraph();
-  }
-
-  async function createGraphSynapse(
-    input: CreateSynapseInput,
-  ): Promise<Synapse | null> {
-    const res = await apiRequest("/api/v1/memory-graph/synapses", {
+  async function forgetAllClaims(confirmIrreversible: boolean): Promise<void> {
+    await apiRequest("/api/v1/memory/forget-all", {
       method: "POST",
-      body: JSON.stringify(input),
+      body: JSON.stringify({ confirmIrreversible }),
     });
-    await fetchMemoryGraph();
-    if (state.selectedNeuronDetail) {
-      await fetchNeuronDetail(state.selectedNeuronDetail.neuron.id);
-    }
-    return (res?.synapse as Synapse) || null;
+    state.selectedClaimDetail = null;
+    await loadObservatoryData();
   }
 
-  async function deleteGraphSynapse(synapseId: string): Promise<void> {
-    await apiRequest(
-      `/api/v1/memory-graph/synapses/${encodeURIComponent(synapseId)}`,
-      { method: "DELETE" },
-    );
-    await fetchMemoryGraph();
-    if (state.selectedNeuronDetail) {
-      await fetchNeuronDetail(state.selectedNeuronDetail.neuron.id);
-    }
+  async function exportVerifiedMemory(): Promise<Record<string, unknown>> {
+    return (await apiRequest("/api/v1/memory/export")) as Record<
+      string,
+      unknown
+    >;
   }
 
-  async function reconcileMemoryGraph() {
-    const res = await apiRequest("/api/v1/memory-graph/reconcile", {
+  async function restoreVerifiedMemory(
+    bundle: unknown,
+  ): Promise<{ restoredClaims: number; tombstonedSkipped: number }> {
+    const res = (await apiRequest("/api/v1/memory/restore", {
       method: "POST",
-      body: "{}",
-    });
-    await fetchMemoryGraph();
+      body: JSON.stringify(bundle),
+    })) as { restoredClaims: number; tombstonedSkipped: number };
+    await loadObservatoryData();
     return res;
-  }
-
-  async function fetchMemoryRuntimeMetrics(): Promise<MemoryRuntimeMetrics | null> {
-    const res = await apiRequest("/api/v1/memory-graph/metrics").catch(
-      () => null,
-    );
-    if (res?.metrics) {
-      state.memoryRuntimeMetrics = res.metrics;
-      return res.metrics;
-    }
-    return null;
   }
 
   function toggleSidebar(collapsed?: boolean) {
@@ -2671,18 +2771,21 @@ export function useAppStore() {
     updateTool,
     executeTool,
     testConnection,
-    addMemory,
-    deleteMemory,
-    clearAllMemories,
-    fetchMemoryGraph,
-    fetchNeuronDetail,
-    createGraphNeuron,
-    updateGraphNeuron,
-    confirmGraphNeuron,
-    deleteGraphNeuron,
-    createGraphSynapse,
-    deleteGraphSynapse,
-    reconcileMemoryGraph,
-    fetchMemoryRuntimeMetrics,
+    fetchMemoryOverview,
+    updateGlobalMemoryPolicy,
+    updateAgentMemoryPolicy,
+    fetchMemoryTopics,
+    fetchClaimDetail,
+    fetchLearningLog,
+    fetchObservatoryGraph,
+    fetchMemoryTrash,
+    loadObservatoryData,
+    submitClaimFeedback,
+    updateClaimVisibility,
+    forgetClaim,
+    restoreSoftForgottenClaim,
+    forgetAllClaims,
+    exportVerifiedMemory,
+    restoreVerifiedMemory,
   };
 }

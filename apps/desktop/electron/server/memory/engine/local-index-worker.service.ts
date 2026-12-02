@@ -74,60 +74,77 @@ export class LocalIndexWorker {
     limit: number = 200,
   ): { completed: number; failed: number } {
     const items = this.jobRepo.listUnresolvedIndexOutbox(userId, limit);
+    if (items.length === 0) {
+      return { completed: 0, failed: 0 };
+    }
     let completed = 0;
     let failed = 0;
     const now = new Date().toISOString();
+    const markCompletedStmt = this.db.prepare(
+      `UPDATE memory_claim_index_outbox
+       SET status = 'completed', attempts = attempts + 1, last_error = NULL, updated_at = ?
+       WHERE id = ?`,
+    );
+    const markFailedStmt = this.db.prepare(
+      `UPDATE memory_claim_index_outbox
+       SET status = 'failed', attempts = attempts + 1, last_error = ?, updated_at = ?
+       WHERE id = ?`,
+    );
+    const topicLabelCache = new Map<string, string>();
 
-    for (const item of items) {
-      try {
-        const claim = this.topicClaimRepo.getClaimById(
-          item.userId,
-          item.claimId,
-        );
-        if (
-          item.action === "delete_index" ||
-          !claim ||
-          claim.lifecycleState !== "active"
-        ) {
-          this.removeClaimIndexes(item.userId, item.claimId);
-        } else {
-          const topic = this.topicClaimRepo.getTopicById(
-            claim.userId,
-            claim.topicId,
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const item of items) {
+        this.db.exec("SAVEPOINT idx_item");
+        try {
+          const claim = this.topicClaimRepo.getClaimById(
+            item.userId,
+            item.claimId,
           );
-          const topicLabel = topic?.label || "Memory";
-          this.topicClaimRepo.upsertFtsEntry({
-            claimId: claim.id,
-            userId: claim.userId,
-            topicLabel,
-            statement: claim.statement,
-            subjectSlot: claim.subjectSlot,
-          });
-          this.upsertClaimEmbedding(claim, topicLabel);
-        }
+          if (
+            item.action === "delete_index" ||
+            !claim ||
+            claim.lifecycleState !== "active"
+          ) {
+            this.removeClaimIndexes(item.userId, item.claimId);
+          } else {
+            let topicLabel = topicLabelCache.get(claim.topicId);
+            if (topicLabel === undefined) {
+              const topic = this.topicClaimRepo.getTopicById(
+                claim.userId,
+                claim.topicId,
+              );
+              topicLabel = topic?.label || "Memory";
+              topicLabelCache.set(claim.topicId, topicLabel);
+            }
+            this.topicClaimRepo.upsertFtsEntry({
+              claimId: claim.id,
+              userId: claim.userId,
+              topicLabel,
+              statement: claim.statement,
+              subjectSlot: claim.subjectSlot,
+            });
+            this.upsertClaimEmbedding(claim, topicLabel);
+          }
 
-        this.db
-          .prepare(
-            `UPDATE memory_claim_index_outbox
-             SET status = 'completed', attempts = attempts + 1, last_error = NULL, updated_at = ?
-             WHERE id = ?`,
-          )
-          .run(now, item.id);
-        completed += 1;
-      } catch (err: any) {
-        const msg = String(err?.message || "Local index update failed").slice(
-          0,
-          500,
-        );
-        this.db
-          .prepare(
-            `UPDATE memory_claim_index_outbox
-             SET status = 'failed', attempts = attempts + 1, last_error = ?, updated_at = ?
-             WHERE id = ?`,
-          )
-          .run(msg, now, item.id);
-        failed += 1;
+          this.db.exec("RELEASE SAVEPOINT idx_item");
+          markCompletedStmt.run(now, item.id);
+          completed += 1;
+        } catch (err: any) {
+          this.db.exec("ROLLBACK TO SAVEPOINT idx_item");
+          this.db.exec("RELEASE SAVEPOINT idx_item");
+          const msg = String(err?.message || "Local index update failed").slice(
+            0,
+            500,
+          );
+          markFailedStmt.run(msg, now, item.id);
+          failed += 1;
+        }
       }
+      this.db.exec("COMMIT");
+    } catch (outerErr) {
+      this.db.exec("ROLLBACK");
+      throw outerErr;
     }
 
     return { completed, failed };

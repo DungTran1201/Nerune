@@ -354,6 +354,28 @@ export class MemoryGovernanceService {
 
     this.db.exec("BEGIN IMMEDIATE");
     try {
+      const linkedEvRows = this.db
+        .prepare(
+          `SELECT DISTINCT conversation_id, message_id FROM memory_evidence
+           WHERE user_id = ? AND claim_id = ? AND (message_id IS NOT NULL OR conversation_id IS NOT NULL)`,
+        )
+        .all(userId, claimId) as Array<{
+        conversation_id: string | null;
+        message_id: string | null;
+      }>;
+      const linkedConvIds = new Set(
+        linkedEvRows
+          .map((r) => r.conversation_id)
+          .filter((v): v is string => Boolean(v)),
+      );
+      const linkedMsgIds = Array.from(
+        new Set(
+          linkedEvRows
+            .map((r) => r.message_id)
+            .filter((v): v is string => Boolean(v)),
+        ),
+      );
+
       // 1-2. Versions & Evidence
       this.db
         .prepare(
@@ -387,26 +409,105 @@ export class MemoryGovernanceService {
         )
         .run(userId, claimId);
 
-      // 7. Working memory entries matching exact normalized hash
+      // 7. Working memory entries matching exact normalized hash, claim snippet, or linked conversation terms
       this.wmRepo.deleteMatchingHash(userId, claim.normalizedHash);
-
-      // 8. Redact learning event summaries referencing claim
-      this.jobRepo.redactEventsForClaim(userId, claimId);
-
-      // 9. Cancel & redact queued learning jobs referencing statement/claimId
       const snippet = claim.statement.slice(0, 80);
+      if (snippet.length >= 4) {
+        this.db
+          .prepare(
+            "DELETE FROM working_memory_entries WHERE user_id = ? AND content LIKE ?",
+          )
+          .run(userId, `%${snippet}%`);
+      }
+      const claimTokens = claim.statement
+        .toLowerCase()
+        .split(/[^a-z0-9_\p{L}]+/u)
+        .filter((t) => t.length >= 5);
+      if (claimTokens.length > 0) {
+        const wmRows = this.db
+          .prepare(
+            "SELECT id, conversation_id, content FROM working_memory_entries WHERE user_id = ?",
+          )
+          .all(userId) as Array<{
+          id: string;
+          conversation_id: string | null;
+          content: string;
+        }>;
+        const delWm = this.db.prepare(
+          "DELETE FROM working_memory_entries WHERE user_id = ? AND id = ?",
+        );
+        for (const row of wmRows) {
+          const lower = row.content.toLowerCase();
+          const inLinkedConv =
+            Boolean(row.conversation_id) &&
+            linkedConvIds.has(row.conversation_id!);
+          const matched = claimTokens.some(
+            (tok) =>
+              (tok.length >= 10 && lower.includes(tok)) ||
+              (inLinkedConv && lower.includes(tok)),
+          );
+          if (matched) {
+            delWm.run(userId, row.id);
+          }
+        }
+      }
+
+      // 8. Redact learning event summaries referencing claim or snippet
+      this.jobRepo.redactEventsForClaim(userId, claimId);
+      if (snippet.length >= 4) {
+        this.db
+          .prepare(
+            `UPDATE memory_learning_events
+             SET summary = '[REDACTED_HARD_FORGET]', redacted_at = ?
+             WHERE user_id = ? AND summary LIKE ?`,
+          )
+          .run(new Date().toISOString(), userId, `%${snippet}%`);
+      }
+
+      // 9. Cancel/redact queued and completed learning jobs referencing statement/claimId/messageId
+      const nowIso = new Date().toISOString();
       this.db
         .prepare(
           `UPDATE memory_learning_jobs
-           SET status = 'cancelled',
+           SET status = CASE WHEN status IN ('pending', 'failed_retry') THEN 'cancelled' ELSE status END,
                payload_json = '[REDACTED_HARD_FORGET]',
                last_error = NULL,
                updated_at = ?
            WHERE user_id = ?
-             AND status IN ('pending', 'failed_retry')
              AND (payload_json LIKE ? OR payload_json LIKE ?)`,
         )
-        .run(new Date().toISOString(), userId, `%${claimId}%`, `%${snippet}%`);
+        .run(nowIso, userId, `%${claimId}%`, `%${snippet}%`);
+      for (const msgId of linkedMsgIds) {
+        this.db
+          .prepare(
+            `UPDATE memory_learning_jobs
+             SET status = CASE WHEN status IN ('pending', 'failed_retry') THEN 'cancelled' ELSE status END,
+                 payload_json = '[REDACTED_HARD_FORGET]',
+                 last_error = NULL,
+                 updated_at = ?
+             WHERE user_id = ? AND message_id = ?`,
+          )
+          .run(nowIso, userId, msgId);
+      }
+
+      // Redact any audit_logs metadata mentioning claimId or snippet
+      if (snippet.length >= 4) {
+        this.db
+          .prepare(
+            `UPDATE audit_logs
+             SET metadata = '{"redacted":"HARD_FORGET"}'
+             WHERE user_id = ? AND (metadata LIKE ? OR metadata LIKE ?)`,
+          )
+          .run(userId, `%${claimId}%`, `%${snippet}%`);
+      } else {
+        this.db
+          .prepare(
+            `UPDATE audit_logs
+             SET metadata = '{"redacted":"HARD_FORGET"}'
+             WHERE user_id = ? AND metadata LIKE ?`,
+          )
+          .run(userId, `%${claimId}%`);
+      }
 
       // 10. Delete authoritative Claim row
       this.db
@@ -444,8 +545,9 @@ export class MemoryGovernanceService {
       throw err;
     }
 
-    if (this.options.isFileBacked) {
+    if (this.shouldVacuumAndTruncateWal()) {
       try {
+        this.db.exec("VACUUM;");
         this.db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
       } catch {
         // Ignore checkpoint contention in concurrent tests
@@ -453,6 +555,26 @@ export class MemoryGovernanceService {
     }
 
     return { purged: true, tombstoneId };
+  }
+
+  private shouldVacuumAndTruncateWal(): boolean {
+    if (typeof this.options.isFileBacked === "boolean") {
+      return this.options.isFileBacked;
+    }
+    try {
+      const dbs = this.db.prepare("PRAGMA database_list;").all() as Array<{
+        name?: string;
+        file?: string;
+      }>;
+      return dbs.some(
+        (row) =>
+          row.name === "main" &&
+          typeof row.file === "string" &&
+          row.file.length > 0,
+      );
+    } catch {
+      return false;
+    }
   }
 
   public purgeExpiredSoftForgotten(
@@ -747,6 +869,8 @@ export class MemoryGovernanceService {
           autoGenerated: s.autoGenerated,
         });
       }
+
+      this.topicClaimRepo.pruneOrphanTopics(userId);
 
       this.jobRepo.recordEvent({
         userId,

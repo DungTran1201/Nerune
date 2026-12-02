@@ -1,1057 +1,918 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useAppStore } from "@vrm/app-core";
 import type {
-  EpistemicStatus,
-  MemoryItem,
-  Neuron,
-  NeuronCategory,
-  NeuronLifecycleStatus,
-  PrivacyClassification,
-  Synapse,
-  SynapseRelationshipType,
+  MemoryClaimDTO,
+  MemorySynapseDTO,
+  SensitiveMemoryPolicy,
+  TrustState,
+  VisibilityScope,
 } from "@vrm/platform-contracts";
 import AppIcon from "../../components/AppIcon.vue";
 import NeuralGraphCanvas from "../components/NeuralGraphCanvas.vue";
 
 const store = useAppStore();
 
-const viewMode = ref<"list" | "graph">("list");
+type ObservatoryTab = "explorer" | "activity" | "graph" | "trash";
+
+const activeAreaTab = ref<ObservatoryTab>("explorer");
 const searchQuery = ref("");
-const categoryFilter = ref<string>("all");
-const epistemicFilter = ref<string>("all");
-const lifecycleFilter = ref<NeuronLifecycleStatus | "all_non_deleted">(
-  "active",
-);
-const pageLimit = ref(40);
+const trustFilter = ref<TrustState | "all">("all");
+const visibilityFilter = ref<VisibilityScope | "all">("all");
 
-const showAddModal = ref(false);
-const newContent = ref("");
-const newCategory = ref<NeuronCategory>("fact");
-const newScope = ref<"global" | "agent">("global");
-const newPrivacy = ref<PrivacyClassification>("standard");
-const newImportance = ref(0.7);
+const noticeMessage = ref<string | null>(null);
+const localError = ref<string | null>(null);
+const selectedSynapseNote = ref<string | null>(null);
+const confirmingHardForgetId = ref<string | null>(null);
+const confirmingForgetAll = ref(false);
 
-const showLinkSynapseForm = ref(false);
-const synSourceId = ref("");
-const synTargetId = ref("");
-const synType = ref<SynapseRelationshipType>("related_to");
-const synSummary = ref("");
+const exportedBundleJson = ref<string | null>(null);
+const exportedChecksum = ref<string | null>(null);
+const restoreInputJson = ref("");
 
-const editingNeuronId = ref<string | null>(null);
-const editContent = ref("");
-const editCategory = ref<NeuronCategory>("fact");
-const editPrivacy = ref<PrivacyClassification>("standard");
-const editImportance = ref(0.7);
+const overview = computed(() => store.state.memoryOverview);
+const selectedDetail = computed(() => store.state.selectedClaimDetail);
+const learningLog = computed(() => store.state.memoryLearningLog);
+const graphView = computed(() => store.state.memoryObservatoryGraph);
+const trashItems = computed(() => store.state.memoryTrash);
 
-const saveNotice = ref<string | null>(null);
-const errorMessage = ref<string | null>(null);
-const confirmingClearAll = ref(false);
-const confirmingDeleteId = ref<string | null>(null);
+const filteredTopics = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase();
+  const tFilter = trustFilter.value;
+  const vFilter = visibilityFilter.value;
 
-const activeAgent = computed(() => {
-  return (
-    store.state.agents.find((a) => a.id === store.state.activeAgentId) ||
-    store.state.agents[0]
-  );
+  return store.state.memoryTopics
+    .map((topic) => {
+      const matchingClaims = topic.claims.filter((c) => {
+        if (tFilter !== "all" && c.trustState !== tFilter) return false;
+        if (vFilter !== "all" && c.visibilityScope !== vFilter) return false;
+        if (!q) return true;
+        return (
+          c.statement.toLowerCase().includes(q) ||
+          topic.label.toLowerCase().includes(q) ||
+          topic.canonicalKey.toLowerCase().includes(q) ||
+          (c.subjectSlot ? c.subjectSlot.toLowerCase().includes(q) : false)
+        );
+      });
+      return { ...topic, claims: matchingClaims };
+    })
+    .filter((t) => t.claims.length > 0);
 });
 
-const isMemoryRetentionDisabled = computed(() => {
-  return activeAgent.value?.behaviorPreferences?.memoryRetention === false;
-});
-
-const hasGraphSnapshot = computed(() => store.state.memoryGraph !== null);
-
-const graphNeurons = computed<Neuron[]>(() => {
-  const list = store.state.memoryGraph?.neurons || [];
-  const q = searchQuery.value.toLowerCase().trim();
-  return list.filter((n) => {
-    if (
-      lifecycleFilter.value !== "all_non_deleted" &&
-      n.lifecycleStatus !== lifecycleFilter.value
-    ) {
-      return false;
-    }
-    if (categoryFilter.value !== "all" && n.category !== categoryFilter.value) {
-      return false;
-    }
-    if (
-      epistemicFilter.value !== "all" &&
-      n.epistemicStatus !== epistemicFilter.value
-    ) {
-      return false;
-    }
-    if (!q) return true;
-    return (
-      n.content.toLowerCase().includes(q) ||
-      n.category.toLowerCase().includes(q) ||
-      (n.subjectKey && n.subjectKey.toLowerCase().includes(q)) ||
-      n.topicTags.some((t) => t.toLowerCase().includes(q))
-    );
-  });
-});
-
-const pagedGraphNeurons = computed(() =>
-  graphNeurons.value.slice(0, pageLimit.value),
-);
-
-const filteredLegacyMemories = computed(() => {
-  const q = searchQuery.value.toLowerCase().trim();
-  return store.state.memories.filter((m) => {
-    if (categoryFilter.value !== "all" && m.category !== categoryFilter.value) {
-      return false;
-    }
-    if (!q) return true;
-    return (
-      m.content.toLowerCase().includes(q) ||
-      m.category.toLowerCase().includes(q) ||
-      Boolean(m.agentId && m.agentId.toLowerCase().includes(q))
-    );
-  });
-});
-
-const totalStoredCount = computed(() => {
-  if (store.state.memoryGraph) {
-    return store.state.memoryGraph.totalNeurons;
+const agentNameMap = computed(() => {
+  const map = new Map<string, string>();
+  for (const a of store.state.agents) {
+    map.set(a.id, a.name);
   }
-  return store.state.memories.length;
+  return map;
 });
-
-const selectedDetail = computed(() => store.state.selectedNeuronDetail);
 
 onMounted(() => {
   if (store.state.isAuthenticated) {
-    store.fetchMemoryGraph({ lifecycleStatus: "all_non_deleted", limit: 150 });
+    void store.loadObservatoryData();
   }
 });
 
-function showTransientNotice(msg: string) {
-  saveNotice.value = msg;
+function showNotice(msg: string) {
+  noticeMessage.value = msg;
   setTimeout(() => {
-    if (saveNotice.value === msg) saveNotice.value = null;
-  }, 2500);
+    if (noticeMessage.value === msg) noticeMessage.value = null;
+  }, 3000);
 }
 
-function coerceLegacyCat(cat: NeuronCategory): MemoryItem["category"] {
-  if (
-    cat === "preference" ||
-    cat === "fact" ||
-    cat === "habit" ||
-    cat === "interaction"
-  ) {
-    return cat;
-  }
-  return "fact";
+function agentLabel(agentId: string | null): string {
+  if (!agentId) return "Global Scope";
+  return agentNameMap.value.get(agentId) || agentId;
 }
 
-async function handleAddMemory() {
-  const content = newContent.value.trim();
-  if (!content) {
-    errorMessage.value = "Memory content cannot be empty";
-    return;
-  }
-  errorMessage.value = null;
-  const targetAgentId =
-    newScope.value === "agent" ? activeAgent.value?.id : undefined;
-
+function formatDate(iso: string | null | undefined): string {
+  if (!iso) return "Never";
   try {
-    if (hasGraphSnapshot.value && store.state.isAuthenticated) {
-      await store.createGraphNeuron({
-        content,
-        category: newCategory.value,
-        privacyClassification: newPrivacy.value,
-        importance: newImportance.value,
-        epistemicStatus: "confirmed",
-        agentId: targetAgentId ?? null,
-      });
-    } else {
-      await store.addMemory(
-        content,
-        coerceLegacyCat(newCategory.value),
-        targetAgentId,
-      );
-    }
-    newContent.value = "";
-    showAddModal.value = false;
-    showTransientNotice("Memory stored securely");
-  } catch (err: any) {
-    errorMessage.value = err?.message || "Failed to store memory";
+    return new Date(iso).toLocaleString();
+  } catch {
+    return iso;
   }
 }
 
-function requestDeleteMemory(id: string) {
-  confirmingDeleteId.value = id;
-}
-
-function cancelDeleteMemory() {
-  confirmingDeleteId.value = null;
-}
-
-async function executeDeleteMemory(id: string, isNeuron = false) {
+async function handleToggleGlobalLearning(ev: Event) {
+  localError.value = null;
+  const checked = (ev.target as HTMLInputElement).checked;
   try {
-    if (isNeuron && hasGraphSnapshot.value) {
-      await store.deleteGraphNeuron(id);
-    } else {
-      await store.deleteMemory(id);
-    }
-    confirmingDeleteId.value = null;
-    showTransientNotice("Memory deleted");
-  } catch (err: any) {
-    errorMessage.value = err?.message || "Failed to delete memory";
-  }
-}
-
-function openClearAllModal() {
-  confirmingClearAll.value = true;
-}
-
-function cancelClearAll() {
-  confirmingClearAll.value = false;
-}
-
-async function executeClearAll() {
-  await store.clearAllMemories();
-  confirmingClearAll.value = false;
-  showTransientNotice("All memories cleared");
-}
-
-async function inspectNeuron(neuronId: string) {
-  editingNeuronId.value = null;
-  await store.fetchNeuronDetail(neuronId);
-}
-
-function startEditingNeuron(neuron: Neuron) {
-  editingNeuronId.value = neuron.id;
-  editContent.value = neuron.content;
-  editCategory.value = neuron.category;
-  editPrivacy.value = neuron.privacyClassification;
-  editImportance.value = neuron.importance;
-}
-
-async function saveNeuronEdit(neuronId: string) {
-  if (!editContent.value.trim()) {
-    errorMessage.value = "Neuron content cannot be empty";
-    return;
-  }
-  errorMessage.value = null;
-  try {
-    await store.updateGraphNeuron(neuronId, {
-      content: editContent.value.trim(),
-      category: editCategory.value,
-      privacyClassification: editPrivacy.value,
-      importance: editImportance.value,
-      changeReason: "user_vault_edit",
-    });
-    editingNeuronId.value = null;
-    showTransientNotice("Neuron updated");
-  } catch (err: any) {
-    errorMessage.value = err?.message || "Failed to update neuron";
-  }
-}
-
-async function handleConfirmCandidate(neuronId: string) {
-  try {
-    await store.confirmGraphNeuron(neuronId);
-    showTransientNotice("Candidate confirmed as verified truth");
-  } catch (err: any) {
-    errorMessage.value = err?.message || "Failed to confirm candidate";
-  }
-}
-
-async function handleToggleArchive(neuron: Neuron) {
-  const nextStatus: NeuronLifecycleStatus =
-    neuron.lifecycleStatus === "archived" ? "active" : "archived";
-  try {
-    await store.updateGraphNeuron(neuron.id, {
-      lifecycleStatus: nextStatus,
-      changeReason:
-        nextStatus === "archived" ? "user_archived" : "user_restored",
-    });
-    showTransientNotice(
-      nextStatus === "archived" ? "Neuron archived" : "Neuron restored",
+    await store.updateGlobalMemoryPolicy({ globalLearningEnabled: checked });
+    showNotice(
+      checked
+        ? "Autonomous memory learning enabled."
+        : "Autonomous memory learning paused globally.",
     );
   } catch (err: any) {
-    errorMessage.value = err?.message || "Failed to update lifecycle status";
+    localError.value =
+      err?.message || "Failed to update global learning policy";
   }
 }
 
-async function handleCreateSynapse() {
-  if (!synSourceId.value || !synTargetId.value) {
-    errorMessage.value = "Select both source and target neurons";
+async function handleToggleGlobalUsage(ev: Event) {
+  localError.value = null;
+  const checked = (ev.target as HTMLInputElement).checked;
+  try {
+    await store.updateGlobalMemoryPolicy({ globalMemoryUsageEnabled: checked });
+    showNotice(
+      checked
+        ? "Memory recall enabled in companion context."
+        : "Memory recall paused across all agents.",
+    );
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to update memory usage policy";
+  }
+}
+
+async function handleSensitivePolicyChange(ev: Event) {
+  localError.value = null;
+  const policy = (ev.target as HTMLSelectElement)
+    .value as SensitiveMemoryPolicy;
+  try {
+    await store.updateGlobalMemoryPolicy({ sensitiveMemoryPolicy: policy });
+    showNotice(`Sensitive memory policy set to "${policy}".`);
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to update sensitive policy";
+  }
+}
+
+async function handleToggleAgentPolicy(
+  agentId: string,
+  field: "memoryContextEnabled" | "memoryLearningEnabled",
+  ev: Event,
+) {
+  localError.value = null;
+  const checked = (ev.target as HTMLInputElement).checked;
+  try {
+    await store.updateAgentMemoryPolicy(agentId, { [field]: checked });
+    showNotice(`Updated policy for ${agentLabel(agentId)}.`);
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to update agent policy";
+  }
+}
+
+async function inspectClaim(claimId: string) {
+  localError.value = null;
+  selectedSynapseNote.value = null;
+  await store.fetchClaimDetail(claimId);
+}
+
+function handleSelectSynapse(syn: MemorySynapseDTO) {
+  selectedSynapseNote.value = `Synapse [${syn.relType}] (${Math.round(syn.weight * 100)}% weight, evidence=${syn.evidenceCount})`;
+}
+
+async function handleFeedback(
+  claimId: string,
+  action: "corroborate" | "contest",
+) {
+  localError.value = null;
+  try {
+    await store.submitClaimFeedback(claimId, action);
+    showNotice(
+      action === "corroborate"
+        ? "Claim corroborated by user."
+        : "Claim marked contested for verification.",
+    );
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to submit claim feedback";
+  }
+}
+
+async function handleToggleVisibility(claim: MemoryClaimDTO) {
+  localError.value = null;
+  const nextScope: VisibilityScope =
+    claim.visibilityScope === "user_private" ? "user_global" : "user_private";
+  try {
+    await store.updateClaimVisibility(claim.id, nextScope);
+    showNotice(
+      nextScope === "user_private"
+        ? "Claim hidden from agent recall (user_private)."
+        : "Claim restored to active user_global recall.",
+    );
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to update claim visibility";
+  }
+}
+
+async function handleSoftForget(claimId: string) {
+  localError.value = null;
+  try {
+    await store.forgetClaim(claimId, "soft", false);
+    confirmingHardForgetId.value = null;
+    showNotice("Moved claim to Trash (30-day recovery window).");
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to soft-forget claim";
+  }
+}
+
+async function handleHardForget(claimId: string) {
+  localError.value = null;
+  try {
+    await store.forgetClaim(claimId, "hard", true);
+    confirmingHardForgetId.value = null;
+    showNotice("Claim permanently purged with tombstone.");
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to permanently purge claim";
+  }
+}
+
+async function handleRestoreFromTrash(claimId: string) {
+  localError.value = null;
+  try {
+    await store.restoreSoftForgottenClaim(claimId);
+    showNotice("Claim restored from Trash and queued for re-indexing.");
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to restore claim from Trash";
+  }
+}
+
+async function handleForgetAll() {
+  localError.value = null;
+  try {
+    await store.forgetAllClaims(true);
+    confirmingForgetAll.value = false;
+    showNotice("All local memories purged with tombstones.");
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to purge all memories";
+  }
+}
+
+async function handleExportBackup() {
+  localError.value = null;
+  try {
+    const bundle = await store.exportVerifiedMemory();
+    exportedChecksum.value =
+      typeof bundle.checksumSha256 === "string" ? bundle.checksumSha256 : null;
+    exportedBundleJson.value = JSON.stringify(bundle, null, 2);
+    showNotice("Verified SHA-256 memory backup exported.");
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to export verified backup";
+  }
+}
+
+async function handleRestoreBackup() {
+  localError.value = null;
+  const raw = restoreInputJson.value.trim();
+  if (!raw) {
+    localError.value = "Paste a verified backup JSON bundle first.";
     return;
   }
-  errorMessage.value = null;
   try {
-    await store.createGraphSynapse({
-      sourceNeuronId: synSourceId.value,
-      targetNeuronId: synTargetId.value,
-      relationshipType: synType.value,
-      provenanceSummary: synSummary.value.trim() || "User-defined relationship",
-    });
-    showLinkSynapseForm.value = false;
-    synSummary.value = "";
-    showTransientNotice("Synapse relationship created");
+    const parsed = JSON.parse(raw);
+    const res = await store.restoreVerifiedMemory(parsed);
+    restoreInputJson.value = "";
+    showNotice(
+      `Restored ${res.restoredClaims} claim(s) (${res.tombstonedSkipped} tombstoned skipped).`,
+    );
   } catch (err: any) {
-    errorMessage.value = err?.message || "Failed to create synapse";
+    localError.value = err?.message || "Verified backup restore failed";
   }
-}
-
-async function handleDeleteSynapse(synapse: Synapse) {
-  try {
-    await store.deleteGraphSynapse(synapse.id);
-    showTransientNotice("Synapse removed");
-  } catch (err: any) {
-    errorMessage.value = err?.message || "Failed to delete synapse";
-  }
-}
-
-async function handleReconcile() {
-  try {
-    await store.reconcileMemoryGraph();
-    showTransientNotice("Memory indexes reconciled");
-  } catch (err: any) {
-    errorMessage.value = err?.message || "Reconciliation failed";
-  }
-}
-
-function formatDate(iso?: string | null): string {
-  if (!iso) return "";
-  try {
-    return new Date(iso).toLocaleDateString();
-  } catch {
-    return "";
-  }
-}
-
-function getAgentName(agentId?: string | null): string {
-  if (!agentId) return "Global";
-  const agent = store.state.agents.find((a) => a.id === agentId);
-  return agent ? agent.name : "Agent-Scoped";
-}
-
-function closeInspector() {
-  store.state.selectedNeuronDetail = null;
-  editingNeuronId.value = null;
-}
-
-function formatEpistemic(status: EpistemicStatus): string {
-  if (status === "user_stated") return "user-stated";
-  return status;
 }
 </script>
 
 <template>
   <div class="view-container">
+    <!-- Header -->
     <div class="section-header">
-      <div>
+      <div class="header-text">
         <h2>Memory & Privacy Vault</h2>
         <p>
-          Inspect, manage, and audit personalized Neural Memory Graph knowledge
-          remembered by your companion.
+          Read-Only Autonomous Memory Observatory — inspect learned topics,
+          verify evidence provenance, tune the 5-setting learning matrix, or
+          safely forget entries without manual graph editing.
         </p>
       </div>
-
       <div class="header-actions">
         <button
-          id="memory-add-btn"
-          class="btn-primary"
-          @click="showAddModal = !showAddModal"
+          id="refresh-observatory-btn"
+          type="button"
+          class="secondary-btn"
+          :disabled="store.state.memoryObservatoryLoading"
+          @click="store.loadObservatoryData()"
         >
-          {{ showAddModal ? "Close" : "+ New Memory" }}
-        </button>
-        <button
-          v-if="hasGraphSnapshot && graphNeurons.length >= 2"
-          id="memory-link-synapse-btn"
-          class="btn-secondary"
-          @click="showLinkSynapseForm = !showLinkSynapseForm"
-        >
-          {{ showLinkSynapseForm ? "Close Linker" : "+ Link Synapse" }}
-        </button>
-        <button
-          v-if="totalStoredCount > 0 || store.state.memories.length > 0"
-          id="memory-clear-all-btn"
-          class="btn-danger"
-          @click="openClearAllModal"
-        >
-          Clear All
+          <AppIcon name="refresh" size="13" />
+          <span>Refresh Observatory</span>
         </button>
       </div>
     </div>
 
-    <!-- User notices -->
-    <div v-if="saveNotice" class="feedback-banner success-banner">
-      {{ saveNotice }}
+    <!-- Autonomous Model Banner (No manual CRUD allowed) -->
+    <div id="readonly-observatory-notice" class="info-banner">
+      <AppIcon name="shield" size="15" />
+      <span>
+        Autonomous Memory Engine manages Topics, Claims &amp; Synapses strictly
+        from conversation. Direct graph CRUD is disabled; use Corroborate,
+        Contest, Hide, or Forget controls below.
+      </span>
     </div>
+
+    <div v-if="noticeMessage" class="notice-banner">{{ noticeMessage }}</div>
     <div
-      v-if="errorMessage || store.state.memoryGraphError"
-      class="feedback-banner error-banner"
+      v-if="localError || store.state.memoryObservatoryError"
+      id="observatory-error"
+      class="error-banner"
     >
-      {{ errorMessage || store.state.memoryGraphError }}
-    </div>
-
-    <!-- Retention Paused Warning -->
-    <div v-if="isMemoryRetentionDisabled" class="retention-warning-card">
-      <div class="warning-icon">⚠️</div>
-      <div class="warning-text">
-        <h4>Memory Retention Paused</h4>
-        <p>
-          Memory retention is currently turned off for
-          <strong>{{ activeAgent?.name || "your active agent" }}</strong
-          >. Stored memories will not be retrieved or sent to AI model providers
-          during chat.
-        </p>
-      </div>
-    </div>
-
-    <!-- Truthful Privacy Banner -->
-    <div class="privacy-card">
-      <div class="privacy-icon"><AppIcon name="security" size="20" /></div>
-      <div class="privacy-text">
-        <h4>Local Storage & Sandboxed Memory Capsule</h4>
-        <p>
-          Memories are stored locally in your private SQLite database on this
-          computer. Relevant active memories (excluding
-          <code>restricted</code> records) are compiled into a
-          provider-agnostic, prompt-injection-guarded
-          <code>MemoryCapsule</code> when chatting. AI inferences remain
-          unconfirmed until you explicitly approve them.
-        </p>
-      </div>
-    </div>
-
-    <!-- Neural Graph Stats & Mode Switcher -->
-    <div v-if="store.state.memoryGraph" class="graph-stats-strip">
-      <div class="stat-chip">
-        <span class="stat-num">{{
-          store.state.memoryGraph.stats.activeCount
-        }}</span>
-        <span class="stat-lbl">Active Neurons</span>
-      </div>
-      <div class="stat-chip">
-        <span class="stat-num">{{
-          store.state.memoryGraph.totalSynapses
-        }}</span>
-        <span class="stat-lbl">Synapses</span>
-      </div>
-      <div class="stat-chip">
-        <span class="stat-num">{{
-          store.state.memoryGraph.stats.candidateCount
-        }}</span>
-        <span class="stat-lbl">Unverified Candidates</span>
-      </div>
-      <div class="stat-chip">
-        <span class="stat-num">{{
-          store.state.memoryGraph.stats.supersededCount +
-          store.state.memoryGraph.stats.archivedCount
-        }}</span>
-        <span class="stat-lbl">Historical / Archived</span>
-      </div>
+      <span>{{ localError || store.state.memoryObservatoryError }}</span>
       <button
-        v-if="
-          store.state.memoryGraph.stats.failedOutboxCount > 0 ||
-          store.state.memoryGraph.stats.pendingOutboxCount > 0
-        "
         type="button"
-        class="btn-secondary"
-        @click="handleReconcile"
+        class="action-link-btn"
+        @click="store.loadObservatoryData()"
       >
-        Rebuild Indexes ({{
-          store.state.memoryGraph.stats.failedOutboxCount +
-          store.state.memoryGraph.stats.pendingOutboxCount
-        }})
+        Retry
       </button>
     </div>
 
-    <div id="memory-view-tabs" class="view-mode-bar">
-      <div class="mode-tabs">
-        <button
-          id="tab-vault-list"
-          type="button"
-          :class="['mode-tab', { active: viewMode === 'list' }]"
-          @click="viewMode = 'list'"
-        >
-          Vault List
-        </button>
-        <button
-          id="tab-neural-graph"
-          type="button"
-          :class="['mode-tab', { active: viewMode === 'graph' }]"
-          @click="viewMode = 'graph'"
-        >
-          Neural Graph
-        </button>
+    <!-- Area 1: Overview & 5-Setting Policy Matrix -->
+    <section id="area-overview" class="observatory-section">
+      <div class="section-subheader">
+        <h3>1. Overview &amp; 5-Setting Privacy Matrix</h3>
+        <span class="storage-pill mono">
+          {{ overview?.storageMode || "local_sqlite_wal" }}
+        </span>
       </div>
 
-      <div class="filter-controls">
-        <select
-          v-model="categoryFilter"
-          aria-label="Filter by category"
-          class="custom-select compact"
-        >
-          <option value="all">All Categories</option>
-          <option value="identity">Identity</option>
-          <option value="preference">Preference</option>
-          <option value="fact">Fact</option>
-          <option value="habit">Habit</option>
-          <option value="goal">Goal</option>
-          <option value="constraint">Constraint</option>
-          <option value="relationship">Relationship</option>
-          <option value="episode">Episode</option>
-          <option value="skill_context">Skill Context</option>
-          <option value="interaction">Interaction</option>
-        </select>
-
-        <select
-          v-if="hasGraphSnapshot"
-          v-model="epistemicFilter"
-          aria-label="Filter by epistemic status"
-          class="custom-select compact"
-        >
-          <option value="all">All Certainty</option>
-          <option value="confirmed">Confirmed</option>
-          <option value="user_stated">User-Stated</option>
-          <option value="inferred">Inferred</option>
-          <option value="candidate">Candidate</option>
-        </select>
-
-        <select
-          v-if="hasGraphSnapshot"
-          v-model="lifecycleFilter"
-          aria-label="Filter by lifecycle"
-          class="custom-select compact"
-        >
-          <option value="active">Active Only</option>
-          <option value="superseded">Superseded</option>
-          <option value="archived">Archived</option>
-          <option value="all_non_deleted">All Non-Deleted</option>
-        </select>
-      </div>
-    </div>
-
-    <!-- Clear All Confirmation Modal -->
-    <div v-if="confirmingClearAll" class="confirmation-modal-backdrop">
-      <div class="confirmation-modal">
-        <h3>Clear All Memories?</h3>
-        <p>
-          Are you sure you want to permanently erase all stored companion
-          neurons, synapses, and memories? This action cannot be undone.
-        </p>
-        <div class="modal-actions">
-          <button class="btn-secondary" @click="cancelClearAll">Cancel</button>
-          <button
-            id="confirm-clear-all-btn"
-            class="btn-danger-confirm"
-            @click="executeClearAll"
-          >
-            Yes, Clear All Memories
-          </button>
+      <div class="stats-grid">
+        <div class="stat-pill">
+          <span class="stat-num">{{ overview?.counts.topics ?? 0 }}</span>
+          <span class="stat-lbl">Topics</span>
         </div>
-      </div>
-    </div>
-
-    <!-- Add memory / neuron form -->
-    <div v-if="showAddModal" class="add-memory-card">
-      <h3>Add Explicit Memory Neuron</h3>
-      <div class="form-grid">
-        <div class="form-group">
-          <label>Category</label>
-          <select v-model="newCategory" class="custom-select">
-            <option value="preference">Preference</option>
-            <option value="fact">Fact</option>
-            <option value="identity">Identity</option>
-            <option value="habit">Habit</option>
-            <option value="goal">Goal</option>
-            <option value="constraint">Constraint</option>
-            <option value="relationship">Relationship</option>
-            <option value="interaction">Interaction</option>
-          </select>
+        <div class="stat-pill">
+          <span class="stat-num">{{ overview?.counts.activeClaims ?? 0 }}</span>
+          <span class="stat-lbl">Active Claims</span>
         </div>
-
-        <div class="form-group">
-          <label>Scope</label>
-          <select v-model="newScope" class="custom-select">
-            <option value="global">All Agents (Global)</option>
-            <option value="agent">
-              {{ activeAgent?.name || "Active Agent" }} Only
-            </option>
-          </select>
+        <div class="stat-pill">
+          <span class="stat-num">{{
+            overview?.counts.corroboratedClaims ?? 0
+          }}</span>
+          <span class="stat-lbl">Corroborated</span>
         </div>
-
-        <div class="form-group">
-          <label>Privacy Policy</label>
-          <select v-model="newPrivacy" class="custom-select">
-            <option value="standard">Standard (Recalled in Chat)</option>
-            <option value="public_profile">Public Profile</option>
-            <option value="sensitive">Sensitive</option>
-            <option value="restricted">
-              Restricted (Never Sent to LLM Providers)
-            </option>
-          </select>
+        <div class="stat-pill">
+          <span class="stat-num">{{
+            overview?.counts.contestedClaims ?? 0
+          }}</span>
+          <span class="stat-lbl">Contested</span>
         </div>
-
-        <div class="form-group">
-          <label>Importance ({{ Math.round(newImportance * 100) }}%)</label>
-          <input
-            v-model.number="newImportance"
-            type="range"
-            min="0.1"
-            max="1"
-            step="0.05"
-          />
+        <div class="stat-pill">
+          <span class="stat-num">{{
+            overview?.counts.workingMemoryCount ?? 0
+          }}</span>
+          <span class="stat-lbl">Working Memory</span>
         </div>
-
-        <div class="form-group full-width">
-          <label>Memory Statement</label>
-          <input
-            v-model="newContent"
-            class="custom-input"
-            placeholder="e.g. Prefers answers formatted with concise bullet points"
-            @keyup.enter="handleAddMemory"
-          />
-        </div>
-      </div>
-      <div class="modal-actions">
-        <button class="btn-primary" @click="handleAddMemory">
-          Save Memory
-        </button>
-      </div>
-    </div>
-
-    <!-- Link Synapse Form -->
-    <div v-if="showLinkSynapseForm && hasGraphSnapshot" class="add-memory-card">
-      <h3>Create Neural Synapse Relationship</h3>
-      <div class="form-grid">
-        <div class="form-group">
-          <label>Source Neuron</label>
-          <select
-            id="synapse-source-select"
-            v-model="synSourceId"
-            class="custom-select"
-          >
-            <option value="">Select source...</option>
-            <option v-for="n in graphNeurons" :key="n.id" :value="n.id">
-              [{{ n.category }}] {{ n.summary }}
-            </option>
-          </select>
-        </div>
-
-        <div class="form-group">
-          <label>Relationship Type</label>
-          <select
-            id="synapse-type-select"
-            v-model="synType"
-            class="custom-select"
-          >
-            <option value="related_to">related_to</option>
-            <option value="supports">supports</option>
-            <option value="depends_on">depends_on</option>
-            <option value="part_of">part_of</option>
-            <option value="derived_from">derived_from</option>
-            <option value="associated_with">associated_with</option>
-            <option value="contradicts">contradicts</option>
-            <option value="supersedes">supersedes</option>
-          </select>
-        </div>
-
-        <div class="form-group full-width">
-          <label>Target Neuron</label>
-          <select
-            id="synapse-target-select"
-            v-model="synTargetId"
-            class="custom-select"
-          >
-            <option value="">Select target...</option>
-            <option v-for="n in graphNeurons" :key="n.id" :value="n.id">
-              [{{ n.category }}] {{ n.summary }}
-            </option>
-          </select>
-        </div>
-
-        <div class="form-group full-width">
-          <label>Provenance / Reason (Optional)</label>
-          <input
-            v-model="synSummary"
-            class="custom-input"
-            placeholder="Why are these two memories linked?"
-          />
-        </div>
-      </div>
-      <div class="modal-actions">
-        <button
-          id="save-synapse-btn"
-          class="btn-primary"
-          @click="handleCreateSynapse"
-        >
-          Create Synapse
-        </button>
-      </div>
-    </div>
-
-    <!-- Search bar -->
-    <div class="search-bar">
-      <input
-        v-model="searchQuery"
-        type="search"
-        class="search-input"
-        placeholder="Filter memories by keyword, category, tag, or scope..."
-      />
-    </div>
-
-    <!-- Loading state -->
-    <div
-      v-if="store.state.memoryGraphLoading && !hasGraphSnapshot"
-      class="empty-card"
-    >
-      <p>Loading Neural Memory Graph...</p>
-    </div>
-
-    <!-- Interactive Graph Mode -->
-    <div v-else-if="viewMode === 'graph'">
-      <NeuralGraphCanvas
-        :neurons="graphNeurons"
-        :synapses="store.state.memoryGraph?.synapses || []"
-        :selected-neuron-id="selectedDetail?.neuron.id || null"
-        @select-neuron="inspectNeuron"
-      />
-    </div>
-
-    <!-- Vault List Mode (Graph-backed when snapshot loaded, Legacy fallback otherwise) -->
-    <div v-if="viewMode === 'list'" class="memories-list">
-      <template v-if="hasGraphSnapshot">
-        <div v-if="pagedGraphNeurons.length === 0" class="empty-card">
-          <p>No memory records found.</p>
-        </div>
-
-        <div
-          v-for="neuron in pagedGraphNeurons"
-          :key="neuron.id"
-          class="memory-card"
-          :data-neuron-card="neuron.id"
-        >
-          <div class="memory-meta">
-            <span :class="['category-pill', neuron.category]">{{
-              neuron.category
-            }}</span>
-            <span :class="['epistemic-pill', neuron.epistemicStatus]">
-              {{ formatEpistemic(neuron.epistemicStatus) }}
-            </span>
-            <span
-              v-if="neuron.lifecycleStatus !== 'active'"
-              class="lifecycle-pill"
-            >
-              {{ neuron.lifecycleStatus }}
-            </span>
-            <span
-              v-if="neuron.privacyClassification !== 'standard'"
-              class="privacy-pill"
-            >
-              {{ neuron.privacyClassification }}
-            </span>
-            <span class="scope-pill">{{ getAgentName(neuron.agentId) }}</span>
-            <span class="date-tag">
-              Created: {{ formatDate(neuron.createdAt) }}
-            </span>
-            <span v-if="neuron.lastAccessedAt" class="recalled-tag">
-              Recalled: {{ formatDate(neuron.lastAccessedAt) }}
-            </span>
-            <span class="confidence-tag">
-              Confidence: {{ Math.round(neuron.confidence * 100) }}% · v{{
-                neuron.version
-              }}
-            </span>
-          </div>
-
-          <p class="memory-content">{{ neuron.content }}</p>
-
-          <div v-if="neuron.topicTags.length > 0" class="tag-row">
-            <span v-for="t in neuron.topicTags" :key="t" class="topic-tag">
-              #{{ t }}
-            </span>
-          </div>
-
-          <div class="memory-footer">
-            <div class="left-card-actions">
-              <button
-                type="button"
-                class="action-link-btn"
-                @click="inspectNeuron(neuron.id)"
-              >
-                Inspect & Provenance
-              </button>
-              <button
-                v-if="
-                  neuron.epistemicStatus === 'candidate' ||
-                  neuron.epistemicStatus === 'inferred'
-                "
-                type="button"
-                class="action-link-btn confirm-candidate-btn"
-                @click="handleConfirmCandidate(neuron.id)"
-              >
-                Confirm Truth
-              </button>
-              <button
-                type="button"
-                class="action-link-btn"
-                @click="handleToggleArchive(neuron)"
-              >
-                {{
-                  neuron.lifecycleStatus === "archived" ? "Restore" : "Archive"
-                }}
-              </button>
-            </div>
-
-            <div
-              v-if="confirmingDeleteId === neuron.id"
-              class="inline-confirm-actions"
-            >
-              <span class="confirm-prompt">Forget this memory?</span>
-              <button
-                class="btn-confirm-delete"
-                @click="executeDeleteMemory(neuron.id, true)"
-              >
-                Confirm
-              </button>
-              <button class="btn-cancel-delete" @click="cancelDeleteMemory">
-                Cancel
-              </button>
-            </div>
-            <button
-              v-else
-              class="delete-btn"
-              @click="requestDeleteMemory(neuron.id)"
-            >
-              Forget
-            </button>
-          </div>
-        </div>
-
-        <div v-if="graphNeurons.length > pageLimit" class="pagination-row">
-          <button type="button" class="btn-secondary" @click="pageLimit += 40">
-            Load More ({{ graphNeurons.length - pageLimit }} remaining)
-          </button>
-        </div>
-      </template>
-
-      <template v-else>
-        <div v-if="filteredLegacyMemories.length === 0" class="empty-card">
-          <p>No memory records found.</p>
-        </div>
-
-        <div
-          v-for="mem in filteredLegacyMemories"
-          :key="mem.id"
-          class="memory-card"
-        >
-          <div class="memory-meta">
-            <span :class="['category-pill', mem.category]">{{
-              mem.category
-            }}</span>
-            <span class="scope-pill">{{ getAgentName(mem.agentId) }}</span>
-            <span class="date-tag">
-              Created: {{ formatDate(mem.createdAt) }}
-            </span>
-            <span v-if="mem.lastRecalledAt" class="recalled-tag">
-              Recalled: {{ formatDate(mem.lastRecalledAt) }}
-            </span>
-            <span class="confidence-tag">
-              Confidence: {{ Math.round(mem.confidence * 100) }}%
-            </span>
-          </div>
-
-          <p class="memory-content">{{ mem.content }}</p>
-
-          <div class="memory-footer">
-            <div></div>
-            <div
-              v-if="confirmingDeleteId === mem.id"
-              class="inline-confirm-actions"
-            >
-              <span class="confirm-prompt">Forget this memory?</span>
-              <button
-                class="btn-confirm-delete"
-                @click="executeDeleteMemory(mem.id, false)"
-              >
-                Confirm
-              </button>
-              <button class="btn-cancel-delete" @click="cancelDeleteMemory">
-                Cancel
-              </button>
-            </div>
-            <button
-              v-else
-              class="delete-btn"
-              @click="requestDeleteMemory(mem.id)"
-            >
-              Forget
-            </button>
-          </div>
-        </div>
-      </template>
-    </div>
-
-    <!-- Neuron Detail, Synapse & Provenance Inspector Panel -->
-    <div
-      v-if="selectedDetail"
-      id="neuron-inspector-panel"
-      class="inspector-panel"
-    >
-      <div class="inspector-header">
-        <div>
-          <h3>Neuron & Provenance Inspector</h3>
-          <span class="mono-id">{{ selectedDetail.neuron.id }}</span>
-        </div>
-        <div class="header-actions">
-          <button
-            v-if="editingNeuronId !== selectedDetail.neuron.id"
-            id="inspector-edit-btn"
-            type="button"
-            class="btn-secondary"
-            @click="startEditingNeuron(selectedDetail.neuron)"
-          >
-            Edit
-          </button>
-          <button
-            v-if="
-              selectedDetail.neuron.epistemicStatus === 'candidate' ||
-              selectedDetail.neuron.epistemicStatus === 'inferred'
-            "
-            id="inspector-confirm-btn"
-            type="button"
-            class="btn-primary"
-            @click="handleConfirmCandidate(selectedDetail.neuron.id)"
-          >
-            Confirm Candidate
-          </button>
-          <button type="button" class="btn-secondary" @click="closeInspector">
-            Close
-          </button>
+        <div class="stat-pill">
+          <span class="stat-num">{{
+            overview?.counts.softForgottenClaims ?? 0
+          }}</span>
+          <span class="stat-lbl">In Trash (30d)</span>
         </div>
       </div>
 
-      <!-- Inline Edit Mode -->
-      <div
-        v-if="editingNeuronId === selectedDetail.neuron.id"
-        class="inspector-edit-box"
-      >
-        <div class="form-grid">
-          <div class="form-group">
-            <label>Category</label>
-            <select v-model="editCategory" class="custom-select">
-              <option value="identity">Identity</option>
-              <option value="preference">Preference</option>
-              <option value="fact">Fact</option>
-              <option value="habit">Habit</option>
-              <option value="goal">Goal</option>
-              <option value="constraint">Constraint</option>
-              <option value="relationship">Relationship</option>
-              <option value="interaction">Interaction</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Privacy</label>
-            <select v-model="editPrivacy" class="custom-select">
-              <option value="standard">Standard</option>
-              <option value="public_profile">Public Profile</option>
-              <option value="sensitive">Sensitive</option>
-              <option value="restricted">Restricted</option>
-            </select>
-          </div>
-          <div class="form-group full-width">
-            <label>Content</label>
+      <div v-if="overview?.profile" class="policy-matrix-card">
+        <div class="policy-row">
+          <label class="policy-toggle">
             <input
-              id="inspector-edit-input"
-              v-model="editContent"
-              class="custom-input"
+              id="toggle-global-learning"
+              type="checkbox"
+              :checked="overview.profile.globalLearningEnabled"
+              @change="handleToggleGlobalLearning"
             />
+            <span>Global Autonomous Learning</span>
+          </label>
+          <label class="policy-toggle">
+            <input
+              id="toggle-global-usage"
+              type="checkbox"
+              :checked="overview.profile.globalMemoryUsageEnabled"
+              @change="handleToggleGlobalUsage"
+            />
+            <span>Global Context Usage (Recall)</span>
+          </label>
+          <label class="policy-select-wrap">
+            <span>Sensitive Policy:</span>
+            <select
+              id="select-sensitive-policy"
+              class="filter-select"
+              :value="overview.profile.sensitiveMemoryPolicy"
+              @change="handleSensitivePolicyChange"
+            >
+              <option value="redact">Redact PII</option>
+              <option value="block">Block Sensitive</option>
+              <option value="allow_with_consent">Allow With Consent</option>
+            </select>
+          </label>
+        </div>
+
+        <div
+          v-if="overview.agentPolicies.length > 0"
+          class="agent-policies-grid"
+        >
+          <div
+            v-for="ap in overview.agentPolicies"
+            :key="ap.agentId"
+            class="agent-policy-item"
+          >
+            <span class="agent-policy-name">{{ agentLabel(ap.agentId) }}</span>
+            <label class="policy-toggle small">
+              <input
+                type="checkbox"
+                :checked="ap.memoryContextEnabled"
+                @change="
+                  handleToggleAgentPolicy(
+                    ap.agentId,
+                    'memoryContextEnabled',
+                    $event,
+                  )
+                "
+              />
+              <span>Context Recall</span>
+            </label>
+            <label class="policy-toggle small">
+              <input
+                type="checkbox"
+                :checked="ap.memoryLearningEnabled"
+                @change="
+                  handleToggleAgentPolicy(
+                    ap.agentId,
+                    'memoryLearningEnabled',
+                    $event,
+                  )
+                "
+              />
+              <span>Auto-Learn</span>
+            </label>
           </div>
         </div>
-        <div class="modal-actions">
-          <button
-            type="button"
-            class="btn-secondary"
-            @click="editingNeuronId = null"
-          >
-            Cancel
-          </button>
-          <button
-            id="inspector-save-btn"
-            type="button"
-            class="btn-primary"
-            @click="saveNeuronEdit(selectedDetail.neuron.id)"
-          >
-            Save Revision
-          </button>
-        </div>
       </div>
+    </section>
 
-      <div v-else class="inspector-body">
-        <p class="memory-content">{{ selectedDetail.neuron.content }}</p>
-        <div class="memory-meta">
-          <span class="scope-pill">
-            Epistemic: {{ selectedDetail.neuron.epistemicStatus }}
-          </span>
-          <span class="scope-pill">
-            Lifecycle: {{ selectedDetail.neuron.lifecycleStatus }}
-          </span>
-          <span class="scope-pill">
-            Privacy: {{ selectedDetail.neuron.privacyClassification }}
-          </span>
-          <span class="scope-pill">
-            Importance:
-            {{ Math.round(selectedDetail.neuron.importance * 100) }}%
-          </span>
-          <span v-if="selectedDetail.neuron.subjectKey" class="scope-pill">
-            Slot: {{ selectedDetail.neuron.subjectKey }}
-          </span>
-        </div>
-      </div>
+    <!-- Observatory Sub-Navigation (Areas 2, 4, 5, 6) -->
+    <div class="observatory-tabs">
+      <button
+        id="tab-observatory-explorer"
+        type="button"
+        :class="['tab-btn', { active: activeAreaTab === 'explorer' }]"
+        @click="activeAreaTab = 'explorer'"
+      >
+        Topics &amp; Claims ({{ filteredTopics.length }})
+      </button>
+      <button
+        id="tab-observatory-activity"
+        type="button"
+        :class="['tab-btn', { active: activeAreaTab === 'activity' }]"
+        @click="activeAreaTab = 'activity'"
+      >
+        Activity &amp; Working Memory
+      </button>
+      <button
+        id="tab-observatory-graph"
+        type="button"
+        :class="['tab-btn', { active: activeAreaTab === 'graph' }]"
+        @click="activeAreaTab = 'graph'"
+      >
+        Read-Only Graph ({{ graphView?.claims.length ?? 0 }})
+      </button>
+      <button
+        id="tab-observatory-trash"
+        type="button"
+        :class="['tab-btn', { active: activeAreaTab === 'trash' }]"
+        @click="activeAreaTab = 'trash'"
+      >
+        Trash &amp; Backup ({{ trashItems.length }})
+      </button>
+    </div>
 
-      <div class="inspector-columns">
-        <div class="inspector-section">
-          <h4>Connected Synapses ({{ selectedDetail.synapses.length }})</h4>
-          <p v-if="selectedDetail.synapses.length === 0" class="muted-note">
-            No synapse links yet.
+    <div
+      v-if="store.state.memoryObservatoryLoading"
+      id="observatory-loading"
+      class="empty-state"
+    >
+      Loading Autonomous Memory Observatory...
+    </div>
+
+    <div v-else class="observatory-grid">
+      <div class="observatory-main">
+        <!-- Area 2: Topics & Claims Explorer -->
+        <section v-if="activeAreaTab === 'explorer'" id="area-explorer">
+          <div class="controls-bar">
+            <input
+              v-model="searchQuery"
+              type="text"
+              class="search-input"
+              placeholder="Filter topics, claims, or subject slots..."
+            />
+            <select
+              id="filter-trust-state"
+              v-model="trustFilter"
+              class="filter-select"
+            >
+              <option value="all">All Trust States</option>
+              <option value="corroborated">Corroborated</option>
+              <option value="unverified">Unverified</option>
+              <option value="contested">Contested</option>
+              <option value="retracted">Retracted</option>
+            </select>
+            <select
+              id="filter-visibility-scope"
+              v-model="visibilityFilter"
+              class="filter-select"
+            >
+              <option value="all">All Visibility</option>
+              <option value="user_global">User Global</option>
+              <option value="agent_scoped">Agent Scoped</option>
+              <option value="user_private">Hidden (user_private)</option>
+            </select>
+          </div>
+
+          <div v-if="filteredTopics.length === 0" class="empty-state">
+            No topics or active claims match the current filters.
+          </div>
+
+          <div
+            v-for="topic in filteredTopics"
+            :key="topic.id"
+            class="topic-group"
+          >
+            <div class="topic-header">
+              <div>
+                <span class="topic-title">{{ topic.label }}</span>
+                <span class="topic-key mono">{{ topic.canonicalKey }}</span>
+              </div>
+              <span class="domain-pill">{{ topic.domainKind }}</span>
+            </div>
+
+            <div class="memory-list">
+              <article
+                v-for="claim in topic.claims"
+                :key="claim.id"
+                :class="[
+                  'memory-card',
+                  {
+                    selected: selectedDetail?.claim.id === claim.id,
+                    hiddenClaim: claim.visibilityScope === 'user_private',
+                  },
+                ]"
+              >
+                <div class="memory-meta">
+                  <span :class="['trust-pill', claim.trustState]">
+                    {{ claim.trustState }}
+                  </span>
+                  <span class="scope-pill">{{ claim.visibilityScope }}</span>
+                  <span class="provenance-pill">{{
+                    claim.provenanceSource
+                  }}</span>
+                  <span class="confidence-tag">
+                    {{ Math.round(claim.confidence * 100) }}% · Recalled
+                    {{ claim.accessCount }}x
+                  </span>
+                </div>
+
+                <p class="memory-content">{{ claim.statement }}</p>
+
+                <div class="memory-footer">
+                  <div class="left-card-actions">
+                    <button
+                      type="button"
+                      class="action-link-btn inspect-claim-btn"
+                      @click="inspectClaim(claim.id)"
+                    >
+                      Inspect Evidence &amp; Versions
+                    </button>
+                    <button
+                      v-if="claim.trustState !== 'corroborated'"
+                      type="button"
+                      class="action-link-btn confirm-candidate-btn"
+                      @click="handleFeedback(claim.id, 'corroborate')"
+                    >
+                      Corroborate
+                    </button>
+                    <button
+                      v-if="claim.trustState !== 'contested'"
+                      type="button"
+                      class="action-link-btn"
+                      @click="handleFeedback(claim.id, 'contest')"
+                    >
+                      Contest
+                    </button>
+                    <button
+                      type="button"
+                      class="action-link-btn toggle-visibility-btn"
+                      @click="handleToggleVisibility(claim)"
+                    >
+                      {{
+                        claim.visibilityScope === "user_private"
+                          ? "Unhide"
+                          : "Hide"
+                      }}
+                    </button>
+                    <button
+                      type="button"
+                      class="action-link-btn soft-forget-btn"
+                      @click="handleSoftForget(claim.id)"
+                    >
+                      Soft Forget
+                    </button>
+                  </div>
+
+                  <div
+                    v-if="confirmingHardForgetId === claim.id"
+                    class="inline-confirm-actions"
+                  >
+                    <span class="confirm-prompt">Purge forever?</span>
+                    <button
+                      type="button"
+                      class="btn-confirm-forget"
+                      @click="handleHardForget(claim.id)"
+                    >
+                      Confirm Purge
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-cancel-delete"
+                      @click="confirmingHardForgetId = null"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <button
+                    v-else
+                    type="button"
+                    class="delete-btn hard-forget-btn"
+                    @click="confirmingHardForgetId = claim.id"
+                  >
+                    Hard Forget
+                  </button>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <!-- Area 4: Learning Activity & Working Memory -->
+        <section v-if="activeAreaTab === 'activity'" id="area-learning-log">
+          <div class="activity-split">
+            <div class="inspector-section">
+              <h4>Working Memory (Session &amp; 24h TTL)</h4>
+              <div
+                v-if="!learningLog || learningLog.workingMemory.length === 0"
+                class="empty-state small"
+              >
+                No active working memory notes right now.
+              </div>
+              <div v-else class="log-list">
+                <div
+                  v-for="wm in learningLog.workingMemory"
+                  :key="wm.id"
+                  class="log-item"
+                >
+                  <span class="domain-pill">{{ wm.scopeKind }}</span>
+                  <p class="log-summary">{{ wm.content }}</p>
+                  <span class="date-tag">
+                    Expires: {{ formatDate(wm.ttlExpiresAt) }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div class="inspector-section">
+              <h4>
+                Autonomous Learning Events
+                <span v-if="learningLog" class="mono text-xs">
+                  (Pending: {{ learningLog.jobStats.pending }}, Completed:
+                  {{ learningLog.jobStats.completed }}, Dead-Letter:
+                  {{ learningLog.jobStats.deadLetter }})
+                </span>
+              </h4>
+              <div
+                v-if="!learningLog || learningLog.events.length === 0"
+                class="empty-state small"
+              >
+                No autonomous learning events recorded yet.
+              </div>
+              <div v-else class="log-list">
+                <div
+                  v-for="ev in learningLog.events"
+                  :key="ev.id"
+                  class="log-item"
+                >
+                  <span class="event-pill">{{ ev.eventType }}</span>
+                  <p class="log-summary">{{ ev.summary }}</p>
+                  <span class="date-tag">{{ formatDate(ev.createdAt) }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Area 5: Read-Only Interactive Knowledge Graph -->
+        <section v-if="activeAreaTab === 'graph'" id="area-graph">
+          <NeuralGraphCanvas
+            :topics="graphView?.topics || []"
+            :claims="graphView?.claims || []"
+            :synapses="graphView?.synapses || []"
+            :selected-claim-id="selectedDetail?.claim.id || null"
+            @select-claim="inspectClaim"
+            @select-synapse="handleSelectSynapse"
+          />
+          <p v-if="selectedSynapseNote" class="notice-banner">
+            {{ selectedSynapseNote }}
           </p>
-          <ul v-else class="audit-list">
-            <li v-for="syn in selectedDetail.synapses" :key="syn.id">
-              <span>
-                <strong>{{ syn.relationshipType }}</strong>
-                (w={{ syn.weight.toFixed(2) }}) —
-                {{ syn.provenanceSummary || syn.direction }}
-              </span>
+        </section>
+
+        <!-- Area 6: Trash (30d Soft-Forgotten) & Verified Backup/Restore -->
+        <section v-if="activeAreaTab === 'trash'" id="area-trash">
+          <div class="inspector-section">
+            <h4>Trash Center (Soft-Forgotten Claims — 30-Day Grace)</h4>
+            <div v-if="trashItems.length === 0" class="empty-state small">
+              Trash is empty.
+            </div>
+            <div v-else class="memory-list">
+              <div
+                v-for="item in trashItems"
+                :key="item.id"
+                class="memory-card"
+              >
+                <p class="memory-content">{{ item.statement }}</p>
+                <div class="memory-footer">
+                  <span class="date-tag">
+                    Purges: {{ formatDate(item.purgeAfterAt) }}
+                  </span>
+                  <div class="left-card-actions">
+                    <button
+                      type="button"
+                      class="action-link-btn confirm-candidate-btn restore-trash-btn"
+                      @click="handleRestoreFromTrash(item.id)"
+                    >
+                      Restore to Active
+                    </button>
+                    <button
+                      type="button"
+                      class="delete-btn"
+                      @click="handleHardForget(item.id)"
+                    >
+                      Purge Permanently
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="backup-panel">
+            <h4>Verified Export, Restore &amp; Full Purge</h4>
+            <div class="backup-actions">
               <button
+                id="export-backup-btn"
+                type="button"
+                class="secondary-btn"
+                @click="handleExportBackup"
+              >
+                Export Verified JSON (SHA-256)
+              </button>
+
+              <div v-if="confirmingForgetAll" class="inline-confirm-actions">
+                <span class="confirm-prompt"
+                  >Purge ALL memories irreversibly?</span
+                >
+                <button
+                  id="confirm-forget-all-btn"
+                  type="button"
+                  class="btn-confirm-forget"
+                  @click="handleForgetAll"
+                >
+                  Confirm Purge All
+                </button>
+                <button
+                  type="button"
+                  class="btn-cancel-delete"
+                  @click="confirmingForgetAll = false"
+                >
+                  Cancel
+                </button>
+              </div>
+              <button
+                v-else
+                id="forget-all-btn"
                 type="button"
                 class="delete-btn"
-                @click="handleDeleteSynapse(syn)"
+                @click="confirmingForgetAll = true"
               >
-                Unlink
+                Forget All Memories
               </button>
-            </li>
-          </ul>
+            </div>
+
+            <div v-if="exportedBundleJson" class="export-preview">
+              <p class="mono text-xs">
+                Checksum SHA-256: {{ exportedChecksum }}
+              </p>
+              <textarea
+                readonly
+                class="backup-textarea mono"
+                rows="4"
+                :value="exportedBundleJson"
+              ></textarea>
+            </div>
+
+            <div class="restore-box">
+              <label for="restore-bundle-input">
+                Restore Verified Backup Bundle (suppressed against tombstones):
+              </label>
+              <textarea
+                id="restore-bundle-input"
+                v-model="restoreInputJson"
+                class="backup-textarea mono"
+                rows="3"
+                placeholder="Paste verified JSON export bundle..."
+              ></textarea>
+              <button
+                id="restore-backup-btn"
+                type="button"
+                class="secondary-btn"
+                @click="handleRestoreBackup"
+              >
+                Restore Verified Backup
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Area 3: Evidence & Version Inspector -->
+      <aside
+        v-if="selectedDetail"
+        id="claim-inspector-panel"
+        class="inspector-panel"
+      >
+        <div class="inspector-header">
+          <div>
+            <h3>Claim Inspector</h3>
+            <span class="mono text-xs">
+              {{ selectedDetail.topic?.label || selectedDetail.claim.topicId }}
+            </span>
+          </div>
+          <button
+            type="button"
+            class="close-inspector-btn"
+            @click="store.state.selectedClaimDetail = null"
+          >
+            ✕
+          </button>
+        </div>
+
+        <p class="inspector-statement">{{ selectedDetail.claim.statement }}</p>
+
+        <div class="inspector-meta-grid">
+          <span>Trust: {{ selectedDetail.claim.trustState }}</span>
+          <span>Scope: {{ selectedDetail.claim.visibilityScope }}</span>
+          <span>Privacy: {{ selectedDetail.claim.privacyClassification }}</span>
+          <span>Provenance: {{ selectedDetail.claim.provenanceSource }}</span>
         </div>
 
         <div class="inspector-section">
-          <h4>Provenance Lineage ({{ selectedDetail.provenance.length }})</h4>
-          <ul class="audit-list">
-            <li v-for="p in selectedDetail.provenance" :key="p.id">
-              <span>
-                <strong>{{ p.sourceKind }}</strong> by {{ p.actor }} ·
-                {{ formatDate(p.createdAt) }}
-              </span>
-            </li>
-          </ul>
-
-          <h4>Version History ({{ selectedDetail.versions.length }})</h4>
-          <ul class="audit-list">
-            <li v-for="v in selectedDetail.versions" :key="v.id">
-              <span>
-                v{{ v.version }} ({{ v.changeReason }}) ·
-                {{ v.lifecycleStatus }}
-              </span>
-            </li>
-          </ul>
+          <h4>Provenance Lineage ({{ selectedDetail.evidence.length }})</h4>
+          <div
+            v-for="ev in selectedDetail.evidence"
+            :key="ev.id"
+            class="prov-item"
+          >
+            <span class="prov-badge">
+              {{ ev.sourceKind }} · {{ ev.stance }} · {{ ev.actor }}
+            </span>
+            <p class="prov-excerpt">{{ ev.excerpt }}</p>
+            <span class="date-tag">{{ formatDate(ev.capturedAt) }}</span>
+          </div>
         </div>
-      </div>
+
+        <div class="inspector-section">
+          <h4>Version History ({{ selectedDetail.versions.length }})</h4>
+          <div
+            v-for="ver in selectedDetail.versions"
+            :key="ver.id"
+            class="ver-item"
+          >
+            <span class="mono">
+              v{{ ver.versionNumber }} · {{ ver.trustStateSnapshot }} ·
+              {{ ver.lifecycleStateSnapshot }}
+            </span>
+            <p class="prov-excerpt">{{ ver.statementSnapshot }}</p>
+            <span class="date-tag">
+              {{ ver.changeReason }} · {{ formatDate(ver.createdAt) }}
+            </span>
+          </div>
+        </div>
+
+        <div class="inspector-section">
+          <h4>Connected Synapses ({{ selectedDetail.synapses.length }})</h4>
+          <div
+            v-for="syn in selectedDetail.synapses"
+            :key="syn.id"
+            class="syn-item"
+          >
+            <span class="mono">
+              {{ syn.relType }} (w={{ syn.weight }}, n={{ syn.evidenceCount }})
+            </span>
+          </div>
+        </div>
+      </aside>
     </div>
   </div>
 </template>
@@ -1059,543 +920,491 @@ function formatEpistemic(status: EpistemicStatus): string {
 <style scoped>
 .view-container {
   width: 100%;
-  max-width: 920px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: clamp(20px, 4vw, 40px) clamp(14px, 3vw, 24px);
+  padding: clamp(18px, 3vw, 32px) clamp(14px, 2.5vw, 24px);
   box-sizing: border-box;
   min-width: 0;
 }
 
 .section-header {
   display: flex;
-  align-items: flex-start;
   justify-content: space-between;
-  gap: 14px;
+  align-items: flex-start;
+  gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 24px;
+  margin-bottom: 14px;
 }
 
 .section-header h2 {
-  font-size: clamp(1.35rem, 3vw, 1.8rem);
+  font-size: clamp(1.35rem, 2.8vw, 1.75rem);
   font-weight: 700;
   color: var(--text-primary);
-  margin-bottom: 6px;
+  margin: 0 0 4px;
 }
 
 .section-header p {
   color: var(--text-secondary);
+  margin: 0;
+  max-width: 720px;
+  font-size: 0.9rem;
 }
 
-.header-actions {
+.info-banner,
+.notice-banner,
+.error-banner {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
-}
-
-.btn-primary {
-  padding: 8px 18px;
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-text);
-  border: none;
+  padding: 10px 14px;
   border-radius: var(--radius-sm);
+  margin-bottom: 14px;
   font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all var(--transition-fast);
 }
 
-.btn-secondary {
-  padding: 8px 14px;
-  background: var(--bg-surface);
+.info-banner {
+  background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
-  color: var(--text-primary);
-  border-radius: var(--radius-sm);
-  font-size: 0.82rem;
-  cursor: pointer;
+  color: var(--text-secondary);
+  justify-content: flex-start;
 }
 
-.btn-danger {
-  padding: 8px 14px;
-  background: rgba(239, 68, 68, 0.1);
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--accent-danger);
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-
-.btn-danger-confirm {
-  padding: 8px 16px;
-  background: #ef4444;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: #ffffff;
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.feedback-banner {
-  padding: 10px 16px;
-  border-radius: var(--radius-sm);
-  margin-bottom: 16px;
-  font-size: 0.85rem;
-}
-
-.success-banner {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
+.notice-banner {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #34d399;
 }
 
 .error-banner {
-  background: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #f87171;
 }
 
-.retention-warning-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  background: rgba(245, 158, 11, 0.12);
-  border-radius: var(--radius-md);
-  padding: 16px 20px;
-  margin-bottom: 20px;
-}
-
-.warning-text h4 {
-  color: #f59e0b;
-  margin: 0 0 4px 0;
-  font-size: 0.95rem;
-}
-
-.warning-text p {
-  color: var(--text-secondary);
-  font-size: 0.85rem;
-  margin: 0;
-  line-height: 1.4;
-}
-
-.privacy-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
+.observatory-section {
   background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 18px 20px;
-  margin-bottom: 18px;
-}
-
-.privacy-text h4 {
-  color: var(--text-primary);
-  margin-bottom: 4px;
-}
-
-.privacy-text p {
-  font-size: 0.84rem;
-  color: var(--text-secondary);
-  line-height: 1.45;
-}
-
-.graph-stats-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
-  gap: 10px;
+  padding: 16px;
   margin-bottom: 16px;
 }
 
-.stat-chip {
-  background: var(--bg-card);
+.section-subheader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.section-subheader h3 {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--text-primary);
+}
+
+.storage-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.stat-pill {
+  background: var(--bg-secondary);
   border-radius: var(--radius-sm);
-  padding: 10px 14px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
 .stat-num {
-  font-size: 1.15rem;
+  font-size: 1.25rem;
   font-weight: 700;
   color: var(--text-primary);
 }
 
 .stat-lbl {
-  font-size: 0.74rem;
-  color: var(--text-secondary);
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }
 
-.view-mode-bar {
+.policy-matrix-card {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.policy-row {
+  display: flex;
   flex-wrap: wrap;
-  margin-bottom: 16px;
+  gap: 16px;
+  align-items: center;
 }
 
-.mode-tabs {
+.policy-toggle,
+.policy-select-wrap {
   display: inline-flex;
-  background: var(--bg-card);
-  padding: 4px;
-  border-radius: var(--radius-sm);
-  gap: 4px;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--text-primary);
 }
 
-.mode-tab {
-  padding: 6px 14px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
+.agent-policies-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.agent-policy-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg-secondary);
+  padding: 8px 12px;
   border-radius: var(--radius-sm);
-  font-size: 0.83rem;
+}
+
+.agent-policy-name {
   font-weight: 600;
-  cursor: pointer;
+  font-size: 0.84rem;
+  color: var(--text-primary);
+  margin-right: auto;
 }
 
-.mode-tab.active {
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-text);
-}
-
-.filter-controls {
+.observatory-tabs {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-.add-memory-card {
-  background: var(--bg-card);
-  border-radius: var(--radius-md);
-  padding: 20px;
-  margin-bottom: 20px;
-}
-
-.add-memory-card h3 {
-  font-size: 1.05rem;
-  color: var(--text-primary);
   margin-bottom: 14px;
 }
 
-.form-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.form-group {
-  display: flex;
-  flex-direction: column;
+.tab-btn,
+.secondary-btn {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-}
-
-.form-group.full-width {
-  grid-column: 1 / -1;
-}
-
-.form-group label {
-  font-size: 0.8rem;
+  padding: 7px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
   color: var(--text-secondary);
-}
-
-.custom-select {
-  padding: 8px 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  color: var(--text-primary);
   font-size: 0.84rem;
+  cursor: pointer;
 }
 
-.custom-select.compact {
-  padding: 6px 10px;
-  font-size: 0.78rem;
+.tab-btn.active {
+  background: var(--accent-primary);
+  color: #ffffff;
+  border-color: var(--accent-primary);
 }
 
-.custom-input {
-  padding: 9px 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  color: var(--text-primary);
-  font-size: 0.875rem;
-}
-
-.modal-actions {
+.observatory-grid {
   display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 14px;
+  gap: 16px;
+  align-items: flex-start;
+  flex-wrap: wrap;
 }
 
-.search-bar {
-  margin-bottom: 18px;
+.observatory-main {
+  flex: 1 1 600px;
+  min-width: 0;
+}
+
+.controls-bar {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.search-input,
+.filter-select {
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 0.85rem;
 }
 
 .search-input {
-  width: 100%;
-  padding: 10px 16px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  color: var(--text-primary);
-  font-size: 0.9rem;
+  flex: 1 1 220px;
 }
 
-.memories-list {
+.topic-group {
+  margin-bottom: 16px;
+}
+
+.topic-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  gap: 8px;
+}
+
+.topic-title {
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-right: 8px;
+}
+
+.topic-key {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.domain-pill,
+.trust-pill,
+.scope-pill,
+.provenance-pill,
+.event-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+
+.trust-pill.corroborated {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+}
+
+.trust-pill.unverified {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.trust-pill.contested {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+}
+
+.memory-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.empty-card {
-  padding: 32px;
-  text-align: center;
-  color: var(--text-muted);
-  background: var(--bg-card);
-  border-radius: var(--radius-md);
+  gap: 10px;
 }
 
 .memory-card {
   background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 16px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  padding: 12px 14px;
+}
+
+.memory-card.selected {
+  border-color: var(--accent-primary);
+}
+
+.memory-card.hiddenClaim {
+  opacity: 0.78;
 }
 
 .memory-meta {
   display: flex;
-  align-items: center;
-  gap: 8px;
   flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.confidence-tag,
+.date-tag {
   font-size: 0.75rem;
-}
-
-.category-pill {
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  text-transform: uppercase;
-  font-weight: 600;
-  font-size: 0.68rem;
-  background: rgba(99, 102, 241, 0.15);
-  color: #818cf8;
-}
-
-.category-pill.preference {
-  background: rgba(6, 182, 212, 0.15);
-  color: #22d3ee;
-}
-
-.category-pill.habit {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
-}
-
-.category-pill.constraint {
-  background: rgba(239, 68, 68, 0.15);
-  color: #f87171;
-}
-
-.epistemic-pill {
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  font-size: 0.68rem;
-  font-weight: 600;
-  background: rgba(16, 185, 129, 0.14);
-  color: #10b981;
-}
-
-.epistemic-pill.candidate,
-.epistemic-pill.inferred {
-  background: rgba(245, 158, 11, 0.16);
-  color: #f59e0b;
-}
-
-.lifecycle-pill,
-.privacy-pill,
-.scope-pill {
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-hover, rgba(255, 255, 255, 0.08));
-  color: var(--text-secondary);
-  font-size: 0.7rem;
-}
-
-.date-tag,
-.recalled-tag,
-.confidence-tag {
   color: var(--text-muted);
 }
 
 .memory-content {
-  font-size: 0.9rem;
+  margin: 0 0 10px;
   color: var(--text-primary);
-  line-height: 1.45;
-  margin: 4px 0;
-}
-
-.tag-row {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.topic-tag {
-  font-size: 0.72rem;
-  color: var(--text-secondary);
-  background: var(--bg-surface);
-  padding: 1px 7px;
-  border-radius: 999px;
+  font-size: 0.92rem;
 }
 
 .memory-footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
-.left-card-actions {
+.left-card-actions,
+.inline-confirm-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
+  align-items: center;
   flex-wrap: wrap;
 }
 
-.action-link-btn {
-  background: transparent;
-  border: none;
-  padding: 0;
-  font-size: 0.76rem;
-  color: var(--accent-primary, #6366f1);
+.action-link-btn,
+.delete-btn,
+.btn-confirm-forget,
+.btn-cancel-delete {
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
   cursor: pointer;
 }
 
 .confirm-candidate-btn {
-  color: #10b981;
-  font-weight: 600;
+  color: #34d399;
 }
 
-.delete-btn {
-  background: transparent;
-  border: none;
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.delete-btn:hover {
-  color: var(--accent-danger);
-}
-
-.inline-confirm-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.78rem;
-}
-
-.btn-confirm-delete {
-  background: #ef4444;
-  color: #ffffff;
-  border: none;
-  border-radius: 4px;
-  padding: 3px 8px;
-  font-size: 0.75rem;
-  cursor: pointer;
-}
-
-.btn-cancel-delete {
-  background: transparent;
-  border: none;
-  color: var(--text-secondary);
-  font-size: 0.75rem;
-  cursor: pointer;
-}
-
-.pagination-row {
-  display: flex;
-  justify-content: center;
-  margin-top: 8px;
+.delete-btn,
+.btn-confirm-forget {
+  color: #f87171;
 }
 
 .inspector-panel {
-  margin-top: 22px;
+  flex: 0 1 340px;
+  min-width: 280px;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 20px;
+  padding: 14px;
 }
 
 .inspector-header {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
-.mono-id {
-  font-family: var(--font-family-mono);
-  font-size: 0.74rem;
-  color: var(--text-muted);
-}
-
-.inspector-columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 16px;
-  margin-top: 16px;
-}
-
-.inspector-section h4 {
-  font-size: 0.85rem;
-  color: var(--text-primary);
-  margin: 10px 0 6px;
-}
-
-.audit-list {
-  list-style: none;
-  padding: 0;
+.inspector-header h3 {
   margin: 0;
-  display: flex;
-  flex-direction: column;
+  font-size: 1rem;
+  color: var(--text-primary);
+}
+
+.close-inspector-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.inspector-statement {
+  font-size: 0.9rem;
+  color: var(--text-primary);
+  margin: 0 0 10px;
+}
+
+.inspector-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
   font-size: 0.78rem;
   color: var(--text-secondary);
+  margin-bottom: 12px;
 }
 
-.audit-list li {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  background: var(--bg-surface);
+.inspector-section {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.inspector-section h4 {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  color: var(--text-primary);
+}
+
+.prov-item,
+.ver-item,
+.syn-item,
+.log-item {
+  background: var(--bg-secondary);
+  padding: 8px 10px;
   border-radius: var(--radius-sm);
+  margin-bottom: 6px;
+  font-size: 0.8rem;
 }
 
-.muted-note {
-  font-size: 0.78rem;
-  color: var(--text-muted);
+.prov-excerpt,
+.log-summary {
+  margin: 4px 0;
+  color: var(--text-primary);
 }
 
-.confirmation-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.7);
+.activity-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.backup-panel {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
   display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 999;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.confirmation-modal {
+.backup-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.backup-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px;
+  font-size: 0.78rem;
+}
+
+.restore-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.empty-state {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-secondary);
   background: var(--bg-card);
   border-radius: var(--radius-md);
-  padding: 24px;
-  max-width: 440px;
-  width: 90%;
+}
+
+.empty-state.small {
+  padding: 14px;
+}
+
+.mono {
+  font-family: var(--font-family-mono);
+}
+
+.text-xs {
+  font-size: 0.74rem;
 }
 </style>

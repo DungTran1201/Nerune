@@ -58,49 +58,49 @@ diagrams:
     owner: vue-ui-engineer
     path: diagrams/companion/D-COM-004-store-state-rollback.md
   - id: D-DATA-001
-    title: "SQLite Companion & Identity Entity-Relationship Diagram"
+    title: "SQLite Companion & Autonomous Memory Engine ERD (Migration 005)"
     domain: data
     type: erd
     status: verified
     owner: data-engineer
     path: diagrams/data/D-DATA-001-companion-erd.md
   - id: D-DATA-002
-    title: "Memory Retrieval & Compression Data Flow"
+    title: "Autonomous Memory Retrieval & Context Composition Data Flow"
     domain: data
     type: dataflow
     status: verified
     owner: data-engineer
     path: diagrams/data/D-DATA-002-memory-data-flow.md
   - id: D-DATA-003
-    title: "Local Persistence Ownership & Config Flow"
+    title: "Local Persistence Ownership, Read-Only Observatory & Vault Flow"
     domain: data
     type: dataflow
     status: verified
     owner: data-engineer
     path: diagrams/data/D-DATA-003-persistence-flow.md
   - id: D-MEM-001
-    title: "Neural Memory Write Path, Deduplication, Conflict Resolution & Outbox Sequence"
+    title: "Autonomous Memory Learning Pipeline, ChangeSet Validation & Index Outbox Sequence"
     domain: data
     type: sequence
     status: verified
     owner: data-engineer
     path: diagrams/data/D-MEM-001-memory-write-sequence.md
   - id: D-MEM-002
-    title: "Hybrid Memory Read Path, Degraded Fallback & MemoryCapsule Compilation"
+    title: "Autonomous Hybrid Read Path, Policy Gate & Untrusted Capsule Compilation"
     domain: data
     type: sequence
     status: verified
     owner: ai-engineer
     path: diagrams/data/D-MEM-002-memory-read-hybrid-retrieval.md
   - id: D-MEM-003
-    title: "Neuron Epistemic & Lifecycle State Machine"
+    title: "Claim Trust, Lifecycle, Soft Forget Grace & Hard Forget State Machine"
     domain: data
     type: state
     status: verified
     owner: data-engineer
     path: diagrams/data/D-MEM-003-neuron-lifecycle-state.md
   - id: D-MEM-004
-    title: "Neural Memory Graph ERD & Outbox Recovery Model"
+    title: "Migration 005 3-Tier Memory Schema, Observatory Projection & Recovery Model"
     domain: data
     type: erd
     status: verified

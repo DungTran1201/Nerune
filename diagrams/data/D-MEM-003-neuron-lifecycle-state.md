@@ -1,59 +1,44 @@
 ---
 id: D-MEM-003
-title: Neuron Epistemic & Lifecycle State Machine
-domain: data
-type: state
+title: "Claim Trust, Lifecycle, Soft Forget Grace & Hard Forget State Machine"
+domain: memory
+owner: ai-engineer
 status: verified
-owner: data-engineer
-related_docs:
-  - docs/features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md
-  - docs/architecture/domains/NEURAL-MEMORY-ARCHITECTURE.md
-related_features:
-  - F07-MEMORY
-last_verified: 2026-11-29
+last_updated: 2026-12-02
 ---
 
-# Neuron Epistemic & Lifecycle State Machine (`D-MEM-003`)
+# Claim Trust, Lifecycle, Soft Forget Grace & Hard Forget State Machine
 
-## Purpose
-Defines the valid state transitions for both **Epistemic Status** (preventing AI inferences from silently becoming confirmed truths) and **Storage Lifecycle Status** (active recall, superseding updates, archival, expiration, and deletion).
-
-## Diagram
+> Dual state model (`trust_state` and `lifecycle_state`) governing corroboration, contradictions, retraction, 30-day Soft Forget grace recovery, and 12-target Hard Forget + anti-resurrection Tombstone enforcement.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Candidate: AI heuristic / low-certainty extraction
-    [*] --> Inferred: AI contextual synthesis
-    [*] --> UserStated: Explicit first-person user statement
-    [*] --> Confirmed: Manual Vault creation / Migration 004 backfill
+    [*] --> ActiveUnverified: "inferred / tool_or_document"
+    [*] --> ActiveCorroborated: "user_direct / user_confirmed"
 
-    state "Epistemic Guardrail (Never Auto-Promoted)" as Epistemic {
-        Candidate --> Confirmed: Explicit User Confirm action ONLY
-        Inferred --> Confirmed: Explicit User Confirm action ONLY
-        UserStated --> Confirmed: Explicit User Confirm / Edit action
-    }
+    ActiveUnverified --> ActiveCorroborated: "User Confirm Feedback or Corroborating Turn"
+    ActiveUnverified --> ActiveContested: "Conflicting Evidence Detected"
+    ActiveCorroborated --> ActiveContested: "Contradictory Evidence Proposal"
+    ActiveContested --> ActiveCorroborated: "User Feedback: Confirm Claim"
+    ActiveContested --> ArchivedRetracted: "User Feedback: Retract / Correct"
+    ActiveCorroborated --> Superseded: "New Claim Replaces Same Subject Slot"
+    ActiveCorroborated --> ArchivedRetracted: "Explicit Retraction"
 
-    Candidate --> Active: Validated & persisted
-    Inferred --> Active: Validated & persisted
-    UserStated --> Active: Validated & persisted
-    Confirmed --> Active: Validated & persisted
+    ActiveCorroborated --> SoftForgotten: "Soft Forget (Removes FTS5 immediately)"
+    ActiveUnverified --> SoftForgotten: "Soft Forget"
+    ActiveContested --> SoftForgotten: "Soft Forget"
 
-    state "Storage Lifecycle" as Lifecycle {
-        Active --> Active: Duplicate reinforcement / User edit (version + 1)
-        Active --> Superseded: Newer neuron with 'supersedes' synapse on same subject_key
-        Active --> Archived: User archives memory (excluded from default recall)
-        Active --> Expired: valid_until < current timestamp
-        Archived --> Active: User restores archived neuron
-        Superseded --> Archived: Historical retention policy
-        Active --> Deleted: User delete action (purges embeddings & active synapses)
-        Superseded --> Deleted: User delete / clear vault
-        Archived --> Deleted: User delete / clear vault
-        Expired --> Deleted: User delete / retention cleanup
-    }
+    SoftForgotten --> ActiveCorroborated: "Restore within Retention Window -> Outbox Re-Index"
+    SoftForgotten --> PurgedTombstoned: "Retention Expired (GC Worker)"
 
-    Deleted --> [*]
+    ActiveCorroborated --> PurgedTombstoned: "Hard Forget (confirmIrreversible=true)"
+    SoftForgotten --> PurgedTombstoned: "Hard Forget (confirmIrreversible=true)"
+
+    note right of PurgedTombstoned
+        12-Target Purge:
+        claims, versions, evidence, synapses,
+        orphan topics, FTS5, embeddings, working memory,
+        redacted events/jobs/audit_logs, outbox,
+        VACUUM + WAL truncate + SHA-256 tombstone.
+    end note
 ```
-
-## Components
-- **Epistemic Status (`candidate` | `inferred` | `user_stated` | `confirmed`)**: Governs ranking weight and `[inferred - unverified]` disclosure inside `MemoryCapsule`.
-- **Lifecycle Status (`active` | `superseded` | `archived` | `expired` | `deleted`)**: Only `active` (and non-expired) neurons participate in automated chat retrieval; `superseded` and `archived` remain inspectable in the Vault UI with full version history.

@@ -1,65 +1,37 @@
 ---
 id: D-MEM-002
-title: Hybrid Memory Read Path, Degraded Fallback & MemoryCapsule Compilation
-domain: data
-type: sequence
-status: verified
+title: "Autonomous Hybrid Read Path, Policy Gate & Untrusted Capsule Compilation"
+domain: memory
 owner: ai-engineer
-related_docs:
-  - docs/architecture/domains/NEURAL-MEMORY-ARCHITECTURE.md
-  - docs/architecture/decisions/ADR-0006-memory-extraction-capsule-and-prompt-injection-boundary.md
-  - docs/features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md
-related_features:
-  - F07-MEMORY
-  - F06-CHAT
-last_verified: 2026-11-29
+status: verified
+last_updated: 2026-12-02
 ---
 
-# Hybrid Memory Read Path, Degraded Fallback & MemoryCapsule Compilation (`D-MEM-002`)
+# Autonomous Hybrid Read Path, Policy Gate & Untrusted Capsule Compilation
 
-## Purpose
-Shows how a new conversation query retrieves scoped active neurons using Lexical, Semantic Vector, and Bounded Graph (`<= 2` hops) expansion, degrades gracefully when secondary indexes or the Python Sidecar fail, and compiles a prompt-injection-safe `MemoryCapsule` for any LLM provider.
-
-## Diagram
+> Read sequence for both automatic prompt composition (`ContextComposerService`) and on-demand agent recall (`ToolExecutor.memory_recall`), with identical `<memory_capsule>` assembly across providers (`AMEM-08`, `AMEM-11`).
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor User
-    participant Chat as ChatRoutes / ContextComposer (TS)
-    participant Ret as HybridMemoryRetrievalService (TS)
-    participant DB as SQLite WAL (vrm.db)
-    participant Graph as GraphIndexer (Bounded BFS <=2 hops)
-    participant Comp as MemoryContextCompiler (TS)
-    participant LLM as Any LLM Provider (Gemini/OpenAI/Anthropic/Ollama)
+    participant C as ContextComposer / ToolExecutor
+    participant P as MemoryPolicyService (5-Setting Matrix)
+    participant R as AutonomousRetrievalService
+    participant DB as SQLite (FTS5 + Vectors + Synapses + WM)
 
-    User->>Chat: Send prompt in conversation
-    Chat->>Ret: retrieve(userId, agentId, query, topK=8, maxChars=1600)
-    Ret->>DB: Fetch active neurons (user_id, agent scope, privacy != 'restricted', unexpired)
-    Ret->>Ret: Compute Lexical token/phrase overlap scores
-    alt Embeddings available in memory_embeddings
-        Ret->>DB: Load 128-d L2 vectors for candidate set
-        Ret->>Ret: Compute cosine similarity
-    else Vector missing or degraded
-        Note over Ret: Record degradedMode='semantic_fallback'; redistribute weight to lexical
+    C->>P: getEffectivePolicy(userId, agentId, incognito)
+    alt Usage Disabled (Global=false OR Agent=false OR Retention=false OR Incognito)
+        P-->>C: Empty Capsule (Usage Blocked)
+    else Usage Enabled
+        P-->>C: EffectivePolicy (allowUserGlobal + allowAgentScoped)
+        C->>R: retrieve(userId, query, { topK, maxChars })
+        R->>DB: Load active working_memory_entries (TTL > now)
+        R->>DB: FTS5 MATCH candidates + Vector 128-d candidates
+        alt Vector / Graph Index Missing or Fault
+            R->>DB: Degraded Lexical Scan + Flag degradedModes
+        else Indexes Healthy
+            R->>DB: 2-Hop BFS over memory_claim_synapses
+        end
+        R->>R: Score & Filter Visibility/Trust -> Escape XML Injections
+        R-->>C: AutonomousMemoryCapsuleDTO (<memory_capsule> XML + claimIds)
     end
-    alt Graph index healthy
-        Ret->>Graph: expandNeighborhood(seedNeuronIds, maxDepth=2, maxVisited=40)
-        Graph->>DB: Traverse active memory_synapses with cycle-safe visited set
-        Graph-->>Ret: Connected neurons + supporting/contradicting synapses
-    else Graph traversal error
-        Note over Ret: Record degradedMode='graph_fallback'; continue with seed neurons
-    end
-    Ret->>Ret: Rank by composite score (lexical + semantic + graph + epistemic*confidence + importance + recency)
-    Ret->>DB: Touch last_accessed_at & access_count on selected top-K
-    Ret->>Comp: compileCapsule(rankedNeurons, synapses, maxChars=1600)
-    Comp->>Comp: Strip injection delimiters + tag epistemic status + wrap <memory_capsule trust="untrusted_data">
-    Comp-->>Chat: MemoryCapsule (provider-independent)
-    Chat->>LLM: Execute chat turn with sandboxed MemoryCapsule
-    LLM-->>User: Personalized response grounded in Neural Memory Graph
 ```
-
-## Components
-- **HybridMemoryRetrievalService**: Combines lexical, 128-d cosine similarity, bounded 2-hop graph expansion, epistemic confidence weighting, importance, and recency with explainable `scoreBreakdown`.
-- **GraphIndexer**: Prevents runaway traversal via `maxDepth = 2`, `maxVisited = 40`, and `visited` cycle guard.
-- **MemoryContextCompiler**: Enforces token/character budget, flags `contradicts` warnings, excludes `restricted` memories, and isolates recalled text inside an untrusted data boundary.

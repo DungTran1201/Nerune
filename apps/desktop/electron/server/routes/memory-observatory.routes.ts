@@ -190,7 +190,7 @@ export async function handleMemoryObservatoryRoutes(
       (
         db
           .prepare(
-            `SELECT COUNT(*) AS cnt FROM memory_index_outbox
+            `SELECT COUNT(*) AS cnt FROM memory_claim_index_outbox
              WHERE user_id = ? AND status IN ('pending', 'processing', 'failed')`,
           )
           .get(userId) as { cnt?: number }

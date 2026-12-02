@@ -1,126 +1,49 @@
 ---
 id: D-MEM-004
-title: Neural Memory Graph ERD & Outbox Recovery Model
-domain: data
-type: erd
+title: "Migration 005 3-Tier Memory Schema, Observatory Projection & Recovery Model"
+domain: memory
+owner: data-architect
 status: verified
-owner: data-engineer
-related_docs:
-  - docs/architecture/domains/NEURAL-MEMORY-ARCHITECTURE.md
-  - docs/data/database-design.md
-  - docs/data/migrations.md
-related_features:
-  - F07-MEMORY
-last_verified: 2026-11-29
+last_updated: 2026-12-02
 ---
 
-# Neural Memory Graph ERD & Outbox Recovery Model (`D-MEM-004`)
+# Migration 005 3-Tier Memory Schema, Observatory Projection & Recovery Model
 
-## Purpose
-Models the SQLite Migration `004_neural_memory_graph` schema (`memory_neurons`, `memory_synapses`, `memory_provenance`, `memory_neuron_versions`, `memory_embeddings`, `memory_index_outbox`), legacy `memories` bridge, and cascade-delete ownership under `users(id)`.
-
-## Diagram
+> Maps the 13 physical tables + FTS5 virtual table into Tier A (authoritative knowledge & policies), Tier B (learning queue, audit & tombstones), and Tier C (disposable/rebuildable derived indexes via `/api/v1/admin/memory/reconcile`).
 
 ```mermaid
-erDiagram
-    USERS ||--o{ MEMORIES : "owns legacy rows (CASCADE)"
-    USERS ||--o{ MEMORY_NEURONS : "owns graph nodes (CASCADE)"
-    MEMORIES |o--o| MEMORY_NEURONS : "synced via legacy_memory_id"
-    MEMORY_NEURONS ||--o{ MEMORY_SYNAPSES : "source_neuron_id (CASCADE)"
-    MEMORY_NEURONS ||--o{ MEMORY_SYNAPSES : "target_neuron_id (CASCADE)"
-    MEMORY_NEURONS ||--o{ MEMORY_PROVENANCE : "records origin & idempotency (CASCADE)"
-    MEMORY_NEURONS ||--o{ MEMORY_NEURON_VERSIONS : "audits content revisions (CASCADE)"
-    MEMORY_NEURONS ||--o| MEMORY_EMBEDDINGS : "rebuildable 128d vector (CASCADE)"
-    MEMORY_NEURONS ||--o{ MEMORY_INDEX_OUTBOX : "tracks index sync & retry (CASCADE)"
+flowchart TB
+    subgraph TierA["Tier A: Core Knowledge & Policies (8 Physical Tables)"]
+        PROF["user_memory_profiles"]
+        AGPOL["agent_memory_policies"]
+        TOP["memory_topics"]
+        CLM["memory_claims"]
+        EVD["memory_evidence"]
+        VER["memory_claim_versions"]
+        SYN["memory_claim_synapses"]
+        WM["working_memory_entries (Bounded TTL)"]
+    end
 
-    MEMORY_NEURONS {
-        text id PK
-        text user_id FK
-        text agent_id
-        text legacy_memory_id UK
-        text content
-        text normalized_content
-        text content_hash
-        text summary
-        text category
-        text subject_key
-        real confidence
-        real importance
-        text epistemic_status
-        text lifecycle_status
-        text privacy_classification
-        int version
-        int access_count
-        text valid_from
-        text valid_until
-        text created_at
-        text updated_at
-    }
+    subgraph TierB["Tier B: Learning Queue, Audit & Tombstones (4 Physical Tables)"]
+        JOBS["memory_learning_jobs (Lease & Dead-Letter)"]
+        EVTS["memory_learning_events (Observatory Feed)"]
+        OUTBOX["memory_claim_index_outbox (FTS + Vector Queue)"]
+        TOMB["memory_tombstones (Zero-Plaintext SHA-256)"]
+    end
 
-    MEMORY_SYNAPSES {
-        text id PK
-        text user_id FK
-        text source_neuron_id FK
-        text target_neuron_id FK
-        text relationship_type
-        text direction
-        real weight
-        real confidence
-        text provenance_summary
-        text lifecycle_status
-        text created_at
-        text updated_at
-    }
+    subgraph TierC["Tier C: Disposable Derived Indexes (1 Physical + 1 Virtual)"]
+        EMB["memory_claim_embeddings (128-d Vector)"]
+        FTS["memory_claims_fts (FTS5 Virtual Table)"]
+    end
 
-    MEMORY_PROVENANCE {
-        text id PK
-        text user_id FK
-        text neuron_id FK
-        text source_kind
-        text conversation_id
-        text message_id
-        text idempotency_key UK
-        text actor
-        text excerpt
-        text created_at
-    }
-
-    MEMORY_NEURON_VERSIONS {
-        text id PK
-        text user_id FK
-        text neuron_id FK
-        int version
-        text content
-        real confidence
-        text epistemic_status
-        text lifecycle_status
-        text change_reason
-        text created_at
-    }
-
-    MEMORY_EMBEDDINGS {
-        text neuron_id PK
-        text user_id FK
-        text model_name
-        int dimensions
-        text vector_json
-        text content_hash
-        text updated_at
-    }
-
-    MEMORY_INDEX_OUTBOX {
-        text id PK
-        text user_id FK
-        text neuron_id FK
-        text operation
-        text status
-        int attempts
-        text last_error
-        text created_at
-        text updated_at
-    }
+    subgraph Recovery["Recovery & Governance Flows"]
+        SCHED["LearningJobScheduler"] -->|"Lease recovery on startup"| JOBS
+        WORK["LocalIndexWorker"] -->|"Drain outbox"| OUTBOX
+        WORK -->|"Incremental sync"| EMB
+        WORK -->|"Incremental sync"| FTS
+        ADMIN["POST /api/v1/admin/memory/reconcile"] -->|"Full rebuild"| TierC
+        UI["MemoryView.vue (Read-Only Observatory)"] -->|"Read-only projection + Export/Forget/Feedback"| TierA
+        UI -->|"Inspect Learning Log"| EVTS
+        EXPORT["Verified SHA-256 Export / Restore"] <-->|"Blocked by SHA-256 hash match"| TOMB
+    end
 ```
-
-## Components
-- **Authoritative Tables**: `memory_neurons`, `memory_synapses`, `memory_provenance`, and `memory_neuron_versions` hold durable user knowledge and lineage.
-- **Rebuildable & Recovery Tables**: `memory_embeddings` and `memory_index_outbox` allow `MemoryConsistencyService.reconcile()` to rebuild 100% of vectors and graph links if corrupted or interrupted.

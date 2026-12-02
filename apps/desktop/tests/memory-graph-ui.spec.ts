@@ -1,176 +1,346 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import { useAppStore } from "@vrm/app-core";
 import MemoryView from "../src/workspace/views/MemoryView.vue";
-import type { MemoryGraphSnapshot } from "@vrm/platform-contracts";
+import DiagnosticsView from "../src/workspace/views/DiagnosticsView.vue";
+import type {
+  ClaimDetailResponseDTO,
+  LearningLogResponseDTO,
+  MemoryClaimDTO,
+  MemoryGraphViewResponseDTO,
+  MemoryOverviewResponseDTO,
+  MemoryTopicDTO,
+  TopicWithClaimsDTO,
+} from "@vrm/platform-contracts";
 
-function makeSnapshot(): MemoryGraphSnapshot {
-  const now = "2026-11-29T10:00:00.000Z";
-  return {
-    neurons: [
-      {
-        id: "nrn_1",
-        userId: "u1",
-        agentId: null,
-        legacyMemoryId: "mem_1",
-        content: "Prefers concise TypeScript architecture explanations",
-        normalizedContent:
-          "Prefers concise TypeScript architecture explanations",
-        contentHash: "hash_1",
-        summary: "Prefers concise TypeScript architecture explanations",
-        contentType: "text",
-        category: "preference",
-        subjectKey: "preference:style",
-        topicTags: ["typescript", "architecture"],
-        confidence: 0.96,
-        importance: 0.85,
-        epistemicStatus: "confirmed",
-        lifecycleStatus: "active",
-        privacyClassification: "standard",
-        sourceType: "manual_user",
-        version: 1,
-        accessCount: 3,
-        validFrom: now,
-        validUntil: null,
-        createdAt: now,
-        updatedAt: now,
-        lastAccessedAt: now,
-        deletedAt: null,
-      },
-      {
-        id: "nrn_2",
-        userId: "u1",
-        agentId: null,
-        legacyMemoryId: null,
-        content: "Maybe interested in WebGPU shader experiments",
-        normalizedContent: "Maybe interested in WebGPU shader experiments",
-        contentHash: "hash_2",
-        summary: "Maybe interested in WebGPU shader experiments",
-        contentType: "text",
-        category: "goal",
-        subjectKey: null,
-        topicTags: ["webgpu", "shaders"],
-        confidence: 0.64,
-        importance: 0.6,
-        epistemicStatus: "inferred",
-        lifecycleStatus: "active",
-        privacyClassification: "standard",
-        sourceType: "conversation",
-        version: 1,
-        accessCount: 0,
-        validFrom: now,
-        validUntil: null,
-        createdAt: now,
-        updatedAt: now,
-        lastAccessedAt: null,
-        deletedAt: null,
-      },
-    ],
-    synapses: [
-      {
-        id: "syn_1",
-        userId: "u1",
-        sourceNeuronId: "nrn_1",
-        targetNeuronId: "nrn_2",
-        relationshipType: "related_to",
-        direction: "bidirectional",
-        weight: 0.75,
-        confidence: 0.8,
-        provenanceSummary: "Shared graphics engineering context",
-        lifecycleStatus: "active",
-        createdAt: now,
-        updatedAt: now,
-      },
-    ],
-    totalNeurons: 2,
-    totalSynapses: 1,
-    stats: {
-      activeCount: 2,
-      supersededCount: 0,
-      archivedCount: 0,
-      candidateCount: 1,
-      confirmedCount: 1,
-      pendingOutboxCount: 0,
-      failedOutboxCount: 0,
+const now = "2026-12-02T10:00:00.000Z";
+
+function makeTopics(): MemoryTopicDTO[] {
+  return [
+    {
+      id: "top_1",
+      userId: "u1",
+      canonicalKey: "preference.style",
+      label: "Communication Style",
+      domainKind: "preference",
+      needsConsolidation: false,
+      createdAt: now,
+      updatedAt: now,
     },
+    {
+      id: "top_2",
+      userId: "u1",
+      canonicalKey: "goal.gpu",
+      label: "Graphics Learning",
+      domainKind: "goal",
+      needsConsolidation: false,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+function makeClaims(): MemoryClaimDTO[] {
+  return [
+    {
+      id: "clm_1",
+      userId: "u1",
+      topicId: "top_1",
+      learnedByAgentId: "agent_aiko",
+      statement: "Prefers concise TypeScript explanations",
+      normalizedHash: "h1",
+      subjectSlot: "preference:style",
+      provenanceSource: "user_direct",
+      trustState: "corroborated",
+      lifecycleState: "active",
+      visibilityScope: "user_global",
+      privacyClassification: "standard",
+      confidence: 0.96,
+      importance: 0.85,
+      salienceScore: 0.9,
+      accessCount: 4,
+      validFrom: now,
+      validUntil: null,
+      purgeAfterAt: null,
+      legacyNeuronId: null,
+      legacyMemoryId: null,
+      lastAccessedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "clm_2",
+      userId: "u1",
+      topicId: "top_2",
+      learnedByAgentId: "agent_aiko",
+      statement: "Interested in WebGPU shader experiments",
+      normalizedHash: "h2",
+      subjectSlot: "goal:webgpu",
+      provenanceSource: "inferred_unverified",
+      trustState: "unverified",
+      lifecycleState: "active",
+      visibilityScope: "user_global",
+      privacyClassification: "standard",
+      confidence: 0.72,
+      importance: 0.65,
+      salienceScore: 0.7,
+      accessCount: 1,
+      validFrom: now,
+      validUntil: null,
+      purgeAfterAt: null,
+      legacyNeuronId: null,
+      legacyMemoryId: null,
+      lastAccessedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+function makeOverview(): MemoryOverviewResponseDTO {
+  return {
+    profile: {
+      userId: "u1",
+      globalLearningEnabled: true,
+      globalMemoryUsageEnabled: true,
+      sensitiveMemoryPolicy: "redact",
+      softForgetRetentionDays: 30,
+      updatedAt: now,
+    },
+    agentPolicies: [
+      {
+        id: "amp_1",
+        userId: "u1",
+        agentId: "agent_aiko",
+        memoryContextEnabled: true,
+        memoryLearningEnabled: true,
+        defaultVisibilityScope: "user_global",
+        updatedAt: now,
+      },
+    ],
+    counts: {
+      topics: 2,
+      activeClaims: 2,
+      corroboratedClaims: 1,
+      unverifiedClaims: 1,
+      contestedClaims: 0,
+      retractedClaims: 0,
+      softForgottenClaims: 1,
+      synapses: 1,
+      workingMemoryCount: 1,
+      learningEventsCount: 3,
+      pendingJobsCount: 0,
+      deadLetterJobsCount: 0,
+      pendingOutboxCount: 0,
+    },
+    storageMode: "local_sqlite_wal",
   };
 }
 
-describe("P04 (F-MEM-05): Neural Graph Management UI & Provenance Inspector", () => {
+describe("AMEM-10: 6-Area Read-Only Memory Observatory UI & Diagnostics Telemetry", () => {
   const store = useAppStore();
 
   beforeEach(() => {
-    store.state.isAuthenticated = false; // prevent unmocked network fetch on mount
-    store.state.memoryGraph = makeSnapshot();
-    store.state.selectedNeuronDetail = null;
-    store.state.memoryGraphError = null;
+    const topics = makeTopics();
+    const claims = makeClaims();
+    const groupedTopics: TopicWithClaimsDTO[] = topics.map((t) => ({
+      ...t,
+      claims: claims.filter((c) => c.topicId === t.id),
+    }));
+    const graph: MemoryGraphViewResponseDTO = {
+      topics,
+      claims,
+      synapses: [
+        {
+          id: "csyn_1",
+          userId: "u1",
+          sourceClaimId: "clm_1",
+          targetClaimId: "clm_2",
+          relType: "co_occurs",
+          weight: 0.78,
+          evidenceCount: 2,
+          autoGenerated: true,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+    };
+    const log: LearningLogResponseDTO = {
+      events: [
+        {
+          id: "mevt_1",
+          userId: "u1",
+          jobId: "ljob_1",
+          eventType: "learned",
+          claimId: "clm_2",
+          actorKind: "router",
+          provenanceSource: "user_direct",
+          summary: "Learned WebGPU shader interest asynchronously.",
+          redactedAt: null,
+          createdAt: now,
+        },
+      ],
+      workingMemory: [
+        {
+          id: "wm_1",
+          userId: "u1",
+          conversationId: "conv_default",
+          agentId: "agent_aiko",
+          scopeKind: "session",
+          content: "Debugging shader compilation in this session",
+          normalizedHash: "wmh_1",
+          salienceScore: 0.8,
+          ttlExpiresAt: "2026-12-03T10:00:00.000Z",
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
+      jobStats: {
+        pending: 0,
+        processing: 0,
+        completed: 2,
+        failedRetry: 0,
+        deadLetter: 0,
+      },
+    };
+    const trashed: MemoryClaimDTO = {
+      ...claims[1]!,
+      id: "clm_trash_1",
+      statement: "Old discarded hobby",
+      lifecycleState: "soft_forgotten",
+      purgeAfterAt: "2027-01-01T10:00:00.000Z",
+    };
+
+    store.state.isAuthenticated = false; // prevent unmocked mount fetch
+    store.state.memoryOverview = makeOverview();
+    store.state.memoryTopics = groupedTopics;
+    store.state.memoryObservatoryGraph = graph;
+    store.state.memoryLearningLog = log;
+    store.state.memoryTrash = [trashed];
+    store.state.selectedClaimDetail = null;
+    store.state.memoryObservatoryLoading = false;
+    store.state.memoryObservatoryError = null;
   });
 
-  it("renders Vault List with epistemic pills, switches to Neural Graph SVG, and inspects provenance", async () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("renders all 6 Read-Only Observatory Areas, filters claims, switches to Graph & Inspector, and blocks manual CRUD forms", async () => {
     const wrapper = mount(MemoryView);
 
-    expect(wrapper.text()).toContain("Active Neurons");
-    expect(wrapper.text()).toContain("Unverified Candidates");
+    // Preserves heading and strictly enforces Read-Only notice (zero Add/Edit modals)
+    expect(wrapper.text()).toContain("Memory & Privacy Vault");
+    expect(wrapper.find("#readonly-observatory-notice").exists()).toBe(true);
+    expect(wrapper.text()).not.toContain("+ Add Memory");
+    expect(wrapper.text()).not.toContain("Link Synapses");
+
+    // Area 1: Overview & 5-Setting Policy Matrix
+    const areaOverview = wrapper.find("#area-overview");
+    expect(areaOverview.exists()).toBe(true);
+    expect(areaOverview.text()).toContain("local_sqlite_wal");
+    expect(wrapper.find("#toggle-global-learning").exists()).toBe(true);
+    expect(wrapper.find("#toggle-global-usage").exists()).toBe(true);
+    expect(wrapper.find("#select-sensitive-policy").exists()).toBe(true);
+
+    // Area 2: Topics & Claims Explorer + filter
     expect(wrapper.findAll(".memory-card")).toHaveLength(2);
-    expect(wrapper.text()).toContain("inferred");
+    await wrapper.find(".search-input").setValue("WebGPU");
+    expect(wrapper.findAll(".memory-card")).toHaveLength(1);
+    await wrapper.find(".search-input").setValue("");
+    expect(wrapper.findAll(".memory-card")).toHaveLength(2);
 
-    // Switch to Neural Graph view
-    await wrapper.find("#tab-neural-graph").trigger("click");
-    const graphCanvas = wrapper.find('[data-testid="neural-graph-canvas"]');
-    expect(graphCanvas.exists()).toBe(true);
-    expect(graphCanvas.findAll(".graph-node-group")).toHaveLength(2);
-    expect(graphCanvas.findAll(".graph-edge-group")).toHaveLength(1);
+    // Two-step confirmation before Hard Forget
+    await wrapper.find(".hard-forget-btn").trigger("click");
+    expect(wrapper.find(".btn-confirm-forget").exists()).toBe(true);
 
-    // Simulate selecting a neuron to inspect provenance & versions
-    store.state.selectedNeuronDetail = {
-      neuron: store.state.memoryGraph!.neurons[1]!,
-      provenance: [
+    // Area 4: Activity & Working Memory
+    await wrapper.find("#tab-observatory-activity").trigger("click");
+    expect(wrapper.find("#area-learning-log").exists()).toBe(true);
+    expect(wrapper.text()).toContain("Debugging shader compilation");
+    expect(wrapper.text()).toContain("Learned WebGPU shader interest");
+
+    // Area 5: Read-Only Interactive Graph
+    await wrapper.find("#tab-observatory-graph").trigger("click");
+    const canvas = wrapper.find('[data-testid="neural-graph-canvas"]');
+    expect(canvas.exists()).toBe(true);
+    expect(canvas.findAll(".graph-node-group")).toHaveLength(2);
+    expect(canvas.findAll(".graph-edge-group")).toHaveLength(1);
+
+    // Area 3: Evidence & Version Inspector
+    const detail: ClaimDetailResponseDTO = {
+      claim: store.state.memoryTopics[1]!.claims[0]!,
+      topic: store.state.memoryTopics[1]!,
+      evidence: [
         {
-          id: "prv_1",
+          id: "evd_1",
           userId: "u1",
-          neuronId: "nrn_2",
-          sourceKind: "conversation",
+          claimId: "clm_2",
           conversationId: "conv_1",
           messageId: "msg_1",
-          idempotencyKey: "chat_msg:msg_1#0",
+          agentId: "agent_aiko",
+          provenanceSource: "user_direct",
+          sourceKind: "conversation",
           actor: "ai_extractor",
-          excerpt: "Maybe interested in WebGPU shader experiments",
-          createdAt: "2026-11-29T10:00:00.000Z",
+          idempotencyKey: "k1",
+          stance: "supports",
+          excerpt: "Interested in WebGPU shader experiments",
+          trustDelta: 0.2,
+          capturedAt: now,
         },
       ],
       versions: [
         {
-          id: "ver_1",
+          id: "cver_1",
           userId: "u1",
-          neuronId: "nrn_2",
-          version: 1,
-          content: "Maybe interested in WebGPU shader experiments",
-          confidence: 0.64,
-          epistemicStatus: "inferred",
-          lifecycleStatus: "active",
-          changeReason: "initial_creation",
-          createdAt: "2026-11-29T10:00:00.000Z",
+          claimId: "clm_2",
+          versionNumber: 1,
+          statementSnapshot: "Interested in WebGPU shader experiments",
+          trustStateSnapshot: "unverified",
+          lifecycleStateSnapshot: "active",
+          changeReason: "initial_learn",
+          learningEventId: "mevt_1",
+          createdAt: now,
         },
       ],
-      synapses: store.state.memoryGraph!.synapses,
+      synapses: store.state.memoryObservatoryGraph!.synapses,
     };
+    store.state.selectedClaimDetail = detail;
     await wrapper.vm.$nextTick();
 
-    const inspector = wrapper.find("#neuron-inspector-panel");
+    const inspector = wrapper.find("#claim-inspector-panel");
     expect(inspector.exists()).toBe(true);
     expect(inspector.text()).toContain("Provenance Lineage (1)");
+    expect(inspector.text()).toContain("Version History (1)");
     expect(inspector.text()).toContain("Connected Synapses (1)");
-    expect(inspector.find("#inspector-confirm-btn").exists()).toBe(true);
 
-    // Test filter narrowing in Vault List
-    await wrapper.find("#tab-vault-list").trigger("click");
-    const search = wrapper.find(".search-input");
-    await search.setValue("WebGPU");
-    expect(wrapper.findAll(".memory-card")).toHaveLength(1);
+    // Area 6: Trash & Verified Backup/Restore
+    await wrapper.find("#tab-observatory-trash").trigger("click");
+    expect(wrapper.find("#area-trash").exists()).toBe(true);
+    expect(wrapper.text()).toContain("Old discarded hobby");
+    expect(wrapper.find("#export-backup-btn").exists()).toBe(true);
+    expect(wrapper.find("#restore-backup-btn").exists()).toBe(true);
+    expect(wrapper.find("#forget-all-btn").exists()).toBe(true);
+  });
 
-    // Require explicit confirmation before Forget deletes a neuron
-    await wrapper.find(".delete-btn").trigger("click");
-    expect(wrapper.find(".btn-confirm-delete").exists()).toBe(true);
-    vi.restoreAllMocks();
+  it("displays Autonomous Memory Engine telemetry inside DiagnosticsView", async () => {
+    store.state.diagnostics = {
+      platform: "electron",
+      appVersion: "0.5.0",
+      environment: "test",
+      timestamp: now,
+      capabilities: {
+        desktopIntegration: true,
+        fileSystemAccess: true,
+        nativeMenus: true,
+      },
+      os: { platform: "win32", arch: "x64", release: "10.0.22631" },
+    };
+
+    const diagWrapper = mount(DiagnosticsView);
+    const section = diagWrapper.find("#autonomous-memory-telemetry-section");
+    expect(section.exists()).toBe(true);
+    expect(section.text()).toContain("local_sqlite_wal");
+    expect(section.text()).toContain("2 / 2");
   });
 });

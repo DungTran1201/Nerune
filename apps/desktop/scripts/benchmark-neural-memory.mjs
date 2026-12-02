@@ -6,8 +6,6 @@ import { DatabaseSync } from "node:sqlite";
 import { initSchema } from "../dist-electron/server/database.js";
 import { AuthService } from "../dist-electron/server/auth-service.js";
 import { CompanionRepository } from "../dist-electron/server/companion-repository.js";
-import { MemoryIngestionService } from "../dist-electron/server/memory/ingestion.service.js";
-import { HybridMemoryRetrievalService } from "../dist-electron/server/memory/retrieval.service.js";
 
 function percentile(sorted, pct) {
   if (sorted.length === 0) return 0;
@@ -31,17 +29,14 @@ function summarizeMs(samples) {
 }
 
 async function main() {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ycw-bench-mem-"));
-  const dbPath = path.join(tmpDir, "bench-vrm.db");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ycw-bench-amem-"));
+  const dbPath = path.join(tmpDir, "bench-vrm-005.db");
   const db = new DatabaseSync(dbPath);
-  db.exec("PRAGMA journal_mode = WAL;");
-  initSchema(db);
+  initSchema(db, { dbPath });
 
   const auth = new AuthService(db);
   const repo = new CompanionRepository(db);
-  const fm = repo.neuralMemory;
-  const ingestion = new MemoryIngestionService(fm);
-  const retrieval = new HybridMemoryRetrievalService(fm);
+  const engine = repo.autonomousMemory;
 
   const reg = await auth.register(
     "bench@example.com",
@@ -49,13 +44,17 @@ async function main() {
     "BenchUser",
   );
   const userId = reg.user.id;
+  const agent = repo.createAgent(userId, { name: "BenchCompanion" });
+  const conv = repo.createConversation(userId, {
+    agentId: agent.id,
+    title: "Benchmark Conversation",
+  });
 
-  const DATASET_SIZE = 500;
+  const TARGET_CLAIMS = 5000;
+  const TARGET_SYNAPSES = 10000;
   const QUERY_ITERATIONS = 200;
 
-  const neuronWriteLatencies = [];
-  const createdIds = [];
-  const categories = [
+  const domainKinds = [
     "preference",
     "fact",
     "habit",
@@ -63,127 +62,187 @@ async function main() {
     "constraint",
     "skill_context",
   ];
+  const relTypes = [
+    "supports",
+    "co_occurs",
+    "refines",
+    "depends_on",
+    "temporal_next",
+    "contradicts",
+  ];
 
-  for (let i = 0; i < DATASET_SIZE; i++) {
-    const cat = categories[i % categories.length];
+  const createdClaimIds = [];
+  const singleClaimWriteLatencies = [];
+
+  // 1. Measure 200 single-claim ChangeSet writes (real TX + validator + FTS5 + outbox)
+  for (let i = 0; i < 200; i++) {
+    const dk = domainKinds[i % domainKinds.length];
     const t0 = performance.now();
-    const res = fm.neuronService.createOrReinforce(userId, {
-      content: `Benchmark memory statement #${i}: prefers modular TypeScript domain architecture topic_${i % 45} cluster_${i % 15}`,
-      category: cat,
-      importance: 0.5 + (i % 5) * 0.1,
-      confidence: 0.9,
-      epistemicStatus: "confirmed",
-    });
-    neuronWriteLatencies.push(performance.now() - t0);
-    createdIds.push(res.neuron.id);
+    const res = engine.integration.integrateChangeSet(
+      userId,
+      {
+        changesetId: `cs_single_${i}`,
+        userId,
+        idempotencyKey: `idem_single_${i}`,
+        claimOps: [
+          {
+            operation: "create",
+            topicCanonicalKey: `bench.topic_${i % 250}`,
+            topicLabel: `Benchmark Topic ${i % 250}`,
+            domainKind: dk,
+            subjectSlot: `bench:slot_${i}`,
+            statement: `Benchmark claim #${i}: companion architecture pattern_${i} cluster_${i % 20} keyword_${i % 100}`,
+            provenanceSource: "user_direct",
+            proposedVisibilityScope: "user_global",
+            privacyClassification: "standard",
+            confidence: 0.92,
+            importance: 0.55 + (i % 5) * 0.08,
+            salienceScore: 0.65,
+            evidenceExcerpt: `pattern_${i} keyword_${i % 100}`,
+          },
+        ],
+      },
+      { agentId: agent.id, conversationId: conv.id },
+    );
+    singleClaimWriteLatencies.push(performance.now() - t0);
+    for (const c of res.claims) createdClaimIds.push(c.id);
   }
 
+  // 2. Populate remaining 4,800 claims via batched 100-claim ChangeSets
+  for (let offset = 200; offset < TARGET_CLAIMS; offset += 100) {
+    const ops = [];
+    for (let j = 0; j < 100 && offset + j < TARGET_CLAIMS; j++) {
+      const i = offset + j;
+      const dk = domainKinds[i % domainKinds.length];
+      ops.push({
+        operation: "create",
+        topicCanonicalKey: `bench.topic_${i % 250}`,
+        topicLabel: `Benchmark Topic ${i % 250}`,
+        domainKind: dk,
+        subjectSlot: `bench:slot_${i}`,
+        statement: `Benchmark claim #${i}: companion architecture pattern_${i} cluster_${i % 20} keyword_${i % 100}`,
+        provenanceSource: "user_direct",
+        proposedVisibilityScope: "user_global",
+        privacyClassification: "standard",
+        confidence: 0.9,
+        importance: 0.5 + (i % 5) * 0.09,
+        salienceScore: 0.6,
+        evidenceExcerpt: `pattern_${i} keyword_${i % 100}`,
+      });
+    }
+    const res = engine.integration.integrateChangeSet(
+      userId,
+      {
+        changesetId: `cs_batch_${offset}`,
+        userId,
+        idempotencyKey: `idem_batch_${offset}`,
+        claimOps: ops,
+      },
+      { agentId: agent.id, conversationId: conv.id },
+    );
+    for (const c of res.claims) createdClaimIds.push(c.id);
+  }
+
+  // 3. Index all 5,000 claims (FTS5 + 128-d deterministic vectors) via LocalIndexWorker
+  const tIndex = performance.now();
+  const indexed = engine.indexWorker.processPendingOutbox(userId, 6000);
+  const indexDrainMs = Math.round((performance.now() - tIndex) * 1000) / 1000;
+
+  // 4. Measure 200 individual synapse writes & bulk-populate up to 10,000 synapses
   const synapseWriteLatencies = [];
-  for (let i = 0; i < 300; i++) {
-    const src = createdIds[i];
-    const tgt = createdIds[(i + 7) % createdIds.length];
+  for (let i = 0; i < 200; i++) {
+    const src = createdClaimIds[i];
+    const tgt = createdClaimIds[(i + 7) % createdClaimIds.length];
     const t0 = performance.now();
-    fm.synapseService.createSynapse(userId, {
-      sourceNeuronId: src,
-      targetNeuronId: tgt,
-      relationshipType: i % 3 === 0 ? "supports" : "related_to",
-      weight: 0.78,
+    engine.synRepo.upsertSynapse({
+      userId,
+      sourceClaimId: src,
+      targetClaimId: tgt,
+      relType: relTypes[i % relTypes.length],
+      weight: 0.72,
     });
     synapseWriteLatencies.push(performance.now() - t0);
   }
 
-  const dedupLatencies = [];
-  for (let i = 0; i < 100; i++) {
-    const t0 = performance.now();
-    fm.deduplicator.analyzeCandidate(userId, {
-      normalizedContent: `Benchmark memory statement #${i}: prefers modular TypeScript domain architecture topic_${i % 45} cluster_${i % 15}`,
-      contentHash: "non_matching_hash_to_exercise_vector_scan",
-      category: "preference",
-      subjectKey: null,
-      epistemicStatus: "user_stated",
-      agentId: null,
-    });
-    dedupLatencies.push(performance.now() - t0);
-  }
-
-  const ingestionLatencies = [];
-  for (let i = 0; i < 80; i++) {
-    const t0 = performance.now();
-    await ingestion.ingest(userId, {
-      text: `My favorite tool_${i} is Vite_${i}. Every morning I review benchmark_${i} metrics.`,
-      conversationId: "conv_bench",
-      messageId: `msg_${i}`,
-      idempotencyKey: `bench_idem_${i}`,
-    });
-    ingestionLatencies.push(performance.now() - t0);
-  }
-
-  const allActive = fm.neuronRepo.listByUser(userId, {
-    lifecycleStatus: "active",
-    limit: 600,
-  });
-  const allIds = allActive.map((n) => n.id);
-
-  const legacyRetrievalLatencies = [];
-  for (let i = 0; i < QUERY_ITERATIONS; i++) {
-    const q = `modular TypeScript architecture topic_${i % 45}`;
-    const t0 = performance.now();
-    repo.searchRelevantMemories(userId, q, undefined, 6);
-    legacyRetrievalLatencies.push(performance.now() - t0);
-  }
-
-  const lexicalLatencies = [];
-  const semanticLatencies = [];
-  const graphLatencies = [];
-  const compileLatencies = [];
-  const hybridE2eLatencies = [];
-
-  for (let i = 0; i < QUERY_ITERATIONS; i++) {
-    const q = `modular TypeScript architecture topic_${i % 45}`;
-
-    const tLex = performance.now();
-    for (const n of allActive) {
-      fm.lexicalIndexer.score(q, n);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (let i = 200; i < TARGET_SYNAPSES; i++) {
+      const src = createdClaimIds[i % createdClaimIds.length];
+      const tgt =
+        createdClaimIds[
+          (i + 13 + Math.floor(i / createdClaimIds.length) * 17) %
+            createdClaimIds.length
+        ];
+      if (src === tgt) continue;
+      engine.synRepo.upsertSynapse({
+        userId,
+        sourceClaimId: src,
+        targetClaimId: tgt,
+        relType: relTypes[i % relTypes.length],
+        weight: 0.65,
+      });
     }
-    lexicalLatencies.push(performance.now() - tLex);
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 
-    const tSem = performance.now();
-    fm.semanticIndexer.scoreCandidates(userId, q, allIds);
-    semanticLatencies.push(performance.now() - tSem);
-
-    const seedMap = new Map([
-      [createdIds[i % createdIds.length], 0.9],
-      [createdIds[(i + 3) % createdIds.length], 0.75],
-    ]);
-    const tGraph = performance.now();
-    fm.graphIndexer.expandNeighborhood(userId, seedMap, {
-      maxDepth: 2,
-      maxVisited: 40,
+  // 5. Measure pre-stream LearningJobScheduler.enqueueTurn overhead (200 turns)
+  const enqueueLatencies = [];
+  for (let i = 0; i < QUERY_ITERATIONS; i++) {
+    const t0 = performance.now();
+    engine.scheduler.enqueueTurn({
+      userId,
+      conversationId: conv.id,
+      messageId: `msg_bench_${i}`,
+      agentId: agent.id,
+      provenanceSource: "user_direct",
+      userUtterance: `Remember I enjoyed green tea batch ${i} this morning.`,
     });
-    graphLatencies.push(performance.now() - tGraph);
+    enqueueLatencies.push(performance.now() - t0);
+  }
 
-    const tE2e = performance.now();
-    const cap = retrieval.retrieve(userId, q, {
+  // 6. Measure Hybrid Retrieval (FTS5 + 128-d Cosine + 2-hop BFS + Capsule Compile)
+  const hybridRetrieveLatencies = [];
+  let retrievedClaimsTotal = 0;
+  for (let i = 0; i < QUERY_ITERATIONS; i++) {
+    const q = `companion architecture pattern_${(i * 19) % TARGET_CLAIMS} keyword_${i % 100}`;
+    const t0 = performance.now();
+    const capsule = engine.retrieval.retrieve(userId, q, {
+      agentId: agent.id,
+      conversationId: conv.id,
       topK: 6,
       maxChars: 1600,
       touchAccess: false,
     });
-    hybridE2eLatencies.push(performance.now() - tE2e);
-
-    const tComp = performance.now();
-    retrieval.compiler.compile(cap.scoredNeurons, cap.synapses, {
-      maxChars: 1600,
-    });
-    compileLatencies.push(performance.now() - tComp);
+    hybridRetrieveLatencies.push(performance.now() - t0);
+    retrievedClaimsTotal += capsule.selectedClaimIds.length;
   }
 
   db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
   const dbSizeBytes = fs.statSync(dbPath).size;
   const memUsage = process.memoryUsage();
-  const totalNeuronsFinal = fm.neuronRepo.countByUser(userId).total;
-  const totalSynapsesFinal = fm.synapseRepo.listByUser(userId, 5000).length;
+  const totalClaimsFinal = Number(
+    db
+      .prepare(
+        "SELECT COUNT(*) AS cnt FROM memory_claims WHERE user_id = ? AND lifecycle_state = 'active'",
+      )
+      .get(userId).cnt,
+  );
+  const totalSynapsesFinal = Number(
+    db
+      .prepare("SELECT COUNT(*) AS cnt FROM memory_claim_synapses WHERE user_id = ?")
+      .get(userId).cnt,
+  );
+  const totalEmbeddingsFinal = Number(
+    db
+      .prepare("SELECT COUNT(*) AS cnt FROM memory_claim_embeddings WHERE user_id = ?")
+      .get(userId).cnt,
+  );
 
   const report = {
+    engine: "Migration 005 Local-First AutonomousMemoryEngine",
     environment: {
       platform: `${os.platform()} ${os.release()} (${os.arch()})`,
       cpuModel: os.cpus()[0]?.model || "unknown",
@@ -193,27 +252,26 @@ async function main() {
       nodeVersion: process.version,
     },
     dataset: {
-      totalNeurons: totalNeuronsFinal,
-      totalSynapses: totalSynapsesFinal,
+      activeClaims: totalClaimsFinal,
+      synapses: totalSynapsesFinal,
+      embeddings128d: totalEmbeddingsFinal,
+      indexedOutboxCompleted: indexed.completed,
       queryIterations: QUERY_ITERATIONS,
-      failureRatePct: 0,
+      avgRetrievedClaimsPerQuery:
+        Math.round((retrievedClaimsTotal / QUERY_ITERATIONS) * 100) / 100,
     },
     metrics: {
-      legacyLexicalRetrievalBefore: summarizeMs(legacyRetrievalLatencies),
-      neuronWrite: summarizeMs(neuronWriteLatencies),
-      synapseCreation: summarizeMs(synapseWriteLatencies),
-      deduplicationScan: summarizeMs(dedupLatencies),
-      conversationalIngestion: summarizeMs(ingestionLatencies),
-      lexicalScoringBatch: summarizeMs(lexicalLatencies),
-      semanticVectorScoringBatch: summarizeMs(semanticLatencies),
-      graphBfsTraversal2Hop: summarizeMs(graphLatencies),
-      memoryCapsuleCompile: summarizeMs(compileLatencies),
-      endToEndHybridRetrievalAfter: summarizeMs(hybridE2eLatencies),
+      singleClaimIntegrateWrite: summarizeMs(singleClaimWriteLatencies),
+      synapseUpsertWrite: summarizeMs(synapseWriteLatencies),
+      preStreamSchedulerEnqueue: summarizeMs(enqueueLatencies),
+      hybridRetrieval5kClaims10kSynapses: summarizeMs(hybridRetrieveLatencies),
+      initialIndexOutboxDrainTotalMs: indexDrainMs,
     },
     footprint: {
       sqliteDbSizeKb: Math.round((dbSizeBytes / 1024) * 10) / 10,
-      bytesPerNeuronApprox: Math.round(
-        dbSizeBytes / Math.max(1, totalNeuronsFinal),
+      sqliteDbSizeMb: Math.round((dbSizeBytes / (1024 * 1024)) * 100) / 100,
+      bytesPerClaimApprox: Math.round(
+        dbSizeBytes / Math.max(1, totalClaimsFinal),
       ),
       nodeRssMb: Math.round((memUsage.rss / (1024 * 1024)) * 100) / 100,
       nodeHeapUsedMb:

@@ -1,23 +1,28 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { Neuron, Synapse } from "@vrm/platform-contracts";
+import type {
+  MemoryClaimDTO,
+  MemorySynapseDTO,
+  MemoryTopicDTO,
+} from "@vrm/platform-contracts";
 
 const props = withDefaults(
   defineProps<{
-    neurons: Neuron[];
-    synapses: Synapse[];
-    selectedNeuronId?: string | null;
+    topics: MemoryTopicDTO[];
+    claims: MemoryClaimDTO[];
+    synapses: MemorySynapseDTO[];
+    selectedClaimId?: string | null;
     maxVisibleNodes?: number;
   }>(),
   {
-    selectedNeuronId: null,
+    selectedClaimId: null,
     maxVisibleNodes: 60,
   },
 );
 
 const emit = defineEmits<{
-  (e: "select-neuron", neuronId: string): void;
-  (e: "select-synapse", synapse: Synapse): void;
+  (e: "select-claim", claimId: string): void;
+  (e: "select-synapse", synapse: MemorySynapseDTO): void;
 }>();
 
 const zoom = ref(1);
@@ -26,7 +31,7 @@ const panY = ref(0);
 const isDragging = ref(false);
 const dragStart = ref({ x: 0, y: 0 });
 
-const CATEGORY_COLORS: Record<string, string> = {
+const DOMAIN_COLORS: Record<string, string> = {
   identity: "#6366f1",
   preference: "#ec4899",
   fact: "#0ea5e9",
@@ -34,53 +39,60 @@ const CATEGORY_COLORS: Record<string, string> = {
   goal: "#f59e0b",
   constraint: "#ef4444",
   relationship: "#8b5cf6",
-  episode: "#14b8a6",
   skill_context: "#3b82f6",
-  interaction: "#64748b",
+  episode: "#14b8a6",
 };
 
 const EDGE_COLORS: Record<string, string> = {
   contradicts: "#ef4444",
-  supersedes: "#f59e0b",
+  temporal_next: "#f59e0b",
   supports: "#10b981",
+  refines: "#3b82f6",
   depends_on: "#8b5cf6",
-  part_of: "#0ea5e9",
-  derived_from: "#6366f1",
-  related_to: "#94a3b8",
-  associated_with: "#64748b",
+  co_occurs: "#94a3b8",
 };
 
-const visibleNeurons = computed(() =>
-  props.neurons.slice(0, props.maxVisibleNodes),
+const topicMap = computed(() => {
+  const map = new Map<string, MemoryTopicDTO>();
+  for (const t of props.topics) {
+    map.set(t.id, t);
+  }
+  return map;
+});
+
+const visibleClaims = computed(() =>
+  props.claims.slice(0, props.maxVisibleNodes),
 );
 
 const degreeMap = computed(() => {
   const map = new Map<string, number>();
   for (const s of props.synapses) {
-    map.set(s.sourceNeuronId, (map.get(s.sourceNeuronId) || 0) + 1);
-    map.set(s.targetNeuronId, (map.get(s.targetNeuronId) || 0) + 1);
+    map.set(s.sourceClaimId, (map.get(s.sourceClaimId) || 0) + 1);
+    map.set(s.targetClaimId, (map.get(s.targetClaimId) || 0) + 1);
   }
   return map;
 });
 
 interface PositionedNode {
-  neuron: Neuron;
+  claim: MemoryClaimDTO;
+  topic: MemoryTopicDTO | null;
   x: number;
   y: number;
   radius: number;
   color: string;
   isUnverified: boolean;
+  isHidden: boolean;
 }
 
 const positionedNodes = computed<PositionedNode[]>(() => {
-  const list = [...visibleNeurons.value].sort(
+  const list = [...visibleClaims.value].sort(
     (a, b) =>
       (degreeMap.value.get(b.id) || 0) - (degreeMap.value.get(a.id) || 0),
   );
   const cx = 420;
   const cy = 240;
 
-  return list.map((neuron, index) => {
+  return list.map((claim, index) => {
     let x = cx;
     let y = cy;
     if (index > 0 || list.length > 1) {
@@ -103,20 +115,21 @@ const positionedNodes = computed<PositionedNode[]>(() => {
       y = Math.round((cy + Math.sin(angle) * ringRadius * 0.84) * 10) / 10;
     }
 
-    const deg = degreeMap.value.get(neuron.id) || 0;
+    const topic = topicMap.value.get(claim.topicId) ?? null;
+    const deg = degreeMap.value.get(claim.id) || 0;
     const radius = Math.min(
       24,
-      13 + Math.round(neuron.importance * 6) + Math.min(5, deg),
+      13 + Math.round(claim.importance * 6) + Math.min(5, deg),
     );
     return {
-      neuron,
+      claim,
+      topic,
       x,
       y,
       radius,
-      color: CATEGORY_COLORS[neuron.category] || "#6366f1",
-      isUnverified:
-        neuron.epistemicStatus === "candidate" ||
-        neuron.epistemicStatus === "inferred",
+      color: DOMAIN_COLORS[topic?.domainKind || "fact"] || "#6366f1",
+      isUnverified: claim.trustState !== "corroborated",
+      isHidden: claim.visibilityScope === "user_private",
     };
   });
 });
@@ -124,14 +137,14 @@ const positionedNodes = computed<PositionedNode[]>(() => {
 const nodePositionMap = computed(() => {
   const map = new Map<string, PositionedNode>();
   for (const pn of positionedNodes.value) {
-    map.set(pn.neuron.id, pn);
+    map.set(pn.claim.id, pn);
   }
   return map;
 });
 
 const renderedEdges = computed(() => {
   const edges: Array<{
-    synapse: Synapse;
+    synapse: MemorySynapseDTO;
     x1: number;
     y1: number;
     x2: number;
@@ -143,8 +156,8 @@ const renderedEdges = computed(() => {
   }> = [];
 
   for (const syn of props.synapses) {
-    const src = nodePositionMap.value.get(syn.sourceNeuronId);
-    const tgt = nodePositionMap.value.get(syn.targetNeuronId);
+    const src = nodePositionMap.value.get(syn.sourceClaimId);
+    const tgt = nodePositionMap.value.get(syn.targetClaimId);
     if (!src || !tgt) continue;
     edges.push({
       synapse: syn,
@@ -154,10 +167,8 @@ const renderedEdges = computed(() => {
       y2: tgt.y,
       mx: (src.x + tgt.x) / 2,
       my: (src.y + tgt.y) / 2,
-      color: EDGE_COLORS[syn.relationshipType] || "#94a3b8",
-      dashed:
-        syn.relationshipType === "contradicts" ||
-        syn.relationshipType === "supersedes",
+      color: EDGE_COLORS[syn.relType] || "#94a3b8",
+      dashed: syn.relType === "contradicts" || syn.relType === "temporal_next",
     });
   }
   return edges;
@@ -204,14 +215,14 @@ function shortLabel(text: string): string {
     <div class="graph-toolbar">
       <div class="graph-legend">
         <span class="legend-item">
-          <span class="legend-dot solid"></span> Confirmed / User-Stated
+          <span class="legend-dot solid"></span> Corroborated Claim
         </span>
         <span class="legend-item">
-          <span class="legend-dot dashed"></span> Candidate / Inferred
+          <span class="legend-dot dashed"></span> Unverified / Contested
         </span>
-        <span v-if="neurons.length > maxVisibleNodes" class="node-cap-badge">
-          Showing top {{ visibleNeurons.length }} of
-          {{ neurons.length }} neurons
+        <span class="readonly-pill">Read-Only Projection</span>
+        <span v-if="claims.length > maxVisibleNodes" class="node-cap-badge">
+          Showing top {{ visibleClaims.length }} of {{ claims.length }} claims
         </span>
       </div>
       <div class="viewport-controls">
@@ -233,8 +244,8 @@ function shortLabel(text: string): string {
       </div>
     </div>
 
-    <div v-if="visibleNeurons.length === 0" class="graph-empty-state">
-      <p>No active neurons match the current filter to render on the graph.</p>
+    <div v-if="visibleClaims.length === 0" class="graph-empty-state">
+      <p>No active claims available to project on the knowledge graph.</p>
     </div>
 
     <svg
@@ -249,7 +260,6 @@ function shortLabel(text: string): string {
       <g
         :transform="`translate(${panX}, ${panY}) translate(420, 240) scale(${zoom}) translate(-420, -240)`"
       >
-        <!-- Synapses -->
         <g
           v-for="edge in renderedEdges"
           :key="edge.synapse.id"
@@ -272,20 +282,19 @@ function shortLabel(text: string): string {
             text-anchor="middle"
             class="edge-label"
           >
-            {{ edge.synapse.relationshipType }}
+            {{ edge.synapse.relType }}
           </text>
         </g>
 
-        <!-- Neurons -->
         <g
           v-for="node in positionedNodes"
-          :key="node.neuron.id"
+          :key="node.claim.id"
           class="graph-node-group"
-          :data-neuron-id="node.neuron.id"
-          @click.stop="emit('select-neuron', node.neuron.id)"
+          :data-claim-id="node.claim.id"
+          @click.stop="emit('select-claim', node.claim.id)"
         >
           <circle
-            v-if="selectedNeuronId === node.neuron.id"
+            v-if="selectedClaimId === node.claim.id"
             :cx="node.x"
             :cy="node.y"
             :r="node.radius + 6"
@@ -299,9 +308,9 @@ function shortLabel(text: string): string {
             :cy="node.y"
             :r="node.radius"
             :fill="node.color"
-            fill-opacity="0.22"
+            :fill-opacity="node.isHidden ? 0.08 : 0.22"
             :stroke="node.color"
-            :stroke-width="selectedNeuronId === node.neuron.id ? 2.6 : 1.8"
+            :stroke-width="selectedClaimId === node.claim.id ? 2.6 : 1.8"
             :stroke-dasharray="node.isUnverified ? '4,3' : undefined"
           />
           <text
@@ -310,7 +319,7 @@ function shortLabel(text: string): string {
             text-anchor="middle"
             class="node-label"
           >
-            {{ shortLabel(node.neuron.summary || node.neuron.content) }}
+            {{ shortLabel(node.claim.statement) }}
           </text>
         </g>
       </g>
@@ -368,6 +377,7 @@ function shortLabel(text: string): string {
   border: 2px dashed #f59e0b;
 }
 
+.readonly-pill,
 .node-cap-badge {
   padding: 2px 8px;
   border-radius: 999px;
@@ -410,10 +420,7 @@ function shortLabel(text: string): string {
   cursor: grabbing;
 }
 
-.graph-node-group {
-  cursor: pointer;
-}
-
+.graph-node-group,
 .graph-edge-group {
   cursor: pointer;
 }

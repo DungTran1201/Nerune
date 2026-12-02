@@ -67,14 +67,30 @@ function tokenizeQuery(text: string): string[] {
 function scoreLexicalTokens(queryTokens: string[], targetText: string): number {
   if (queryTokens.length === 0) return 0;
   const targetLower = targetText.toLowerCase();
-  const targetTokens = new Set(tokenizeQuery(targetText));
   let hits = 0;
   for (const tok of queryTokens) {
-    if (targetTokens.has(tok) || targetLower.includes(tok)) {
+    if (targetLower.includes(tok)) {
       hits += 1;
     }
   }
   return Math.round((hits / queryTokens.length) * 10000) / 10000;
+}
+
+function fastCosineFloat64(a: number[], b: Float64Array): number {
+  const len = Math.min(a.length, b.length);
+  if (len === 0) return 0;
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < len; i++) {
+    const va = a[i]!;
+    const vb = b[i]!;
+    dot += va * vb;
+    na += va * va;
+    nb += vb * vb;
+  }
+  const denom = Math.sqrt(na) * Math.sqrt(nb);
+  return denom > 0 ? dot / denom : 0;
 }
 
 function computeRecencyScore(updatedAtIso: string, nowMs: number): number {
@@ -91,6 +107,10 @@ function computeRecencyScore(updatedAtIso: string, nowMs: number): number {
  */
 export class AutonomousRetrievalService {
   private graphFaultInjector: (() => void) | null = null;
+  private readonly vectorCache = new Map<
+    string,
+    { hash: string; vec: Float64Array }
+  >();
 
   constructor(
     private readonly db: DatabaseSync,
@@ -245,39 +265,110 @@ export class AutonomousRetrievalService {
       try {
         const queryVec = computeDeterministicEmbedding(trimmedQuery);
         const ids = candidates.map((c) => c.id);
-        const ph = ids.map(() => "?").join(",");
-        const rows = this.db
-          .prepare(
-            `SELECT claim_id, embedding_json FROM memory_claim_embeddings
-             WHERE user_id = ? AND claim_id IN (${ph})`,
-          )
-          .all(userId, ...ids) as Array<{
-          claim_id: string;
-          embedding_json: string;
-        }>;
-
-        if (rows.length === 0) {
-          semanticAvailable = false;
-        } else {
-          for (const row of rows) {
-            try {
-              const parsed = JSON.parse(row.embedding_json);
-              if (!Array.isArray(parsed) || parsed.length === 0) {
+        if (ids.length <= 250) {
+          const rows = this.db
+            .prepare(
+              `SELECT claim_id, embedding_json FROM memory_claim_embeddings
+               WHERE user_id = ? AND claim_id IN (${ids.map(() => "?").join(",")})`,
+            )
+            .all(userId, ...ids) as Array<{
+            claim_id: string;
+            embedding_json: string;
+          }>;
+          if (rows.length === 0) {
+            semanticAvailable = false;
+          } else {
+            for (const row of rows) {
+              try {
+                const parsed = JSON.parse(row.embedding_json);
+                if (!Array.isArray(parsed) || parsed.length === 0) {
+                  if (!degradedModes.includes("semantic_partial_fallback")) {
+                    degradedModes.push("semantic_partial_fallback");
+                  }
+                  continue;
+                }
+                const sim = Math.max(0, cosineSimilarity(queryVec, parsed));
+                semanticScores.set(
+                  row.claim_id,
+                  Math.round(sim * 10000) / 10000,
+                );
+              } catch {
                 if (!degradedModes.includes("semantic_partial_fallback")) {
                   degradedModes.push("semantic_partial_fallback");
                 }
-                continue;
-              }
-              const sim = Math.max(0, cosineSimilarity(queryVec, parsed));
-              semanticScores.set(row.claim_id, Math.round(sim * 10000) / 10000);
-            } catch {
-              if (!degradedModes.includes("semantic_partial_fallback")) {
-                degradedModes.push("semantic_partial_fallback");
               }
             }
+            if (semanticScores.size === 0) {
+              semanticAvailable = false;
+            }
           }
-          if (semanticScores.size === 0) {
+        } else {
+          const metaRows = this.db
+            .prepare(
+              `SELECT claim_id, content_hash FROM memory_claim_embeddings WHERE user_id = ?`,
+            )
+            .all(userId) as Array<{ claim_id: string; content_hash: string }>;
+          if (metaRows.length === 0) {
             semanticAvailable = false;
+          } else {
+            const missingIds: string[] = [];
+            for (const m of metaRows) {
+              if (!candidateMap.has(m.claim_id)) continue;
+              const cached = this.vectorCache.get(m.claim_id);
+              if (cached && cached.hash === m.content_hash) {
+                const sim = Math.max(
+                  0,
+                  fastCosineFloat64(queryVec, cached.vec),
+                );
+                semanticScores.set(m.claim_id, Math.round(sim * 10000) / 10000);
+              } else {
+                missingIds.push(m.claim_id);
+              }
+            }
+            if (missingIds.length > 0) {
+              const allRows = this.db
+                .prepare(
+                  `SELECT claim_id, content_hash, embedding_json FROM memory_claim_embeddings WHERE user_id = ?`,
+                )
+                .all(userId) as Array<{
+                claim_id: string;
+                content_hash: string;
+                embedding_json: string;
+              }>;
+              const missingSet = new Set(missingIds);
+              for (const row of allRows) {
+                if (!missingSet.has(row.claim_id)) continue;
+                try {
+                  const parsed = JSON.parse(row.embedding_json);
+                  if (!Array.isArray(parsed) || parsed.length === 0) {
+                    if (!degradedModes.includes("semantic_partial_fallback")) {
+                      degradedModes.push("semantic_partial_fallback");
+                    }
+                    continue;
+                  }
+                  const vec = Float64Array.from(parsed);
+                  if (this.vectorCache.size >= 15000) {
+                    this.vectorCache.clear();
+                  }
+                  this.vectorCache.set(row.claim_id, {
+                    hash: row.content_hash,
+                    vec,
+                  });
+                  const sim = Math.max(0, fastCosineFloat64(queryVec, vec));
+                  semanticScores.set(
+                    row.claim_id,
+                    Math.round(sim * 10000) / 10000,
+                  );
+                } catch {
+                  if (!degradedModes.includes("semantic_partial_fallback")) {
+                    degradedModes.push("semantic_partial_fallback");
+                  }
+                }
+              }
+            }
+            if (semanticScores.size === 0) {
+              semanticAvailable = false;
+            }
           }
         }
       } catch (err: any) {

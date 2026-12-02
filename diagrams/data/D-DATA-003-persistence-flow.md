@@ -1,55 +1,42 @@
 ---
 id: D-DATA-003
-title: Local Persistence Ownership & Config Flow
+title: "Local Persistence Ownership, Read-Only Observatory & Vault Flow"
 domain: data
-type: dataflow
+owner: data-architect
 status: verified
-owner: data-engineer
-related_docs:
-  - docs/data/data-architecture.md
-related_features:
-  - F01-ACCOUNT
-  - F10-STAGE
-  - F11-SETTINGS
-last_verified: 2026-11-29
+last_updated: 2026-12-02
 ---
 
-# Local Persistence Ownership & Config Flow
+# Local Persistence Ownership & Data Storage Flow
 
-## Purpose
-Distinguishes data persisted in SQLite (`vrm.db`), Electron encrypted binaries (`session.enc`, `kms-master.enc`), and Stage desktop preferences (`waifu-stage-config.json`).
-
-## Diagram
+> Clarifies local-first trust boundaries: TypeScript Control Plane owns SQLite (`vrm.db`) and OS Keychain (`safeStorage`), Vue Workspace operates strictly as a Read-Only Observatory + Governance Console, and Python AI Sidecar never touches disk DB files directly.
 
 ```mermaid
 flowchart TB
-    AppData["OS userData Directory"]
-    SessionEnc["session.enc (safeStorage encrypted refreshToken)"]
-    MasterEnc["kms-master.enc (safeStorage encrypted 256-bit AES key)"]
-    StageJson["waifu-stage-config.json (Bounds, VRM path, Theme, Dock)"]
-    VrmDb[("vrm.db (SQLite WAL: Users, Sessions, AES-GCM Secrets, Companion Data)")]
+    subgraph Renderer["Workspace UI (Sandboxed Vue 3 Renderer)"]
+        MEMUI["MemoryView.vue (6-Area Read-Only Observatory)"]
+        CHATUI["ChatView.vue (Live Stream & Learning Trigger)"]
+    end
 
-    ElectronMain["Electron Main Process"] --> SessionEnc
-    ElectronMain --> StageJson
-    CryptoTS["crypto.ts"] --> MasterEnc
-    ServerTS["Auth & Companion Repositories"] --> VrmDb
+    subgraph Main["Electron Main Process"]
+        VAULT["OS safeStorage / Keychain Bridge"]
+        HTTP["Localhost Control Plane (Fastify/HTTP + CSRF)"]
+    end
+
+    subgraph Sidecar["Python AI Sidecar (Stateless Process)"]
+        LLM["LLM Adapters (OpenAI/Anthropic/Gemini)"]
+        MEMROUTER["MemoryAttentionRouter (NDJSON Proposals)"]
+    end
+
+    subgraph Storage["Local Storage Files"]
+        DB[("vrm.db + WAL (Single TS Owner)")]
+        BACKUP["Verified SHA-256 JSON Export Bundle"]
+    end
+
+    MEMUI -->|"GET overview/topics/claim/log/graph/trash & POST governance"| HTTP
+    CHATUI -->|"POST chat/completions (No raw memory CRUD)"| HTTP
+    HTTP <-->|"Transient decrypted keys"| VAULT
+    HTTP <-->|"NDJSON over stdio (Zero SQLite access)"| Sidecar
+    HTTP -->|"node:sqlite DatabaseSync (WAL + Foreign Keys ON)"| DB
+    HTTP <-->|"SHA-256 Checksum & Tombstone Gate"| BACKUP
 ```
-
-## Components
-- `session.enc` & `kms-master.enc`: Protected by OS `safeStorage` async DPAPI/Keychain.
-- `waifu-stage-config.json`: Stores validated bounds, avatar path, theme, and menubar dock state.
-
-## Traceability & Cross-References
-
-### Related Features
-- **`F-009`** (Local VRM & Multimodal File Ingestion) — [`FEAT-009` | `docs/features/F09-local-files/SPEC.md`](../../docs/features/F09-local-files/SPEC.md)
-- **`F-011`** (Settings, Diagnostics & Runtime Health) — [`FEAT-011` | `docs/features/F11-settings-diagnostics/SPEC.md`](../../docs/features/F11-settings-diagnostics/SPEC.md)
-
-### Related Documents
-- **`DATA-ARCH`** (Local Data Architecture) — [`docs/data/data-architecture.md`](../../docs/data/data-architecture.md)
-- **`FEAT-009`** (F09 — Local Files and Attachments) — [`docs/features/F09-local-files/SPEC.md`](../../docs/features/F09-local-files/SPEC.md)
-
-### Source Code & Tests
-- **Code**: [`apps/desktop/electron/main/index.ts`](../../apps/desktop/electron/main/index.ts)
-- **Code**: [`apps/desktop/electron/server/database.ts`](../../apps/desktop/electron/server/database.ts)
-- **Test**: [`apps/desktop/tests/companion-storage.spec.ts`](../../apps/desktop/tests/companion-storage.spec.ts)

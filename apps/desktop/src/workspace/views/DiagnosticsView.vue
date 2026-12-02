@@ -174,50 +174,51 @@ onMounted(() => {
       </div>
 
       <div
-        v-if="store.state.memoryRuntimeMetrics"
-        id="neural-memory-telemetry-section"
+        v-if="store.state.memoryOverview"
+        id="autonomous-memory-telemetry-section"
         class="details-section"
       >
-        <h3>Neural Memory Graph Telemetry</h3>
+        <h3>Autonomous Memory Engine Telemetry</h3>
         <div class="os-info-box">
           <div class="info-item">
-            <span class="info-k">Active / Total Neurons:</span>
-            <span class="info-v mono">
-              {{ store.state.memoryRuntimeMetrics.activeNeurons }} /
-              {{ store.state.memoryRuntimeMetrics.totalNeurons }}
-            </span>
-          </div>
-          <div class="info-item">
-            <span class="info-k">Active Synapses:</span>
+            <span class="info-k">Storage Mode:</span>
             <span class="info-v mono">{{
-              store.state.memoryRuntimeMetrics.totalSynapses
+              store.state.memoryOverview.storageMode
             }}</span>
           </div>
           <div class="info-item">
-            <span class="info-k">Embedded Vectors:</span>
-            <span class="info-v mono">{{
-              store.state.memoryRuntimeMetrics.embeddedNeurons
-            }}</span>
-          </div>
-          <div class="info-item">
-            <span class="info-k">Outbox (Pending / Failed):</span>
+            <span class="info-k">Topics / Active Claims:</span>
             <span class="info-v mono">
-              {{ store.state.memoryRuntimeMetrics.pendingOutboxCount }} /
-              {{ store.state.memoryRuntimeMetrics.failedOutboxCount }}
+              {{ store.state.memoryOverview.counts.topics }} /
+              {{ store.state.memoryOverview.counts.activeClaims }}
             </span>
           </div>
           <div class="info-item">
-            <span class="info-k">Ingestions / Deduplicated:</span>
+            <span class="info-k">Corroborated / Contested Claims:</span>
             <span class="info-v mono">
-              {{ store.state.memoryRuntimeMetrics.ingestionCount }} /
-              {{ store.state.memoryRuntimeMetrics.deduplicatedCount }}
+              {{ store.state.memoryOverview.counts.corroboratedClaims }} /
+              {{ store.state.memoryOverview.counts.contestedClaims }}
             </span>
           </div>
           <div class="info-item">
-            <span class="info-k">Avg / Last Retrieval Latency:</span>
+            <span class="info-k">Active Synapses / Working Memory:</span>
             <span class="info-v mono">
-              {{ store.state.memoryRuntimeMetrics.avgRetrievalLatencyMs }}ms /
-              {{ store.state.memoryRuntimeMetrics.lastRetrievalLatencyMs }}ms
+              {{ store.state.memoryOverview.counts.synapses }} /
+              {{ store.state.memoryOverview.counts.workingMemoryCount }}
+            </span>
+          </div>
+          <div class="info-item">
+            <span class="info-k">Learning Jobs (Pending / Dead-Letter):</span>
+            <span class="info-v mono">
+              {{ store.state.memoryOverview.counts.pendingJobsCount }} /
+              {{ store.state.memoryOverview.counts.deadLetterJobsCount }}
+            </span>
+          </div>
+          <div class="info-item">
+            <span class="info-k">Pending Index Outbox / Events:</span>
+            <span class="info-v mono">
+              {{ store.state.memoryOverview.counts.pendingOutboxCount }} /
+              {{ store.state.memoryOverview.counts.learningEventsCount }}
             </span>
           </div>
         </div>

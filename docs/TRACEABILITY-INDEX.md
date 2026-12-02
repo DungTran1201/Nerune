@@ -194,13 +194,13 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `D-COM-002` | Deterministic Multi-Layer Prompt Composition | [`diagrams/companion/D-COM-002-prompt-composition.md`](../diagrams/companion/D-COM-002-prompt-composition.md) |
 | `D-COM-003` | Companion Chat Request & Closed-Loop Tool Execution | [`diagrams/companion/D-COM-003-chat-workflow.md`](../diagrams/companion/D-COM-003-chat-workflow.md) |
 | `D-COM-004` | Workspace Store Optimistic Mutation & Rollback | [`diagrams/companion/D-COM-004-store-state-rollback.md`](../diagrams/companion/D-COM-004-store-state-rollback.md) |
-| `D-DATA-001` | SQLite Companion & Identity Entity-Relationship Diagram | [`diagrams/data/D-DATA-001-companion-erd.md`](../diagrams/data/D-DATA-001-companion-erd.md) |
-| `D-DATA-002` | Memory Retrieval & Compression Data Flow | [`diagrams/data/D-DATA-002-memory-data-flow.md`](../diagrams/data/D-DATA-002-memory-data-flow.md) |
-| `D-DATA-003` | Local Persistence Ownership & Config Flow | [`diagrams/data/D-DATA-003-persistence-flow.md`](../diagrams/data/D-DATA-003-persistence-flow.md) |
-| `D-MEM-001` | Neural Memory Write Path, Deduplication, Conflict Resolution & Outbox Sequence | [`diagrams/data/D-MEM-001-memory-write-sequence.md`](../diagrams/data/D-MEM-001-memory-write-sequence.md) |
-| `D-MEM-002` | Hybrid Memory Read Path, Degraded Fallback & MemoryCapsule Compilation | [`diagrams/data/D-MEM-002-memory-read-hybrid-retrieval.md`](../diagrams/data/D-MEM-002-memory-read-hybrid-retrieval.md) |
-| `D-MEM-003` | Neuron Epistemic & Lifecycle State Machine | [`diagrams/data/D-MEM-003-neuron-lifecycle-state.md`](../diagrams/data/D-MEM-003-neuron-lifecycle-state.md) |
-| `D-MEM-004` | Neural Memory Graph ERD & Outbox Recovery Model | [`diagrams/data/D-MEM-004-neuron-synapse-graph-model.md`](../diagrams/data/D-MEM-004-neuron-synapse-graph-model.md) |
+| `D-DATA-001` | SQLite Companion & Autonomous Memory Engine ERD (Migration 005) | [`diagrams/data/D-DATA-001-companion-erd.md`](../diagrams/data/D-DATA-001-companion-erd.md) |
+| `D-DATA-002` | Autonomous Memory Retrieval & Context Composition Data Flow | [`diagrams/data/D-DATA-002-memory-data-flow.md`](../diagrams/data/D-DATA-002-memory-data-flow.md) |
+| `D-DATA-003` | Local Persistence Ownership, Read-Only Observatory & Vault Flow | [`diagrams/data/D-DATA-003-persistence-flow.md`](../diagrams/data/D-DATA-003-persistence-flow.md) |
+| `D-MEM-001` | Autonomous Memory Learning Pipeline, ChangeSet Validation & Index Outbox Sequence | [`diagrams/data/D-MEM-001-memory-write-sequence.md`](../diagrams/data/D-MEM-001-memory-write-sequence.md) |
+| `D-MEM-002` | Autonomous Hybrid Read Path, Policy Gate & Untrusted Capsule Compilation | [`diagrams/data/D-MEM-002-memory-read-hybrid-retrieval.md`](../diagrams/data/D-MEM-002-memory-read-hybrid-retrieval.md) |
+| `D-MEM-003` | Claim Trust, Lifecycle, Soft Forget Grace & Hard Forget State Machine | [`diagrams/data/D-MEM-003-neuron-lifecycle-state.md`](../diagrams/data/D-MEM-003-neuron-lifecycle-state.md) |
+| `D-MEM-004` | Migration 005 3-Tier Memory Schema, Observatory Projection & Recovery Model | [`diagrams/data/D-MEM-004-neuron-synapse-graph-model.md`](../diagrams/data/D-MEM-004-neuron-synapse-graph-model.md) |
 | `D-DEP-001` | Desktop Build, Governance & CI Deployment Pipeline | [`diagrams/deployment/D-DEP-001-desktop-deployment.md`](../diagrams/deployment/D-DEP-001-desktop-deployment.md) |
 | `D-DEP-002` | Desktop & Python Sidecar Runtime Resolution | [`diagrams/deployment/D-DEP-002-runtime-packaging.md`](../diagrams/deployment/D-DEP-002-runtime-packaging.md) |
 | `D-DES-001` | Electron Multi-Process Desktop Architecture | [`diagrams/desktop/D-DES-001-electron-process-architecture.md`](../diagrams/desktop/D-DES-001-electron-process-architecture.md) |
