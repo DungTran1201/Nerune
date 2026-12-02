@@ -11,7 +11,10 @@ import {
 } from "../repos/index.js";
 import { AutonomousRetrievalService } from "./autonomous-retrieval.service.js";
 import { ChangeSetValidator } from "./changeset-validator.service.js";
-import { LearningJobScheduler } from "./learning-job-scheduler.service.js";
+import {
+  LearningJobScheduler,
+  type EphemeralLlmConfigResolver,
+} from "./learning-job-scheduler.service.js";
 import { LocalIndexWorker } from "./local-index-worker.service.js";
 import { MemoryGovernanceService } from "./memory-governance.service.js";
 import { MemoryIntegrationService } from "./memory-integration.service.js";
@@ -126,6 +129,10 @@ export class AutonomousMemoryEngine {
 
   public setRuntimeGateway(gateway?: AIRuntimeGateway): void {
     this.scheduler.setRuntimeGateway(gateway);
+  }
+
+  public setLlmConfigResolver(resolver?: EphemeralLlmConfigResolver): void {
+    this.scheduler.setLlmConfigResolver(resolver);
   }
 
   public async stop(): Promise<void> {

@@ -301,9 +301,9 @@ export function resolveSubjectSlot(
     }
   }
 
-  // Polarity check on identical entity statements ("I love matcha" vs "I hate matcha")
+  // Polarity check on identical entity statements ("I love matcha" vs "I hate matcha", "Tôi thích matcha" vs "Tôi ghét matcha")
   const likeMatch = lower.match(
-    /\b(?:i|user)\s+(?:really\s+)?(love|loves|like|likes|enjoy|enjoys|hate|hates|dislike|dislikes|avoid|avoids)\s+([a-z0-9\s_-]{2,40})/i,
+    /(?:^|[^\p{L}\p{N}_])(?:i|user|tôi|mình|anh|em)\s+(?:really\s+|rất\s+|cực\s+|hay\s+|thường\s+)?(love|loves|like|likes|enjoy|enjoys|hate|hates|dislike|dislikes|avoid|avoids|thích(?:\s+uống|\s+ăn|\s+nhất)?|yêu\s+thích|mê|ghiền|ghét|không\s+thích)\s+([^\n.,;!?]{2,60})/iu,
   );
   if (likeMatch && likeMatch[1] && likeMatch[2]) {
     const verb = likeMatch[1].toLowerCase();
@@ -311,7 +311,9 @@ export function resolveSubjectSlot(
     const isNeg =
       verb.startsWith("hate") ||
       verb.startsWith("dislike") ||
-      verb.startsWith("avoid");
+      verb.startsWith("avoid") ||
+      verb.includes("ghét") ||
+      verb.includes("không thích");
     return {
       subjectKey: `${category}:sentiment:${obj}`,
       polarity: isNeg ? "negative" : "positive",

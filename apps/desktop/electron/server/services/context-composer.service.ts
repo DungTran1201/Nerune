@@ -143,10 +143,11 @@ export class ContextComposerService {
     const autonomousCapsule = this.retrieval.retrieve(userId, userMessage, {
       agentId: agent.id,
       conversationId: options?.conversationId,
-      topK: options?.memoryLimit ?? 6,
-      maxChars: options?.maxCapsuleChars ?? 1600,
+      topK: options?.memoryLimit ?? 8,
+      maxChars: options?.maxCapsuleChars ?? 1900,
       incognito: options?.incognito,
       memoryRetentionOverride: retentionEnabled,
+      includeCoreFallback: true,
     });
 
     const memoryCapsule =
@@ -283,7 +284,7 @@ export class ContextComposerService {
         .join("\n");
 
       sections.push(
-        `Available Tools and Capabilities:\n${toolsText}\n\nInvoke tools only when clearly needed for the user's request or a meaningful desktop/avatar action; respond directly to simple greetings or everyday conversation without unnecessary tool round-trips. When calling a tool, use the provided structured tool schemas rather than inventing tool output.`,
+        `Available Tools and Capabilities:\n${toolsText}\n\nInvoke tools only when clearly needed for the user's request or a meaningful desktop/avatar action; respond directly to simple greetings or everyday conversation without unnecessary tool round-trips. If the user memory vault context above already answers the user's question about their preferences/identity, answer directly without redundant memory_recall calls; if you do call memory_recall once and it returns exhausted/empty, do not repeat the call. When calling a tool, use the provided structured tool schemas rather than inventing tool output.`,
       );
     }
 

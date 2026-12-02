@@ -55,10 +55,69 @@ _LEARNING_SKILL_RE = re.compile(
     re.IGNORECASE,
 )
 
+_FAV_ATTR_ALIASES: dict[str, str] = {
+    "đồ uống": "drink",
+    "thức uống": "drink",
+    "nước uống": "drink",
+    "drink": "drink",
+    "beverage": "drink",
+    "món ăn": "food",
+    "món": "food",
+    "thức ăn": "food",
+    "đồ ăn": "food",
+    "food": "food",
+    "dish": "food",
+    "màu": "color",
+    "màu sắc": "color",
+    "color": "color",
+    "nhạc": "music",
+    "bài hát": "music",
+    "music": "music",
+    "phim": "movie",
+    "movie": "movie",
+    "sách": "book",
+    "book": "book",
+    "game": "game",
+    "trò chơi": "game",
+    "thể thao": "sport",
+    "môn thể thao": "sport",
+    "sport": "sport",
+}
+
+_DRINK_HINT_RE = re.compile(
+    r"\b(?:uống|đồ\s+uống|thức\s+uống|nước|cà\s+phê|cafe|coffee|trà(?:\s+sữa)?|tea|matcha|latte|espresso|americano|cappuccino|bạc\s+xỉu|sinh\s+tố|nước\s+ép|juice|smoothie|soda|bia|rượu|milk)\b",
+    re.IGNORECASE,
+)
+
+_TRAILING_QUESTION_TAG_RE = re.compile(
+    r",?\s*(?:bạn\s+(?:thấy|nghĩ)\s+(?:sao|thế\s+nào)|còn\s+bạn(?:\s+thì\s+sao)?|bạn\s+có\s+thích\s+không|đúng\s+không|nhỉ|nhé|what\s+about\s+you|how\s+about\s+you|right)\s*\?*$",
+    re.IGNORECASE,
+)
+
+_INTERROGATIVE_CLAUSE_RE = re.compile(
+    r"^(?:what|who|where|when|why|how|which|do\s+you|did\s+you|can\s+you|could\s+you|would\s+you|are\s+you|is\s+my|bạn\s+(?:có\s+)?(?:biết|nhớ)|(?:sở\s+thích|đồ\s+uống|thức\s+uống|tên|mục\s+tiêu)\s+.*\b(?:là\s+gì|nào)\b)",
+    re.IGNORECASE,
+)
+
+_CLAUSE_SPLIT_RE = re.compile(
+    r"(?<=[.!?;])\s+|\n+|,?\s+(?:and|và)\s+(?=(?:i\b|i'm\b|my\b|tôi\b|mình\b|anh\b|em\b|sở\s+thích|đồ\s+uống|thức\s+uống|món\b|tên\b|mỗi\b|every\b|please\b|always\b|remember\b|note\b|don't\b|do\s+not\b|đừng\b|mục\s+tiêu\b|hãy\b))|,\s+(?=(?:i\b|i'm\b|my\b|tôi\b|mình\b|anh\b|em\b|sở\s+thích|đồ\s+uống|thức\s+uống|món\b|tên\b|mỗi\b|every\b|remember\b|note\b|mục\s+tiêu\b|bạn\s+thấy|còn\s+bạn|what\s+about))",
+    re.IGNORECASE,
+)
+
+_VN_FAVORITE_ATTR_RE = re.compile(
+    r"(?:đồ\s+uống|thức\s+uống|nước\s+uống|món\s+ăn|món|thức\s+ăn|đồ\s+ăn|màu\s+sắc|màu|nhạc|bài\s+hát|phim|sách|game|trò\s+chơi|môn\s+thể\s+thao|thể\s+thao)\s+(?:yêu\s+thích|khoái\s+khẩu|(?:mà\s+)?(?:tôi|mình|anh|em)\s+(?:rất\s+)?thích(?:\s+nhất)?|hay\s+(?:uống|ăn|nghe|xem|chơi)\s+nhất)(?:\s+của\s+(?:tôi|mình|anh|em))?(?:\s+là|\s*:)?\s+([^.!?\n]{2,140})",
+    re.IGNORECASE,
+)
+
+_EN_X_IS_FAVORITE_RE = re.compile(
+    r"^([^.!?\n]{2,80}?)\s+is\s+my\s+favorite\s+([a-z0-9_-]{2,40})(?:\s|$)",
+    re.IGNORECASE,
+)
+
 _RULE_EXTRACTORS: list[tuple[re.Pattern[str], str, str, str | None, float, float]] = [
     (
         re.compile(
-            r"\b(?:my\s+name\s+is|call\s+me|tên\s+(?:tôi|mình)\s+là)\s+([^.!?\n]{2,80})",
+            r"\b(?:my\s+name\s+is|call\s+me|tên\s+(?:của\s+)?(?:tôi|mình|anh|em)\s+là)\s+([^.!?\n]{2,80})",
             re.IGNORECASE,
         ),
         "identity",
@@ -69,7 +128,7 @@ _RULE_EXTRACTORS: list[tuple[re.Pattern[str], str, str, str | None, float, float
     ),
     (
         re.compile(
-            r"\b(?:i\s+(?:live|reside)\s+in|i\s+moved\s+to|(?:tôi|mình)\s+(?:sống|ở|chuyển\s+vào)\s+(?:tại\s+)?)([^.!?\n]{2,100})",
+            r"\b(?:i\s+(?:live|reside)\s+in|i\s+moved\s+to|(?:tôi|mình|anh|em)\s+(?:sống|ở|chuyển\s+(?:vào|ra|đến|tới))\s+(?:tại\s+)?)([^.!?\n]{2,100})",
             re.IGNORECASE,
         ),
         "identity",
@@ -80,7 +139,7 @@ _RULE_EXTRACTORS: list[tuple[re.Pattern[str], str, str, str | None, float, float
     ),
     (
         re.compile(
-            r"\b(?:i\s+work\s+as|my\s+(?:job|role|profession)\s+is|(?:tôi|mình)\s+làm\s+nghề)\s+([^.!?\n]{2,100})",
+            r"\b(?:i\s+work\s+as|my\s+(?:job|role|profession)\s+is|(?:tôi|mình|anh|em)\s+làm\s+(?:nghề|công\s+việc))\s+([^.!?\n]{2,100})",
             re.IGNORECASE,
         ),
         "identity",
@@ -91,7 +150,7 @@ _RULE_EXTRACTORS: list[tuple[re.Pattern[str], str, str, str | None, float, float
     ),
     (
         re.compile(
-            r"\b(?:i\s+am\s+allergic\s+to|please\s+(?:never|do\s+not|don't)|always\s+avoid|đừng\s+bao\s+giờ)\s+([^.!?\n]{2,140})",
+            r"\b(?:i\s+am\s+allergic\s+to|(?:tôi|mình)\s+(?:bị\s+)?dị\s+ứng\s+(?:với\s+)?|please\s+(?:never|do\s+not|don't)|always\s+avoid|đừng\s+bao\s+giờ)\s+([^.!?\n]{2,140})",
             re.IGNORECASE,
         ),
         "constraint",
@@ -113,18 +172,29 @@ _RULE_EXTRACTORS: list[tuple[re.Pattern[str], str, str, str | None, float, float
     ),
     (
         re.compile(
-            r"\b(?:i\s+(?:now\s+)?(?:really\s+)?(?:prefer|love|like|enjoy|hate|dislike)|(?:tôi|mình)\s+(?:rất\s+)?(?:thích|yêu\s+thích|ghét))\s+([^.!?\n]{2,140})",
+            r"(?:sở\s+thích(?:\s+chính|\s+của\s+(?:tôi|mình|anh|em))?(?:\s+của\s+(?:tôi|mình|anh|em))?\s+(?:là|:)|(?:tôi|mình|anh|em)\s+có\s+sở\s+thích\s+(?:là\s+)?|my\s+hobb(?:y|ies)\s+(?:is|are|include))\s*([^.!?\n]{2,160})",
+            re.IGNORECASE,
+        ),
+        "preference",
+        "preference.hobby",
+        None,
+        0.91,
+        0.82,
+    ),
+    (
+        re.compile(
+            r"\b(?:i\s+(?:now\s+)?(?:really\s+)?(?:prefer|love|like|enjoy|hate|dislike)|(?:tôi|mình|anh|em)\s+(?:rất\s+|cực\s+|hay\s+|thường\s+)?(?:thích(?:\s+nhất)?|yêu\s+thích|mê|ghiền|thích\s+uống|hay\s+uống|thích\s+ăn|hay\s+ăn|ghét|không\s+thích))\s+([^.!?\n]{2,140})",
             re.IGNORECASE,
         ),
         "preference",
         "preference.general",
         None,
         0.88,
-        0.74,
+        0.76,
     ),
     (
         re.compile(
-            r"\b(?:my\s+goal\s+is|i\s+(?:am\s+building|want\s+to\s+build|plan\s+to|aim\s+to)|mục\s+tiêu\s+của\s+(?:tôi|mình)\s+là)\s+([^.!?\n]{3,160})",
+            r"\b(?:my\s+goal\s+is|i\s+(?:am\s+building|want\s+to\s+build|plan\s+to|aim\s+to)|mục\s+tiêu\s+của\s+(?:tôi|mình|anh|em)\s+là)\s+([^.!?\n]{3,160})",
             re.IGNORECASE,
         ),
         "goal",
@@ -135,7 +205,7 @@ _RULE_EXTRACTORS: list[tuple[re.Pattern[str], str, str, str | None, float, float
     ),
     (
         re.compile(
-            r"\b(?:every\s+(?:morning|day|evening|night|week)|i\s+usually|mỗi\s+(?:sáng|ngày|tối))\s+([^.!?\n]{3,140})",
+            r"\b(?:every\s+(?:morning|day|evening|night|week)|i\s+usually|mỗi\s+(?:sáng|ngày|tối)|(?:tôi|mình)\s+thường\s+(?:xuyên\s+)?)\s+([^.!?\n]{3,140})",
             re.IGNORECASE,
         ),
         "habit",
@@ -157,7 +227,7 @@ _RULE_EXTRACTORS: list[tuple[re.Pattern[str], str, str, str | None, float, float
     ),
     (
         re.compile(
-            r"\b(?:remember\s+that|note\s+that|hãy\s+nhớ\s+rằng)\s+([^.!?\n]{4,200})",
+            r"\b(?:remember\s+that|note\s+that|hãy\s+nhớ\s+rằng|nhớ\s+giúp\s+(?:tôi|mình)\s+là)\s+([^.!?\n]{4,200})",
             re.IGNORECASE,
         ),
         "fact",
@@ -248,9 +318,15 @@ class MemoryAttentionRouter:
             f"{t.canonicalKey} ({t.label})" for t in req.activeTopicsSummary[:30]
         )
         system_prompt = (
-            "You are a stateless MemoryAttentionRouter. Classify the conversation turn into JSON "
-            "matching MemoryRouteResult: decision in ['discard','working_memory','changeset','conversational_forget']. "
-            "Never fabricate facts; every claimOp MUST quote a verbatim evidenceExcerpt from userUtterance. "
+            "You are a stateless MemoryAttentionRouter for a personal AI companion. "
+            "Classify the user turn into JSON with top-level keys: decision ('discard'|'working_memory'|'changeset'|'conversational_forget'), "
+            "and when decision=='changeset', provide changeSet:{claimOps:[...], synapseOps:[...]}. "
+            "Each claimOp MUST contain: operation ('create'|'reinforce'|'supersede'|'retract'), topicCanonicalKey (ascii dotted key like 'preference.favorite.drink', 'preference.hobby', 'identity.name'), "
+            "topicLabel, domainKind ('identity'|'preference'|'fact'|'habit'|'goal'|'constraint'|'relationship'|'skill_context'|'episode'), "
+            "subjectSlot (nullable string e.g. 'favorite:drink'), statement (concise durable fact in user's language or clear canonical phrasing), "
+            "proposedVisibilityScope ('user_global'), privacyClassification ('standard'|'sensitive'), confidence (0..1), importance (0..1), salienceScore (0..1), "
+            "and evidenceExcerpt (exact verbatim substring from userUtterance). "
+            "Ignore pure questions asking what you remember. Extract hobbies, favorite drinks, foods, habits, and personal facts even in Vietnamese or casual phrasing. "
             f"Provenance is fixed to '{req.provenanceSource}'. "
             f"Existing topics to reuse when applicable: [{topics_hint}]. "
             "Return ONLY valid JSON."
@@ -272,7 +348,7 @@ class MemoryAttentionRouter:
                 messages=[ChatMessageItem(role="user", content=user_payload)],
                 temperature=0.0,
                 max_tokens=900,
-                timeout_sec=55.0,
+                timeout_sec=20.0,
                 base_url=req.llmConfig.baseUrl,
             ),
             stream=False,
@@ -287,9 +363,29 @@ class MemoryAttentionRouter:
             data["changeSet"]["userId"] = req.userId
             data["changeSet"].setdefault("changesetId", f"cs_{uuid.uuid4().hex[:12]}")
             data["changeSet"].setdefault("idempotencyKey", f"turn:{req.messageId}")
+            valid_domains = {
+                "identity",
+                "preference",
+                "fact",
+                "habit",
+                "goal",
+                "constraint",
+                "relationship",
+                "skill_context",
+                "episode",
+            }
             for op in data["changeSet"].get("claimOps", []):
                 # Sidecar cannot escalate provenance beyond what TS Control Plane supplied
                 op["provenanceSource"] = req.provenanceSource
+                op.setdefault("proposedVisibilityScope", "user_global")
+                op.setdefault("privacyClassification", "standard")
+                op.setdefault("confidence", 0.88)
+                op.setdefault("importance", 0.78)
+                op.setdefault("salienceScore", 0.78)
+                if not op.get("evidenceExcerpt"):
+                    op["evidenceExcerpt"] = req.userUtterance[:120]
+                if op.get("domainKind") not in valid_domains:
+                    op["domainKind"] = "fact"
         return MemoryRouteResultPayload.model_validate(data)
 
     def _route_deterministic(
@@ -319,19 +415,79 @@ class MemoryAttentionRouter:
 
         clauses = [
             c.strip()
-            for c in re.split(
-                r"(?<=[.!?;])\s+|\n+|,?\s+(?:and|và)\s+(?=(?:i\b|i'm\b|my\b|tôi\b|mình\b|tên\b|mỗi\b|every\b|please\b|always\b|remember\b|note\b|don't\b|do\s+not\b|đừng\b|mục\s+tiêu\b|hãy\b))",
-                cleaned,
-                flags=re.IGNORECASE,
-            )
+            for c in _CLAUSE_SPLIT_RE.split(cleaned)
             if c.strip()
         ]
         claim_ops: list[dict[str, Any]] = []
         synapse_ops: list[dict[str, Any]] = []
         seen_statements: set[str] = set()
 
-        for clause in clauses:
-            if clause.endswith("?") and "remember that" not in clause.lower():
+        for raw_clause in clauses:
+            clause = _TRAILING_QUESTION_TAG_RE.sub("", raw_clause).strip(" ,")
+            if not clause:
+                continue
+            if (
+                clause.endswith("?") or _INTERROGATIVE_CLAUSE_RE.match(clause)
+            ) and "remember that" not in clause.lower() and "hãy nhớ rằng" not in clause.lower():
+                continue
+
+            # 0a. Vietnamese favorite category ("Đồ uống yêu thích của tôi là ...", "Đồ uống tôi thích nhất là ...")
+            vn_fav = _VN_FAVORITE_ATTR_RE.search(clause)
+            if vn_fav:
+                raw_attr = re.sub(r"\s+", " ", clause[:vn_fav.start(1)].lower())
+                fav_attr = "general"
+                for k, v in _FAV_ATTR_ALIASES.items():
+                    if k in raw_attr:
+                        fav_attr = v
+                        break
+                key = clause.lower()
+                if key not in seen_statements:
+                    seen_statements.add(key)
+                    topic_key = f"preference.favorite.{fav_attr}"
+                    claim_ops.append(
+                        {
+                            "operation": "create",
+                            "topicCanonicalKey": topic_key,
+                            "topicLabel": topic_key.replace(".", ": ").title(),
+                            "domainKind": "preference",
+                            "subjectSlot": f"favorite:{fav_attr}",
+                            "statement": clause[:800],
+                            "provenanceSource": req.provenanceSource,
+                            "proposedVisibilityScope": "user_global",
+                            "privacyClassification": "standard",
+                            "confidence": 0.93,
+                            "importance": 0.84,
+                            "salienceScore": 0.85,
+                            "evidenceExcerpt": clause[:500],
+                        }
+                    )
+                continue
+
+            # 0b. English "<value> is my favorite <attr>"
+            en_x_fav = _EN_X_IS_FAVORITE_RE.search(clause)
+            if en_x_fav:
+                fav_attr = _slug(en_x_fav.group(2))
+                key = clause.lower()
+                if key not in seen_statements:
+                    seen_statements.add(key)
+                    topic_key = f"preference.favorite.{fav_attr}"
+                    claim_ops.append(
+                        {
+                            "operation": "create",
+                            "topicCanonicalKey": topic_key,
+                            "topicLabel": topic_key.replace(".", ": ").title(),
+                            "domainKind": "preference",
+                            "subjectSlot": f"favorite:{fav_attr}",
+                            "statement": clause[:800],
+                            "provenanceSource": req.provenanceSource,
+                            "proposedVisibilityScope": "user_global",
+                            "privacyClassification": "standard",
+                            "confidence": 0.92,
+                            "importance": 0.82,
+                            "salienceScore": 0.82,
+                            "evidenceExcerpt": clause[:500],
+                        }
+                    )
                 continue
 
             # 1. Skill switch / primary focus update ("switched to using Python mainly for Data Engineering")
@@ -433,8 +589,16 @@ class MemoryAttentionRouter:
                 slot = fixed_slot
                 if domain_kind == "preference" and base_topic == "preference.favorite":
                     fav_attr = _slug(m.group(1))
+                    fav_attr = _FAV_ATTR_ALIASES.get(fav_attr, fav_attr)
                     topic_key = f"preference.favorite.{fav_attr}"
                     slot = f"favorite:{fav_attr}"
+                elif (
+                    domain_kind == "preference"
+                    and base_topic == "preference.general"
+                    and _DRINK_HINT_RE.search(clause)
+                ):
+                    topic_key = "preference.favorite.drink"
+                    slot = None
 
                 op_kind = (
                     "supersede"

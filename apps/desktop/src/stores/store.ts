@@ -119,6 +119,7 @@ export interface AppState {
   chatSending: boolean;
   chatError: string | null;
   activeChatRequestId: string | null;
+  activeToolStatus: string | null;
   lastChatPrompt: string | null;
   pendingToolConfirmations: ToolConfirmationPending[];
   // UI Layout state
@@ -369,6 +370,7 @@ const state = reactive<AppState>({
   chatSending: false,
   chatError: null,
   activeChatRequestId: null,
+  activeToolStatus: null,
   lastChatPrompt: null,
   pendingToolConfirmations: [],
   memoryGraphPreferences: {
@@ -1794,6 +1796,7 @@ export function useAppStore() {
     state.lastChatPrompt = content;
     state.chatSending = true;
     state.chatError = null;
+    state.activeToolStatus = null;
 
     const requestId = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     state.activeChatRequestId = requestId;
@@ -1865,7 +1868,23 @@ export function useAppStore() {
                 data?.kind === "text_delta" &&
                 data.text
               ) {
+                state.activeToolStatus = null;
                 assistantBubble.content += String(data.text);
+              } else if (ev === "delta" && data?.kind === "tool_status") {
+                const toolName = String(data?.toolName || "");
+                const isRecall =
+                  toolName === "memory_recall" ||
+                  toolName === "tool_memory_recall";
+                if (data?.toolStatus === "executing") {
+                  state.activeToolStatus = isRecall
+                    ? "Recalling from neural memory"
+                    : `Running ${toolName || "tool"}`;
+                } else if (
+                  data?.toolStatus === "completed" ||
+                  data?.toolStatus === "failed"
+                ) {
+                  state.activeToolStatus = null;
+                }
               } else if (ev === "tool_confirmation_required") {
                 state.pendingToolConfirmations =
                   data?.pendingConfirmations || [];
@@ -1940,6 +1959,7 @@ export function useAppStore() {
       localConversationMessages.set(currentConvId, [...state.messages]);
       activeChatAbortController = null;
       state.activeChatRequestId = null;
+      state.activeToolStatus = null;
       state.chatSending = false;
     }
   }

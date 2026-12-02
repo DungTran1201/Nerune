@@ -16,6 +16,26 @@ import type { WorkingMemoryService } from "./working-memory.service.js";
 
 const logger = createLogger("LearningJobScheduler");
 
+export type EphemeralLlmConfigResolver = (
+  userId: string,
+  agentId?: string | null,
+) => MemoryRouteLlmConfigDTO | null;
+
+function shouldAttemptEphemeralLlm(
+  utterance: string,
+  localDecision: MemoryRouteResultPayload,
+): boolean {
+  if (localDecision.decision !== "discard") return false;
+  if (localDecision.discardReason === "greeting_filler") return false;
+  const trimmed = utterance.trim();
+  if (trimmed.length < 10) return false;
+  // Pure single-sentence question ("Sở thích của tôi là gì?") is a query, not new knowledge
+  if (trimmed.endsWith("?") && !/[.!;\n]/.test(trimmed.slice(0, -1))) {
+    return false;
+  }
+  return true;
+}
+
 export interface EnqueueTurnLearningInput {
   userId: string;
   conversationId: string;
@@ -41,10 +61,15 @@ export class LearningJobScheduler {
     private readonly integration: MemoryIntegrationService,
     private readonly governance: MemoryGovernanceService,
     private runtimeGateway?: AIRuntimeGateway,
+    private llmConfigResolver?: EphemeralLlmConfigResolver,
   ) {}
 
   public setRuntimeGateway(gateway?: AIRuntimeGateway): void {
     this.runtimeGateway = gateway;
+  }
+
+  public setLlmConfigResolver(resolver?: EphemeralLlmConfigResolver): void {
+    this.llmConfigResolver = resolver;
   }
 
   public enqueueTurn(input: EnqueueTurnLearningInput): {
@@ -166,17 +191,34 @@ export class LearningJobScheduler {
         .listTopics(job.userId, 30)
         .map((t) => ({ canonicalKey: t.canonicalKey, label: t.label }));
 
-      const routeReq = {
+      const utterance = parsed.userUtterance || "";
+      const baseRouteReq = {
         userId: job.userId,
         agentId: job.agentId,
         conversationId: job.conversationId,
         messageId: job.messageId,
         provenanceSource: job.provenanceSource,
         sensitiveMemoryPolicy: policy.sensitiveMemoryPolicy,
-        userUtterance: parsed.userUtterance || "",
+        userUtterance: utterance,
         assistantReply: parsed.assistantReply ?? null,
         activeTopicsSummary,
-        llmConfig: parsed.llmConfig ?? null,
+      };
+
+      const localDet = routeMemoryTurnLocal({
+        ...baseRouteReq,
+        requestId: job.id,
+      });
+
+      const resolvedLlmConfig =
+        parsed.llmConfig ??
+        (this.runtimeGateway?.routeMemoryTurn &&
+        shouldAttemptEphemeralLlm(utterance, localDet)
+          ? (this.llmConfigResolver?.(job.userId, job.agentId) ?? null)
+          : null);
+
+      const routeReq = {
+        ...baseRouteReq,
+        llmConfig: resolvedLlmConfig,
       };
 
       let routed: MemoryRouteResultPayload;
@@ -190,16 +232,10 @@ export class LearningJobScheduler {
               reason: sidecarErr?.message || "Sidecar routeMemoryTurn failed",
             },
           });
-          routed = routeMemoryTurnLocal({
-            ...routeReq,
-            requestId: job.id,
-          });
+          routed = localDet;
         }
       } else {
-        routed = routeMemoryTurnLocal({
-          ...routeReq,
-          requestId: job.id,
-        });
+        routed = localDet;
       }
 
       if (this.stopping) return;

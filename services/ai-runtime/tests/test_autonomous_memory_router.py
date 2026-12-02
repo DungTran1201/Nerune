@@ -257,3 +257,54 @@ def test_runtime_manager_dispatches_memory_route_request() -> None:
         await mgr.router.aclose()
 
     asyncio.run(_run())
+
+
+def test_attention_router_extracts_vietnamese_hobbies_drinks_and_skips_trailing_questions() -> None:
+    router = MemoryAttentionRouter()
+
+    async def _run() -> None:
+        r_hobby = await router.route_turn(
+            _make_req(
+                messageId="msg_vn_hobby",
+                userUtterance="Sở thích của tôi là đọc sách và nghe nhạc lo-fi.",
+            )
+        )
+        assert r_hobby["decision"] == "changeset"
+        assert r_hobby["changeSet"]["claimOps"][0]["domainKind"] == "preference"
+        assert r_hobby["changeSet"]["claimOps"][0]["topicCanonicalKey"] == "preference.hobby"
+
+        r_drink = await router.route_turn(
+            _make_req(
+                messageId="msg_vn_drink",
+                userUtterance="Đồ uống tôi thích nhất là trà sữa matcha, bạn thấy sao?",
+            )
+        )
+        assert r_drink["decision"] == "changeset"
+        op = r_drink["changeSet"]["claimOps"][0]
+        assert op["topicCanonicalKey"] == "preference.favorite.drink"
+        assert op["subjectSlot"] == "favorite:drink"
+        assert "trà sữa matcha" in op["statement"].lower()
+        assert "bạn thấy sao" not in op["statement"].lower()
+
+        r_habit_drink = await router.route_turn(
+            _make_req(
+                messageId="msg_vn_cafe",
+                userUtterance="Mình hay uống cà phê sữa đá vào buổi sáng.",
+            )
+        )
+        assert r_habit_drink["decision"] == "changeset"
+        assert (
+            r_habit_drink["changeSet"]["claimOps"][0]["topicCanonicalKey"]
+            == "preference.favorite.drink"
+        )
+
+        # Pure questions asking back must NOT be stored as claims
+        r_query = await router.route_turn(
+            _make_req(
+                messageId="msg_vn_q",
+                userUtterance="Đồ uống tôi thích là gì?",
+            )
+        )
+        assert r_query["decision"] == "discard"
+
+    asyncio.run(_run())

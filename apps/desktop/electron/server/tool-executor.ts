@@ -204,12 +204,14 @@ export class ToolExecutor {
             agentId,
             conversationId,
             topK: limit,
-            maxChars: 1600,
+            maxChars: 1900,
+            includeCoreFallback: true,
           },
         );
         return {
           query,
           count: capsule.scoredClaims.length,
+          exhausted: true,
           blockedByPolicy: capsule.blockedByPolicy,
           capsule: capsule.compiledText,
           conflictWarnings: capsule.conflictWarnings,

@@ -55,6 +55,157 @@ export interface AutonomousRetrieveOptions {
   incognito?: boolean;
   memoryRetentionOverride?: boolean;
   includeWorkingMemory?: boolean;
+  includeCoreFallback?: boolean;
+}
+
+const INTENT_EXPANSION_CLUSTERS: Array<{
+  trigger: RegExp;
+  domains: Array<MemoryTopicDTO["domainKind"]>;
+  synonyms: string[];
+}> = [
+  {
+    trigger:
+      /(?:đồ\s+uống|thức\s+uống|nước\s+uống|uống(?:\s+gì)?|drink|drinks|beverage|beverages|coffee|cà\s+phê|cafe|tea|trà|matcha|latte|thirst)/iu,
+    domains: ["preference", "habit", "constraint"],
+    synonyms: [
+      "drink",
+      "beverage",
+      "uống",
+      "cà phê",
+      "coffee",
+      "trà",
+      "trà sữa",
+      "tea",
+      "matcha",
+      "latte",
+      "espresso",
+      "americano",
+      "bạc xỉu",
+      "juice",
+      "milk",
+      "smoothie",
+      "favorite",
+    ],
+  },
+  {
+    trigger:
+      /(?:đồ\s+ăn|thức\s+ăn|món\s+ăn|món(?:\s+gì)?|ăn(?:\s+gì)?|food|eat|meal|dish|cuisine)/iu,
+    domains: ["preference", "habit", "constraint"],
+    synonyms: [
+      "food",
+      "dish",
+      "meal",
+      "ăn",
+      "món",
+      "phở",
+      "bún",
+      "cơm",
+      "ramen",
+      "favorite",
+    ],
+  },
+  {
+    trigger:
+      /(?:sở\s+thích|thích\s+(?:gì|làm\s+gì)|yêu\s+thích|khoái|hobb(?:y|ies)|interests?|prefer(?:ence|ences)?|favorite|what\s+do\s+i\s+(?:like|love|enjoy))/iu,
+    domains: ["preference", "habit"],
+    synonyms: [
+      "hobby",
+      "preference",
+      "favorite",
+      "sở thích",
+      "thích",
+      "yêu",
+      "mê",
+      "ghiền",
+      "uống",
+      "drink",
+      "coffee",
+      "tea",
+      "book",
+      "music",
+      "game",
+    ],
+  },
+  {
+    trigger:
+      /(?:bạn\s+(?:có\s+)?nhớ\s+gì|biết\s+gì\s+về\s+(?:tôi|mình)|tôi\s+là\s+ai|tên\s+(?:của\s+)?(?:tôi|mình)|what\s+do\s+you\s+(?:remember|know)\s+about\s+me|who\s+am\s+i|about\s+me)/iu,
+    domains: [
+      "identity",
+      "preference",
+      "constraint",
+      "habit",
+      "goal",
+      "relationship",
+    ],
+    synonyms: [
+      "identity",
+      "preference",
+      "favorite",
+      "hobby",
+      "name",
+      "tên",
+      "thích",
+      "sống",
+      "work",
+    ],
+  },
+  {
+    trigger:
+      /(?:dị\s+ứng|tránh|kiêng|không\s+ăn|không\s+uống|allergic|allergy|avoid|never\s+suggest)/iu,
+    domains: ["constraint"],
+    synonyms: ["allergic", "avoid", "dị ứng", "tránh", "đừng"],
+  },
+];
+
+function expandQueryWithDomainIntents(trimmedQuery: string): {
+  rawTokens: string[];
+  expandedTokens: string[];
+  boostDomains: Set<MemoryTopicDTO["domainKind"]>;
+  isBroadProfileQuery: boolean;
+  expandedFtsQuery: string;
+  expandedSemanticQuery: string;
+} {
+  const rawTokens = tokenizeQuery(trimmedQuery);
+  const expandedSet = new Set<string>(rawTokens);
+  const boostDomains = new Set<MemoryTopicDTO["domainKind"]>();
+  let isBroadProfileQuery = false;
+
+  if (trimmedQuery) {
+    if (
+      /(?:nhớ\s+gì|biết\s+gì\s+về|about\s+me|who\s+am\s+i|sở\s+thích|what\s+do\s+i\s+(?:like|love|enjoy))/iu.test(
+        trimmedQuery,
+      )
+    ) {
+      isBroadProfileQuery = true;
+    }
+
+    for (const cluster of INTENT_EXPANSION_CLUSTERS) {
+      if (cluster.trigger.test(trimmedQuery)) {
+        for (const d of cluster.domains) boostDomains.add(d);
+        for (const syn of cluster.synonyms) {
+          for (const tok of tokenizeQuery(syn)) {
+            expandedSet.add(tok);
+          }
+        }
+      }
+    }
+  }
+
+  const expandedTokens = Array.from(expandedSet).slice(0, 28);
+  const expandedFtsQuery = expandedTokens.join(" ");
+  const expandedSemanticQuery =
+    expandedTokens.length > rawTokens.length
+      ? `${trimmedQuery} ${expandedTokens.join(" ")}`
+      : trimmedQuery;
+
+  return {
+    rawTokens,
+    expandedTokens,
+    boostDomains,
+    isBroadProfileQuery,
+    expandedFtsQuery,
+    expandedSemanticQuery,
+  };
 }
 
 function tokenizeQuery(text: string): string[] {
@@ -221,12 +372,14 @@ export class AutonomousRetrievalService {
       candidates.map((c) => [c.id, c]),
     );
 
-    // 3. FTS5 BM25 + token-overlap lexical scoring
+    // 3. FTS5 BM25 + token-overlap lexical scoring (with bilingual VI/EN intent expansion)
     const ftsScores = new Map<string, number>();
     const trimmedQuery = query.trim();
-    if (trimmedQuery) {
+    const intent = expandQueryWithDomainIntents(trimmedQuery);
+    const ftsInput = intent.expandedFtsQuery || trimmedQuery;
+    if (ftsInput) {
       try {
-        const ftsRows = this.topicClaimRepo.searchFts(userId, trimmedQuery, 60);
+        const ftsRows = this.topicClaimRepo.searchFts(userId, ftsInput, 60);
         for (const row of ftsRows) {
           // SQLite FTS5 bm25() returns negative scores for stronger matches
           const normRank =
@@ -244,14 +397,23 @@ export class AutonomousRetrievalService {
       }
     }
 
-    const queryTokens = tokenizeQuery(trimmedQuery);
+    const rawQueryTokens = intent.rawTokens;
+    const expandedQueryTokens = intent.expandedTokens;
     const lexicalScores = new Map<string, number>();
     for (const c of candidates) {
       const topic = topicMap.get(c.topicId);
-      const tokenOverlap = scoreLexicalTokens(
-        queryTokens,
-        [topic?.label || "", c.statement, c.subjectSlot || ""].join(" "),
-      );
+      const targetStr = [
+        topic?.label || "",
+        topic?.canonicalKey || "",
+        c.statement,
+        c.subjectSlot || "",
+      ].join(" ");
+      const directOverlap = scoreLexicalTokens(rawQueryTokens, targetStr);
+      const expandedOverlap =
+        expandedQueryTokens.length > rawQueryTokens.length
+          ? scoreLexicalTokens(expandedQueryTokens, targetStr)
+          : directOverlap;
+      const tokenOverlap = Math.max(directOverlap, expandedOverlap * 0.9);
       const fts = ftsScores.get(c.id) ?? 0;
       const combinedLex =
         fts > 0 ? Math.min(1, 0.55 * fts + 0.55 * tokenOverlap) : tokenOverlap;
@@ -263,7 +425,9 @@ export class AutonomousRetrievalService {
     let semanticAvailable = Boolean(trimmedQuery);
     if (trimmedQuery && candidates.length > 0) {
       try {
-        const queryVec = computeDeterministicEmbedding(trimmedQuery);
+        const queryVec = computeDeterministicEmbedding(
+          intent.expandedSemanticQuery || trimmedQuery,
+        );
         const ids = candidates.map((c) => c.id);
         if (ids.length <= 250) {
           const rows = this.db
@@ -497,8 +661,30 @@ export class AutonomousRetrievalService {
       const gInfo = graphScores.get(c.id);
       const graph = gInfo?.score ?? 0;
       const hopDistance = gInfo?.hopDistance ?? 0;
+      const topic = topicMap.get(c.topicId) ?? null;
 
-      if (hasQuery && lex === 0 && sem < 0.18 && graph < 0.05) {
+      let domainBoost = 0;
+      if (topic && intent.boostDomains.has(topic.domainKind)) {
+        domainBoost = c.trustState === "corroborated" ? 0.24 : 0.12;
+      } else if (
+        intent.isBroadProfileQuery &&
+        topic &&
+        (topic.domainKind === "identity" ||
+          topic.domainKind === "preference" ||
+          topic.domainKind === "constraint" ||
+          topic.domainKind === "habit") &&
+        c.trustState === "corroborated"
+      ) {
+        domainBoost = 0.2;
+      }
+
+      if (
+        hasQuery &&
+        lex === 0 &&
+        sem < 0.18 &&
+        graph < 0.05 &&
+        domainBoost === 0
+      ) {
         continue;
       }
 
@@ -513,7 +699,8 @@ export class AutonomousRetrievalService {
             wGraph * graph +
             wTrust * trustWeighted +
             wImp * c.importance +
-            wRec * recency) *
+            wRec * recency +
+            domainBoost) *
             10000,
         ) / 10000;
 
@@ -522,6 +709,7 @@ export class AutonomousRetrievalService {
       const reasons: string[] = [];
       if (lex > 0) reasons.push(`lexical=${lex.toFixed(2)}`);
       if (sem > 0.15) reasons.push(`semantic=${sem.toFixed(2)}`);
+      if (domainBoost > 0) reasons.push(`domain=${domainBoost.toFixed(2)}`);
       if (graph > 0) {
         reasons.push(
           `graph(${gInfo?.viaType || "edge"},hop=${hopDistance})=${graph.toFixed(2)}`,
@@ -531,7 +719,7 @@ export class AutonomousRetrievalService {
 
       scored.push({
         claim: c,
-        topic: topicMap.get(c.topicId) ?? null,
+        topic,
         scoreBreakdown: {
           lexicalScore: lex,
           semanticScore: sem,
@@ -549,6 +737,63 @@ export class AutonomousRetrievalService {
     scored.sort(
       (a, b) => b.scoreBreakdown.finalScore - a.scoreBreakdown.finalScore,
     );
+
+    // Core User Profile Fallback (used by ContextComposerService / memory_recall):
+    // Ensures brand-new conversations & switched models always see high-trust core user profile facts
+    // (identity, preferences, hobbies, drinks, constraints) even on indirect/open-ended prompts.
+    if (options.includeCoreFallback && scored.length < topK) {
+      const selectedIdSet = new Set(scored.map((s) => s.claim.id));
+      const coreSlotsLeft = Math.min(3, topK - scored.length);
+      const coreOrder: Record<string, number> = {
+        constraint: 4,
+        identity: 3,
+        preference: 2,
+        habit: 1,
+      };
+      const coreCandidates = candidates
+        .filter((c) => {
+          if (selectedIdSet.has(c.id)) return false;
+          if (c.visibilityScope !== "user_global") return false;
+          if (c.privacyClassification === "sensitive") return false;
+          if (c.trustState !== "corroborated") return false;
+          const t = topicMap.get(c.topicId);
+          return Boolean(t && (coreOrder[t.domainKind] ?? 0) > 0);
+        })
+        .map((c) => {
+          const t = topicMap.get(c.topicId)!;
+          const rec = computeRecencyScore(c.updatedAt, nowMs);
+          const coreScore =
+            Math.round(
+              ((coreOrder[t.domainKind] ?? 1) * 0.05 +
+                c.confidence * 0.1 +
+                c.importance * 0.1 +
+                rec * 0.04) *
+                10000,
+            ) / 10000;
+          return { claim: c, topic: t, rec, coreScore };
+        })
+        .sort((a, b) => b.coreScore - a.coreScore)
+        .slice(0, coreSlotsLeft);
+
+      for (const item of coreCandidates) {
+        scored.push({
+          claim: item.claim,
+          topic: item.topic,
+          scoreBreakdown: {
+            lexicalScore: 0,
+            semanticScore: 0,
+            graphScore: 0,
+            trustWeight: item.claim.confidence,
+            importanceScore: item.claim.importance,
+            recencyScore: item.rec,
+            finalScore: item.coreScore,
+            hopDistance: 0,
+            explanation: `core_profile(${item.topic.domainKind})`,
+          },
+        });
+      }
+    }
+
     const topScored = scored.slice(0, topK);
 
     // Include direct synapses among top selected claims (e.g., `contradicts` warnings)

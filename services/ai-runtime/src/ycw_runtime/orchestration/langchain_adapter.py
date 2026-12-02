@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -142,20 +143,28 @@ class YcwProviderChatModel(BaseChatModel):
             )
 
         response: ProviderChatResponse | None = None
-        async for attempt in AsyncRetrying(
-            reraise=True,
-            stop=stop_after_attempt(2),
-            wait=wait_exponential(multiplier=0.2, min=0.2, max=0.8),
-            retry=retry_if_exception(_should_retry),
-        ):
-            with attempt:
-                response = await self._adapter.generate_chat(
-                    self._client,
-                    self._api_key,
-                    provider_req,
-                    stream=self.streaming_enabled,
-                    on_delta=_guarded_delta if self.streaming_enabled else None,
-                )
+        try:
+            async for attempt in AsyncRetrying(
+                reraise=True,
+                stop=stop_after_attempt(2),
+                wait=wait_exponential(multiplier=0.2, min=0.2, max=0.8),
+                retry=retry_if_exception(_should_retry),
+            ):
+                with attempt:
+                    response = await self._adapter.generate_chat(
+                        self._client,
+                        self._api_key,
+                        provider_req,
+                        stream=self.streaming_enabled,
+                        on_delta=_guarded_delta if self.streaming_enabled else None,
+                    )
+        except (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException) as exc:
+            raise ProviderError(
+                "provider_timeout",
+                f"{self.provider_name.capitalize()} request timed out",
+                http_status=504,
+                retryable=False,
+            ) from exc
 
         assert response is not None
         lc_tool_calls = [

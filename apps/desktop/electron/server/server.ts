@@ -210,6 +210,50 @@ export function createManagedServer(
 
   const autonomousMemory = companionRepo.autonomousMemory;
   autonomousMemory.setRuntimeGateway(gateway);
+  autonomousMemory.setLlmConfigResolver((userId, agentId) => {
+    const agent = agentId
+      ? companionRepo.getAgentById(userId, agentId)
+      : companionRepo.getActiveAgent(userId);
+    const providerOrder: AIProviderId[] = [];
+    if (agent?.preferredProvider) {
+      providerOrder.push(agent.preferredProvider);
+    }
+    for (const p of ["gemini", "openai", "anthropic"] as AIProviderId[]) {
+      if (!providerOrder.includes(p)) providerOrder.push(p);
+    }
+
+    for (const provider of providerOrder) {
+      const apiKey = authService.getDecryptedSecret(userId, provider);
+      if (!apiKey) continue;
+      let model =
+        provider === agent?.preferredProvider && agent.preferredModel
+          ? agent.preferredModel
+          : provider === "gemini"
+            ? "gemini-2.5-flash"
+            : provider === "openai"
+              ? "gpt-4o-mini"
+              : "claude-3-5-haiku-20241022";
+      // Prefer fast tier for background memory extraction if agent uses heavy reasoning tier
+      if (provider === "gemini" && /pro/i.test(model)) {
+        model = "gemini-2.5-flash";
+      } else if (
+        provider === "openai" &&
+        /^(?:o1|o3|gpt-4\.1$|gpt-4o$)/i.test(model)
+      ) {
+        model = "gpt-4o-mini";
+      } else if (provider === "anthropic" && /sonnet|opus/i.test(model)) {
+        model = "claude-3-5-haiku-20241022";
+      }
+      const baseUrl = options.providerBaseUrls?.[provider];
+      return {
+        provider,
+        model,
+        apiKey,
+        ...(baseUrl ? { baseUrl } : {}),
+      };
+    }
+    return null;
+  });
 
   // Startup crash recovery & local index self-healing reconciliation
   try {
@@ -406,7 +450,7 @@ export function createManagedServer(
       if (handleCompanionCrudRoutes(baseCtx, companionRepo)) {
         return;
       }
-      if (handleConversationsRoutes(baseCtx, companionRepo)) {
+      if (await handleConversationsRoutes(baseCtx, companionRepo)) {
         return;
       }
       if (await handleToolsRoutes(baseCtx, companionRepo, toolExecutor)) {

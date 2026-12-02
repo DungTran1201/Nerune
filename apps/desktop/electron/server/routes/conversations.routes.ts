@@ -4,10 +4,10 @@ import type { HttpRequestContext } from "../http/http-helpers.js";
 /**
  * Handles conversation list, create, rename, pin toggle, and delete endpoints.
  */
-export function handleConversationsRoutes(
+export async function handleConversationsRoutes(
   ctx: HttpRequestContext,
   companionRepo: CompanionRepository,
-): boolean {
+): Promise<boolean> {
   const {
     method,
     pathname,
@@ -27,6 +27,15 @@ export function handleConversationsRoutes(
   }
 
   if (method === "POST" && pathname === "/api/v1/conversations") {
+    // Bounded flush so just-finished turn learning commits before user asks in new thread
+    try {
+      await Promise.race([
+        companionRepo.autonomousMemory.scheduler.drainOnce(5),
+        new Promise<void>((resolve) => setTimeout(resolve, 250)),
+      ]);
+    } catch {
+      // Non-blocking flush safeguard
+    }
     const conversation = companionRepo.createConversation(userId, {
       agentId: typeof body.agentId === "string" ? body.agentId : undefined,
       title: typeof body.title === "string" ? body.title : undefined,
