@@ -8,6 +8,7 @@ const MAX_BODY_SIZE = 100 * 1024; // 100 KiB
 export interface HttpSessionContext {
   user: UserProfile;
   sessionId: string;
+  csrfToken?: string;
 }
 
 export interface HttpRequestContext {

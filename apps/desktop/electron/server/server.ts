@@ -36,10 +36,9 @@ import { handleChatRoutes } from "./routes/chat.routes.js";
 import { handleConversationsRoutes } from "./routes/conversations.routes.js";
 import { handleCompanionCrudRoutes } from "./routes/companion.routes.js";
 import { handleMemoryGraphRoutes } from "./routes/memory-graph.routes.js";
+import { handleMemoryObservatoryRoutes } from "./routes/memory-observatory.routes.js";
 import { handleToolsRoutes } from "./routes/tools.routes.js";
 import { handleRuntimeRoutes } from "./routes/runtime.routes.js";
-import { MemoryIngestionService } from "./memory/ingestion.service.js";
-import { HybridMemoryRetrievalService } from "./memory/retrieval.service.js";
 
 const logger = createLogger("HttpServer");
 
@@ -52,6 +51,8 @@ export interface ServerOptions {
   maxConcurrentRequests?: number;
   usePythonSidecar?: boolean;
   providerBaseUrls?: Partial<Record<AIProviderId, string>>;
+  adminToken?: string;
+  enableMemoryScheduler?: boolean;
 }
 
 class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
@@ -122,6 +123,18 @@ class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
       : this.fallbackLocal.extractMemories(input);
   }
 
+  public async routeMemoryTurn(
+    input: NonNullable<
+      Parameters<NonNullable<AIRuntimeGateway["routeMemoryTurn"]>>[0]
+    >,
+    signal?: AbortSignal,
+  ) {
+    const gw = await this.pick();
+    return gw.routeMemoryTurn
+      ? gw.routeMemoryTurn(input, signal)
+      : this.fallbackLocal.routeMemoryTurn(input);
+  }
+
   public async dispose() {
     await this.sidecar.dispose();
     await this.fallbackLocal.dispose();
@@ -131,6 +144,8 @@ class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
 export interface ServerRuntimeHandle {
   server: http.Server;
   runtimeLifecycle: RuntimeLifecycleManager;
+  companionRepo: CompanionRepository;
+  adminToken: string;
   dispose: () => Promise<void>;
 }
 
@@ -188,21 +203,31 @@ export function createManagedServer(
     toolExecutor,
   );
   const conversationService = new ConversationService(companionRepo);
-  const memoryIngestion = new MemoryIngestionService(
-    companionRepo.neuralMemory,
-    gateway,
-  );
-  const memoryRetrieval = new HybridMemoryRetrievalService(
-    companionRepo.neuralMemory,
-  );
+  const adminToken =
+    options.adminToken ||
+    process.env.YCW_ADMIN_TOKEN ||
+    crypto.randomBytes(24).toString("hex");
 
-  // Startup self-healing index reconciliation
+  const autonomousMemory = companionRepo.autonomousMemory;
+  autonomousMemory.setRuntimeGateway(gateway);
+
+  // Startup crash recovery & local index self-healing reconciliation
   try {
+    autonomousMemory.jobRepo.reclaimExpiredLeases();
+    autonomousMemory.indexWorker.processPendingOutbox();
+    autonomousMemory.governance.purgeExpiredSoftForgotten();
     companionRepo.neuralMemory.consistency.reconcile();
   } catch (err: any) {
     logger.warn("startup_memory_reconcile_failed", {
       meta: { error: err?.message || "Startup reconcile warning" },
     });
+  }
+
+  const startScheduler =
+    options.enableMemoryScheduler === true ||
+    (options.enableMemoryScheduler !== false && !isVitest);
+  if (startScheduler) {
+    autonomousMemory.scheduler.start(2500);
   }
 
   const allowedOrigins = options.corsOrigins || [
@@ -362,18 +387,20 @@ export function createManagedServer(
           contextComposer,
           conversationService,
           runtime: runtimeLifecycle,
-          memoryIngestion,
+          autonomousMemory,
         })
       ) {
         return;
       }
       if (
-        await handleMemoryGraphRoutes(baseCtx, {
+        await handleMemoryObservatoryRoutes(baseCtx, {
           companionRepo,
-          memoryIngestion,
-          memoryRetrieval,
+          adminToken,
         })
       ) {
+        return;
+      }
+      if (await handleMemoryGraphRoutes(baseCtx)) {
         return;
       }
       if (handleCompanionCrudRoutes(baseCtx, companionRepo)) {
@@ -401,13 +428,17 @@ export function createManagedServer(
   });
 
   server.on("close", () => {
+    void autonomousMemory.stop();
     void runtimeLifecycle.shutdown();
   });
 
   return {
     server,
     runtimeLifecycle,
+    companionRepo,
+    adminToken,
     dispose: async () => {
+      await autonomousMemory.stop();
       await runtimeLifecycle.shutdown();
       await new Promise<void>((resolve) => {
         if (!server.listening) {

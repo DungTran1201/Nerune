@@ -243,6 +243,13 @@ export interface TopicHintDTO {
   label: string;
 }
 
+export interface MemoryRouteLlmConfigDTO {
+  provider: "gemini" | "openai" | "anthropic";
+  model: string;
+  apiKey: string;
+  baseUrl?: string | null;
+}
+
 export interface MemoryRouteRequestPayload {
   type: "memory_route_request";
   requestId: string;
@@ -255,6 +262,7 @@ export interface MemoryRouteRequestPayload {
   userUtterance: string;
   assistantReply: string | null;
   activeTopicsSummary: TopicHintDTO[];
+  llmConfig?: MemoryRouteLlmConfigDTO | null;
 }
 
 export interface WorkingMemoryProposalDTO {
@@ -309,4 +317,90 @@ export interface MemoryRouteResultPayload {
     targetQuery: string;
     requestedMode: "soft" | "hard";
   } | null;
+}
+
+export interface ClaimScoreBreakdownDTO {
+  lexicalScore: number;
+  semanticScore: number;
+  graphScore: number;
+  trustWeight: number;
+  importanceScore: number;
+  recencyScore: number;
+  finalScore: number;
+  hopDistance: number;
+  explanation: string;
+}
+
+export interface ScoredClaimDTO {
+  claim: MemoryClaimDTO;
+  topic: MemoryTopicDTO | null;
+  scoreBreakdown: ClaimScoreBreakdownDTO;
+}
+
+export interface AutonomousMemoryCapsuleDTO {
+  compiledText: string;
+  selectedClaimIds: string[];
+  scoredClaims: ScoredClaimDTO[];
+  workingMemoryEntries: WorkingMemoryEntryDTO[];
+  synapses: MemorySynapseDTO[];
+  synapseSummaries: string[];
+  conflictWarnings: string[];
+  tokenEstimate: number;
+  charCount: number;
+  degradedModes: string[];
+  blockedByPolicy: boolean;
+  latencyMs: number;
+}
+
+export interface MemoryOverviewCountsDTO {
+  topics: number;
+  activeClaims: number;
+  corroboratedClaims: number;
+  unverifiedClaims: number;
+  contestedClaims: number;
+  retractedClaims: number;
+  softForgottenClaims: number;
+  synapses: number;
+  workingMemoryCount: number;
+  learningEventsCount: number;
+  pendingJobsCount: number;
+  deadLetterJobsCount: number;
+  pendingOutboxCount: number;
+}
+
+export interface MemoryOverviewResponseDTO {
+  profile: UserMemoryProfileDTO;
+  agentPolicies: AgentMemoryPolicyDTO[];
+  counts: MemoryOverviewCountsDTO;
+  storageMode: "local_sqlite_wal";
+}
+
+export interface TopicWithClaimsDTO extends MemoryTopicDTO {
+  claims: MemoryClaimDTO[];
+}
+
+export interface ClaimDetailResponseDTO {
+  claim: MemoryClaimDTO;
+  topic: MemoryTopicDTO | null;
+  evidence: MemoryEvidenceDTO[];
+  versions: MemoryClaimVersionDTO[];
+  synapses: MemorySynapseDTO[];
+}
+
+export interface LearningLogResponseDTO {
+  events: MemoryLearningEventDTO[];
+  workingMemory: WorkingMemoryEntryDTO[];
+  jobStats: {
+    pending: number;
+    processing: number;
+    completed: number;
+    failedRetry: number;
+    deadLetter: number;
+  };
+}
+
+export interface MemoryGraphViewResponseDTO {
+  topics: MemoryTopicDTO[];
+  claims: MemoryClaimDTO[];
+  synapses: MemorySynapseDTO[];
 }

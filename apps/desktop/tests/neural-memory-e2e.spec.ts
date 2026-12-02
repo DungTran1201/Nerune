@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import type http from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { initSchema } from "../electron/server/database.js";
 import { AuthService } from "../electron/server/auth-service.js";
@@ -8,7 +7,10 @@ import {
   type ModelProviderAdapter,
   ModelProviderRouter,
 } from "../electron/server/provider-adapters.js";
-import { createServer } from "../electron/server/server.js";
+import {
+  createManagedServer,
+  type ServerRuntimeHandle,
+} from "../electron/server/server.js";
 
 class CapturingProviderAdapter implements ModelProviderAdapter {
   public lastSystemPrompt = "";
@@ -37,15 +39,16 @@ class CapturingProviderAdapter implements ModelProviderAdapter {
   }
 }
 
-describe("P04: End-to-End Neural Memory Graph, Hybrid Retrieval & Cross-Provider Capsule", () => {
+describe("AMEM-09 Cutover: End-to-End Autonomous Memory, Cross-Provider Capsule & Legacy Freeze", () => {
   let db: DatabaseSync;
   let authService: AuthService;
   let companionRepo: CompanionRepository;
   let openaiAdapter: CapturingProviderAdapter;
   let anthropicAdapter: CapturingProviderAdapter;
-  let server: http.Server;
+  let managed: ServerRuntimeHandle;
   let baseUrl: string;
   let tokenA: string;
+  let csrfA: string;
   let tokenB: string;
   let userAId: string;
 
@@ -53,7 +56,6 @@ describe("P04: End-to-End Neural Memory Graph, Hybrid Retrieval & Cross-Provider
     db = new DatabaseSync(":memory:");
     initSchema(db);
     authService = new AuthService(db);
-    companionRepo = new CompanionRepository(db);
 
     openaiAdapter = new CapturingProviderAdapter("openai", "gpt-4o");
     anthropicAdapter = new CapturingProviderAdapter(
@@ -62,24 +64,25 @@ describe("P04: End-to-End Neural Memory Graph, Hybrid Retrieval & Cross-Provider
     );
     const router = new ModelProviderRouter([openaiAdapter, anthropicAdapter]);
 
-    server = createServer({
+    managed = createManagedServer({
       db,
       corsOrigins: ["http://localhost:5173"],
       providerRouter: router,
     });
+    companionRepo = managed.companionRepo;
     await new Promise<void>((resolve) =>
-      server.listen(0, "127.0.0.1", () => resolve()),
+      managed.server.listen(0, "127.0.0.1", () => resolve()),
     );
-    baseUrl = `http://127.0.0.1:${(server.address() as any).port}`;
+    baseUrl = `http://127.0.0.1:${(managed.server.address() as any).port}`;
 
     const regA = await authService.register(
-      "usera.p04@example.com",
+      "usera.amem09@example.com",
       "ValidPass123!@#",
       "Minh",
     );
     userAId = regA.user.id;
     await authService.register(
-      "userb.p04@example.com",
+      "userb.amem09@example.com",
       "ValidPass123!@#",
       "Other",
     );
@@ -89,19 +92,20 @@ describe("P04: End-to-End Neural Memory Graph, Hybrid Retrieval & Cross-Provider
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email: "usera.p04@example.com",
+          email: "usera.amem09@example.com",
           password: "ValidPass123!@#",
         }),
       })
     ).json();
     tokenA = loginA.refreshToken;
+    csrfA = loginA.csrfToken;
 
     const loginB = await (
       await fetch(`${baseUrl}/api/v1/auth/desktop-login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email: "userb.p04@example.com",
+          email: "userb.amem09@example.com",
           password: "ValidPass123!@#",
         }),
       })
@@ -126,12 +130,24 @@ describe("P04: End-to-End Neural Memory Graph, Hybrid Retrieval & Cross-Provider
   });
 
   afterEach(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await managed.dispose();
     db.close();
   });
 
-  it("F-MEM-01..06: extracts neurons from conversation, preserves epistemic boundaries, and reuses MemoryCapsule across OpenAI -> Anthropic", async () => {
-    // Turn 1 (OpenAI): User shares identity, preference, and tentative hypothesis
+  it("learns asynchronously post-turn, serves Observatory API, freezes legacy endpoints (410), and carries MemoryCapsule OpenAI -> Anthropic", async () => {
+    // 1. Legacy direct CRUD routes are permanently frozen (410 Gone)
+    const legacyRes = await fetch(`${baseUrl}/api/v1/memory-graph/neurons`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tokenA}`,
+      },
+      body: JSON.stringify({ content: "Direct mutation attempt" }),
+    });
+    expect(legacyRes.status).toBe(410);
+    expect((await legacyRes.json()).error).toBe("MEM_DIRECT_CRUD_DISABLED");
+
+    // 2. Turn 1 (OpenAI): User shares identity, preference, and programming goal
     const turn1 = await fetch(`${baseUrl}/api/v1/chat/completions`, {
       method: "POST",
       headers: {
@@ -140,37 +156,47 @@ describe("P04: End-to-End Neural Memory Graph, Hybrid Retrieval & Cross-Provider
       },
       body: JSON.stringify({
         message:
-          "My name is Minh. My favorite drink is salted caramel cold brew. Maybe I should learn Rust this winter.",
+          "My name is Minh. My favorite drink is salted caramel cold brew. My goal is to learn Rust this winter.",
       }),
     });
     expect(turn1.status).toBe(200);
 
-    // Inspect Neural Graph via HTTP API
-    const graphRes = await fetch(
-      `${baseUrl}/api/v1/memory-graph?lifecycleStatus=all_non_deleted`,
-      {
-        headers: { Authorization: `Bearer ${tokenA}` },
-      },
-    );
+    // Drain background learning scheduler queued post-turn
+    const processed =
+      await companionRepo.autonomousMemory.scheduler.drainOnce();
+    expect(processed).toBeGreaterThanOrEqual(1);
+
+    // 3. Inspect Read-Only Observatory Topics & Claims + Graph
+    const topicsRes = await fetch(`${baseUrl}/api/v1/memory/topics`, {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    expect(topicsRes.status).toBe(200);
+    const topicsBody = await topicsRes.json();
+    const allClaims = topicsBody.topics.flatMap((t: any) => t.claims);
+    expect(allClaims.length).toBe(3);
+
+    const graphRes = await fetch(`${baseUrl}/api/v1/memory/graph`, {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
     expect(graphRes.status).toBe(200);
-    const snapshot = await graphRes.json();
-    expect(snapshot.neurons.length).toBe(3);
-    expect(snapshot.synapses.length).toBeGreaterThanOrEqual(2);
+    const graphBody = await graphRes.json();
+    expect(graphBody.claims.length).toBe(3);
+    expect(graphBody.synapses.length).toBeGreaterThanOrEqual(2);
 
-    const rustGoal = snapshot.neurons.find((n: any) =>
-      n.content.includes("learn Rust"),
+    const rustClaim = allClaims.find((c: any) =>
+      c.statement.includes("learn Rust"),
     );
-    expect(rustGoal.epistemicStatus).toBe("inferred");
+    expect(rustClaim).toBeDefined();
 
-    // User B sees zero neurons from User A
-    const graphB = await (
-      await fetch(`${baseUrl}/api/v1/memory-graph`, {
+    // User B sees zero claims from User A
+    const topicsB = await (
+      await fetch(`${baseUrl}/api/v1/memory/topics`, {
         headers: { Authorization: `Bearer ${tokenB}` },
       })
     ).json();
-    expect(graphB.neurons).toEqual([]);
+    expect(topicsB.topics).toEqual([]);
 
-    // Turn 2: New conversation on Anthropic Claude reuses the MemoryCapsule!
+    // 4. Turn 2: New conversation on Anthropic Claude reuses the MemoryCapsule!
     const newConv = await (
       await fetch(`${baseUrl}/api/v1/conversations`, {
         method: "POST",
@@ -204,104 +230,111 @@ describe("P04: End-to-End Neural Memory Graph, Hybrid Retrieval & Cross-Provider
     expect(anthropicAdapter.lastSystemPrompt).toContain(
       "salted caramel cold brew",
     );
-    expect(anthropicAdapter.lastSystemPrompt).toContain(
-      "inferred - unverified",
-    );
+    expect(anthropicAdapter.lastSystemPrompt).toContain("learn Rust");
 
-    // Confirm the inferred Rust goal via API
-    const confirmRes = await fetch(
-      `${baseUrl}/api/v1/memory-graph/neurons/${rustGoal.id}/confirm`,
+    // 5. Governance Feedback (Corroborate) via Observatory Endpoint (requires X-CSRF-Token)
+    const fbRes = await fetch(
+      `${baseUrl}/api/v1/memory/claims/${rustClaim.id}/feedback`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${tokenA}`,
+          "X-CSRF-Token": csrfA,
         },
-        body: "{}",
+        body: JSON.stringify({
+          action: "corroborate",
+          note: "User verified goal",
+        }),
       },
     );
-    expect(confirmRes.status).toBe(200);
-    const confirmedBody = await confirmRes.json();
-    expect(confirmedBody.neuron.epistemicStatus).toBe("confirmed");
+    expect(fbRes.status).toBe(200);
+    const fbBody = await fbRes.json();
+    expect(fbBody.claim.trustState).toBe("corroborated");
   });
 
-  it("F-MEM-03..04: expands 2-hop graph relationships, enforces token budget, excludes restricted privacy, and survives index failures", async () => {
-    const headers = {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${tokenA}`,
-    };
+  it("expands 2-hop Claim Synapses, enforces budget, and excludes user_private & restricted claims from recall", async () => {
+    const engine = companionRepo.autonomousMemory;
 
-    const n1 = await (
-      await fetch(`${baseUrl}/api/v1/memory-graph/neurons`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          content: "Working on Project Sakura desktop avatar renderer",
-          category: "goal",
+    const c1 = engine.integration.integrateChangeSet(userAId, {
+      changesetId: "cs_sakura_1",
+      userId: userAId,
+      idempotencyKey: "sakura_1",
+      claimOps: [
+        {
+          operation: "create",
+          topicCanonicalKey: "goal.sakura",
+          topicLabel: "Project Sakura",
+          domainKind: "goal",
+          statement: "Working on Project Sakura desktop avatar renderer",
+          provenanceSource: "user_direct",
+          proposedVisibilityScope: "user_global",
+          privacyClassification: "standard",
+          confidence: 0.92,
           importance: 0.9,
-        }),
-      })
-    ).json();
-
-    const n2 = await (
-      await fetch(`${baseUrl}/api/v1/memory-graph/neurons`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          content: "Target 60 FPS frame budget on integrated Windows GPUs",
-          category: "constraint",
+          salienceScore: 0.9,
+          evidenceExcerpt: "Working on Project Sakura desktop avatar renderer",
+        },
+        {
+          operation: "create",
+          topicCanonicalKey: "constraint.gpu",
+          topicLabel: "GPU Performance",
+          domainKind: "constraint",
+          statement: "Target 60 FPS frame budget on integrated Windows GPUs",
+          provenanceSource: "user_direct",
+          proposedVisibilityScope: "user_global",
+          privacyClassification: "standard",
+          confidence: 0.9,
           importance: 0.85,
-        }),
-      })
-    ).json();
-
-    // Restricted neuron must NEVER enter automated LLM MemoryCapsule
-    await fetch(`${baseUrl}/api/v1/memory-graph/neurons`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        content: "Private medical note regarding Sakura schedule",
-        category: "fact",
-        privacyClassification: "restricted",
-      }),
+          salienceScore: 0.85,
+          evidenceExcerpt:
+            "Target 60 FPS frame budget on integrated Windows GPUs",
+        },
+        {
+          operation: "create",
+          topicCanonicalKey: "private.medical",
+          topicLabel: "Private Medical",
+          domainKind: "fact",
+          statement: "Private medical note regarding Sakura clinic visit",
+          provenanceSource: "user_direct",
+          proposedVisibilityScope: "user_global",
+          privacyClassification: "restricted",
+          confidence: 0.95,
+          importance: 0.9,
+          salienceScore: 0.9,
+          evidenceExcerpt: "Private medical note regarding Sakura clinic visit",
+        },
+      ],
     });
 
-    // Link n1 --[depends_on]--> n2
-    const synRes = await fetch(`${baseUrl}/api/v1/memory-graph/synapses`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        sourceNeuronId: n1.neuron.id,
-        targetNeuronId: n2.neuron.id,
-        relationshipType: "depends_on",
-        weight: 0.92,
-        provenanceSummary: "Renderer performance requirement",
-      }),
+    const goalClaim = c1.claims.find((c) =>
+      c.statement.includes("Project Sakura"),
+    )!;
+    const gpuClaim = c1.claims.find((c) => c.statement.includes("60 FPS"))!;
+
+    engine.synRepo.upsertSynapse({
+      userId: userAId,
+      sourceClaimId: goalClaim.id,
+      targetClaimId: gpuClaim.id,
+      relType: "depends_on",
+      weight: 0.94,
     });
-    expect(synRes.status).toBe(201);
 
-    // Querying "Project Sakura" pulls in n2 via 1-hop graph expansion!
-    const retRes = await (
-      await fetch(`${baseUrl}/api/v1/memory-graph/retrieve`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          query: "Tell me about Project Sakura",
-          topK: 5,
-          maxChars: 900,
-        }),
-      })
-    ).json();
-
-    expect(retRes.capsule.selectedNeuronIds).toContain(n1.neuron.id);
-    expect(retRes.capsule.selectedNeuronIds).toContain(n2.neuron.id);
-    expect(retRes.capsule.compiledText).not.toContain("Private medical note");
-    expect(retRes.capsule.charCount).toBeLessThanOrEqual(900);
-
-    const n2Score = retRes.capsule.scoredNeurons.find(
-      (s: any) => s.neuron.id === n2.neuron.id,
+    const capsule = engine.retrieval.retrieve(
+      userAId,
+      "Tell me about Project Sakura",
+      { topK: 5, maxChars: 900 },
     );
-    expect(n2Score.scoreBreakdown.graphScore).toBeGreaterThan(0);
-    expect(n2Score.scoreBreakdown.explanation).toContain("graph(");
+
+    expect(capsule.selectedClaimIds).toContain(goalClaim.id);
+    expect(capsule.selectedClaimIds).toContain(gpuClaim.id);
+    expect(capsule.compiledText).not.toContain("Private medical note");
+    expect(capsule.charCount).toBeLessThanOrEqual(900);
+
+    const gpuScore = capsule.scoredClaims.find(
+      (s) => s.claim.id === gpuClaim.id,
+    )!;
+    expect(gpuScore.scoreBreakdown.graphScore).toBeGreaterThan(0);
+    expect(gpuScore.scoreBreakdown.explanation).toContain("graph(");
   });
 });

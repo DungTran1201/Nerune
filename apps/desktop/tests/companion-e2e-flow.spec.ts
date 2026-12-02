@@ -239,9 +239,9 @@ describe("Phase 06: Full Companion Domain End-to-End Integration & Security Flow
     expect(disabledRuleRes.status).toBe(201);
 
     // -------------------------------------------------------------
-    // Step 7: Create User Memory
+    // Step 7: Autonomous Memory Cutover (Legacy CRUD frozen -> 410 Gone; Chat learns asynchronously)
     // -------------------------------------------------------------
-    const memRes = await api("/api/v1/memories", {
+    const legacyMemRes = await api("/api/v1/memories", {
       method: "POST",
       token: tokenA,
       body: {
@@ -249,8 +249,18 @@ describe("Phase 06: Full Companion Domain End-to-End Integration & Security Flow
         content: "Prefers TypeScript and Vue 3 Composition API.",
       },
     });
-    expect(memRes.status).toBe(201);
-    expect(memRes.body.content).toContain("TypeScript and Vue 3");
+    expect(legacyMemRes.status).toBe(410);
+    expect(legacyMemRes.body.error).toBe("MEM_DIRECT_CRUD_DISABLED");
+
+    const seedChatRes = await api("/api/v1/chat/completions", {
+      method: "POST",
+      token: tokenA,
+      body: {
+        message: "I really prefer TypeScript and Vue 3 Composition API.",
+      },
+    });
+    expect(seedChatRes.status).toBe(200);
+    await companionRepo.autonomousMemory.scheduler.drainOnce();
 
     // -------------------------------------------------------------
     // Step 8: Send Chat Completion & Inspect Runtime Request Composition
@@ -318,9 +328,13 @@ describe("Phase 06: Full Companion Domain End-to-End Integration & Security Flow
     const tokenB = userBLogin.body.refreshToken;
     const userIdB = userBLogin.body.user.id;
 
-    // Bob cannot see Alice's memories
-    const bobMems = await api("/api/v1/memories", { token: tokenB });
-    expect(bobMems.body.memories).toHaveLength(0);
+    // Bob cannot see Alice's memories (and legacy /api/v1/memories is 410 Gone)
+    const legacyBobMems = await api("/api/v1/memories", { token: tokenB });
+    expect(legacyBobMems.status).toBe(410);
+
+    const bobTopics = await api("/api/v1/memory/topics", { token: tokenB });
+    expect(bobTopics.status).toBe(200);
+    expect(bobTopics.body.topics).toHaveLength(0);
 
     // Bob cannot see Alice's custom rule
     const bobRules = await api("/api/v1/rules", { token: tokenB });

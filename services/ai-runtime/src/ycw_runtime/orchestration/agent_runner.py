@@ -177,7 +177,11 @@ class AgentRunner:
         ctx: _GraphRunContext = config["configurable"]["ctx"]
         req = ctx.req
         memory_summary: str | None = None
-        if req.agent.memoryRetention and req.candidateMemories:
+        if (
+            req.agent.memoryRetention
+            and req.candidateMemories
+            and "<memory_capsule" not in (req.systemPrompt or "")
+        ):
             ranked = await self._retriever.rank_and_compress(
                 req.userMessage,
                 req.candidateMemories,

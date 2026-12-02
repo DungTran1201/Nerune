@@ -8,6 +8,8 @@ import {
   type AIRuntimeHealthStatus,
   type AIRuntimeMessageType,
   type ChatTurnDelta,
+  type MemoryRouteRequestPayload,
+  type MemoryRouteResultPayload,
   type StructuredToolCall,
 } from "@vrm/platform-contracts";
 import { APP_METADATA } from "@vrm/shared";
@@ -660,6 +662,38 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
         agentId: input.agentId ?? null,
       },
       3000,
+      signal,
+    );
+  }
+
+  public async routeMemoryTurn(
+    input: Omit<MemoryRouteRequestPayload, "type" | "requestId"> & {
+      requestId?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<MemoryRouteResultPayload> {
+    await this.ensureStarted();
+    const id = input.requestId || `mroute_${crypto.randomUUID()}`;
+    return this.rpcCall<MemoryRouteResultPayload>(
+      "memory_route_request",
+      "memory_route_result",
+      id,
+      id,
+      {
+        type: "memory_route_request",
+        requestId: id,
+        userId: input.userId,
+        agentId: input.agentId ?? null,
+        conversationId: input.conversationId,
+        messageId: input.messageId,
+        provenanceSource: input.provenanceSource,
+        sensitiveMemoryPolicy: input.sensitiveMemoryPolicy,
+        userUtterance: input.userUtterance,
+        assistantReply: input.assistantReply ?? null,
+        activeTopicsSummary: input.activeTopicsSummary || [],
+        ...(input.llmConfig ? { llmConfig: input.llmConfig } : {}),
+      },
+      12000,
       signal,
     );
   }

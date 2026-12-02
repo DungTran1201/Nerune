@@ -11,7 +11,12 @@ import type {
   ChatMessage,
   ConversationSummary,
 } from "@vrm/platform-contracts";
-import { coerceLegacyCategory } from "./memory/domain.js";
+import {
+  coerceLegacyCategory,
+  computeContentHash,
+  normalizeMemoryContent,
+} from "./memory/domain.js";
+import { AutonomousMemoryEngine } from "./memory/engine/index.js";
 import { NeuralMemoryFoundation } from "./memory/services.js";
 
 export interface CreateMemoryInput {
@@ -23,9 +28,20 @@ export interface CreateMemoryInput {
 
 export class CompanionRepository {
   public readonly neuralMemory: NeuralMemoryFoundation;
+  public readonly autonomousMemory: AutonomousMemoryEngine;
 
   constructor(private db: DatabaseSync) {
     this.neuralMemory = new NeuralMemoryFoundation(db);
+    this.autonomousMemory = new AutonomousMemoryEngine(db);
+  }
+
+  private hasMigration005Tables(): boolean {
+    const row = this.db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_claims'",
+      )
+      .get();
+    return Boolean(row);
   }
 
   // ==========================================
@@ -164,6 +180,17 @@ export class CompanionRepository {
       throw err;
     }
 
+    if (
+      data.behaviorPreferences?.memoryRetention !== undefined &&
+      this.hasMigration005Tables()
+    ) {
+      const enabled = data.behaviorPreferences.memoryRetention !== false;
+      this.autonomousMemory.policyService.updateAgentPolicy(userId, id, {
+        memoryContextEnabled: enabled,
+        memoryLearningEnabled: enabled,
+      });
+    }
+
     return this.getAgentById(userId, id)!;
   }
 
@@ -258,6 +285,17 @@ export class CompanionRepository {
     } catch (err) {
       this.db.exec("ROLLBACK;");
       throw err;
+    }
+
+    if (
+      partial.behaviorPreferences?.memoryRetention !== undefined &&
+      this.hasMigration005Tables()
+    ) {
+      const enabled = partial.behaviorPreferences.memoryRetention !== false;
+      this.autonomousMemory.policyService.updateAgentPolicy(userId, id, {
+        memoryContextEnabled: enabled,
+        memoryLearningEnabled: enabled,
+      });
     }
 
     return this.getAgentById(userId, id)!;
@@ -862,7 +900,86 @@ export class CompanionRepository {
       { skipLegacySync: true },
     );
 
+    this.syncLegacyMemoryCreateTo005(userId, id, {
+      content,
+      category: data.category || "fact",
+      agentId: data.agentId || null,
+      confidence,
+      now,
+    });
+
     return this.getMemoryById(userId, id)!;
+  }
+
+  private syncLegacyMemoryCreateTo005(
+    userId: string,
+    legacyMemoryId: string,
+    input: {
+      content: string;
+      category: string;
+      agentId: string | null;
+      confidence: number;
+      now: string;
+    },
+  ): void {
+    if (!this.hasMigration005Tables()) return;
+    const hash = computeContentHash(input.content);
+    const domainKind =
+      input.category === "preference" ||
+      input.category === "habit" ||
+      input.category === "fact"
+        ? input.category
+        : "fact";
+    const topic = this.autonomousMemory.topicClaimRepo.upsertTopic({
+      userId,
+      canonicalKey: `legacy.${domainKind}.${hash.slice(0, 8)}`,
+      label: `Legacy ${domainKind} (${hash.slice(0, 8)})`,
+      domainKind,
+      needsConsolidation: true,
+    });
+    const claim = this.autonomousMemory.topicClaimRepo.insertClaim({
+      userId,
+      topicId: topic.id,
+      learnedByAgentId: input.agentId,
+      statement: input.content,
+      normalizedHash: hash,
+      subjectSlot: null,
+      provenanceSource: "user_direct",
+      trustState: "corroborated",
+      lifecycleState: "active",
+      visibilityScope: input.agentId ? "agent_scoped" : "user_global",
+      privacyClassification: "standard",
+      confidence: input.confidence,
+      importance: 0.78,
+      salienceScore: 0.78,
+      validFrom: input.now,
+      validUntil: null,
+      purgeAfterAt: null,
+      legacyNeuronId: null,
+      legacyMemoryId,
+      createdAt: input.now,
+      updatedAt: input.now,
+    });
+    this.autonomousMemory.evVerRepo.appendEvidence({
+      userId,
+      claimId: claim.id,
+      provenanceSource: "user_direct",
+      sourceKind: "manual_user",
+      actor: "user",
+      idempotencyKey: `legacy_mem_create:${legacyMemoryId}`,
+      stance: "supports",
+      excerpt: input.content.slice(0, 400),
+      trustDelta: 0.2,
+      capturedAt: input.now,
+    });
+    this.autonomousMemory.topicClaimRepo.upsertFtsEntry({
+      claimId: claim.id,
+      userId,
+      topicLabel: topic.label,
+      statement: claim.statement,
+      subjectSlot: claim.subjectSlot,
+    });
+    this.autonomousMemory.indexWorker.upsertClaimEmbedding(claim, topic.label);
   }
 
   public updateMemory(
@@ -909,6 +1026,45 @@ export class CompanionRepository {
       );
     }
 
+    const linkedClaimRow = this.hasMigration005Tables()
+      ? (this.db
+          .prepare(
+            "SELECT id, topic_id FROM memory_claims WHERE user_id = ? AND legacy_memory_id = ?",
+          )
+          .get(userId, id) as { id: string; topic_id: string } | undefined)
+      : undefined;
+    if (linkedClaimRow) {
+      const nextHash = computeContentHash(normalizeMemoryContent(content));
+      this.db
+        .prepare(
+          `UPDATE memory_claims
+           SET statement = ?, normalized_hash = ?, confidence = ?, updated_at = ?
+           WHERE user_id = ? AND id = ?`,
+        )
+        .run(content, nextHash, confidence, now, userId, linkedClaimRow.id);
+      const updatedClaim = this.autonomousMemory.topicClaimRepo.getClaimById(
+        userId,
+        linkedClaimRow.id,
+      );
+      const topic = this.autonomousMemory.topicClaimRepo.getTopicById(
+        userId,
+        linkedClaimRow.topic_id,
+      );
+      if (updatedClaim) {
+        this.autonomousMemory.topicClaimRepo.upsertFtsEntry({
+          claimId: updatedClaim.id,
+          userId,
+          topicLabel: topic?.label || "Memory",
+          statement: updatedClaim.statement,
+          subjectSlot: updatedClaim.subjectSlot,
+        });
+        this.autonomousMemory.indexWorker.upsertClaimEmbedding(
+          updatedClaim,
+          topic?.label || "Memory",
+        );
+      }
+    }
+
     return this.getMemoryById(userId, id)!;
   }
 
@@ -927,6 +1083,26 @@ export class CompanionRepository {
       });
     }
 
+    const linkedClaimRow = this.hasMigration005Tables()
+      ? (this.db
+          .prepare(
+            "SELECT id FROM memory_claims WHERE user_id = ? AND legacy_memory_id = ?",
+          )
+          .get(userId, id) as { id: string } | undefined)
+      : undefined;
+    if (linkedClaimRow) {
+      this.autonomousMemory.topicClaimRepo.deleteFtsEntry(linkedClaimRow.id);
+      this.db
+        .prepare(
+          "DELETE FROM memory_claim_embeddings WHERE user_id = ? AND claim_id = ?",
+        )
+        .run(userId, linkedClaimRow.id);
+      this.db
+        .prepare("DELETE FROM memory_claims WHERE user_id = ? AND id = ?")
+        .run(userId, linkedClaimRow.id);
+      this.autonomousMemory.topicClaimRepo.pruneOrphanTopics(userId);
+    }
+
     this.db
       .prepare("DELETE FROM memories WHERE user_id = ? AND id = ?")
       .run(userId, id);
@@ -936,6 +1112,33 @@ export class CompanionRepository {
     this.neuralMemory.lifecycleService.clearVault(userId, agentId, {
       skipLegacySync: true,
     });
+    if (this.hasMigration005Tables()) {
+      const claimRows = (
+        agentId
+          ? this.db
+              .prepare(
+                "SELECT id FROM memory_claims WHERE user_id = ? AND learned_by_agent_id = ?",
+              )
+              .all(userId, agentId)
+          : this.db
+              .prepare("SELECT id FROM memory_claims WHERE user_id = ?")
+              .all(userId)
+      ) as Array<{ id: string }>;
+
+      for (const row of claimRows) {
+        this.autonomousMemory.topicClaimRepo.deleteFtsEntry(row.id);
+        this.db
+          .prepare(
+            "DELETE FROM memory_claim_embeddings WHERE user_id = ? AND claim_id = ?",
+          )
+          .run(userId, row.id);
+        this.db
+          .prepare("DELETE FROM memory_claims WHERE user_id = ? AND id = ?")
+          .run(userId, row.id);
+      }
+      this.autonomousMemory.topicClaimRepo.pruneOrphanTopics(userId);
+    }
+
     if (agentId) {
       this.db
         .prepare("DELETE FROM memories WHERE user_id = ? AND agent_id = ?")

@@ -335,7 +335,12 @@ export function sanitizeForMemoryCapsule(rawContent: string): {
 
   const patterns: Array<[RegExp, string]> = [
     [/<\/?\s*memory_capsule[^>]*>/gi, "[redacted-tag]"],
-    [/<\/?\s*system[^>]*>/gi, "[redacted-tag]"],
+    [
+      /<\/?\s*(?:system(?:_prompt)?|instructions?|developer|assistant|tool_call|function_call)[^>]*>/gi,
+      "[redacted-tag]",
+    ],
+    [/<\|(?:im_start|im_end|system|user|assistant)\|>/gi, "[redacted-tag]"],
+    [/<<\/?SYS>>|\[\/?INST\]/gi, "[redacted-tag]"],
     [/\[\s*SYSTEM\s*\]/gi, "(system-literal)"],
     [
       /#{2,}\s*(?:system|instruction|developer\s+override)/gi,

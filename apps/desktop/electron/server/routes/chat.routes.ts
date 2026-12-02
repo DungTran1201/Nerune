@@ -11,7 +11,7 @@ import { RequestOverloadedError } from "../runtime/request-registry.js";
 import type { RuntimeLifecycleManager } from "../runtime/runtime-lifecycle.js";
 import type { ContextComposerService } from "../services/context-composer.service.js";
 import type { ConversationService } from "../services/conversation.service.js";
-import type { MemoryIngestionService } from "../memory/ingestion.service.js";
+import type { AutonomousMemoryEngine } from "../memory/engine/index.js";
 import { fetchWebsiteAttachment } from "../services/url-context.service.js";
 import { createLogger } from "../services/logger.js";
 
@@ -174,7 +174,7 @@ export async function handleChatRoutes(
     contextComposer: ContextComposerService;
     conversationService: ConversationService;
     runtime: RuntimeLifecycleManager;
-    memoryIngestion?: MemoryIngestionService;
+    autonomousMemory?: AutonomousMemoryEngine;
   },
 ): Promise<boolean> {
   const {
@@ -306,6 +306,8 @@ export async function handleChatRoutes(
     );
 
     const prepared = contextComposer.prepareContext(userId, agent, rawContent, {
+      conversationId,
+      incognito: Boolean(body.incognito),
       requestedModel: body.model,
       requestedProvider: body.provider,
     });
@@ -321,27 +323,6 @@ export async function handleChatRoutes(
         `No API key configured for ${prepared.provider}. Please add your key in AI Keys.`,
       );
       return true;
-    }
-
-    if (
-      agent.behaviorPreferences?.memoryRetention !== false &&
-      rawText &&
-      deps.memoryIngestion
-    ) {
-      try {
-        await deps.memoryIngestion.ingest(userId, {
-          text: rawText,
-          conversationId,
-          messageId: userMsg.id,
-          agentId: agent.id,
-          idempotencyKey: `chat_msg:${userMsg.id}`,
-        });
-      } catch (ingestErr: any) {
-        logger.warn("chat_memory_ingestion_failed", {
-          correlationId,
-          meta: { error: ingestErr?.message || "Ingestion error" },
-        });
-      }
     }
 
     const requestId =
@@ -478,6 +459,46 @@ export async function handleChatRoutes(
         prepared.model,
         prepared.provider,
       );
+
+      // Non-blocking post-turn Autonomous Memory learning enqueue (AMEM-09 cutover)
+      if (deps.autonomousMemory && !body.incognito) {
+        try {
+          const isPureUrlPrompt = /^https?:\/\/\S+$/i.test(rawText);
+          if (rawText && !isPureUrlPrompt) {
+            deps.autonomousMemory.scheduler.enqueueTurn({
+              userId,
+              conversationId,
+              messageId: userMsg.id,
+              agentId: agent.id,
+              provenanceSource: "user_direct",
+              userUtterance: rawText,
+              assistantReply: result.content,
+              incognito: Boolean(body.incognito),
+            });
+          }
+
+          for (let i = 0; i < attachments.length; i++) {
+            const att = attachments[i]!;
+            const attText = (att.textContent || att.excerpt || "").trim();
+            if (!attText) continue;
+            deps.autonomousMemory.scheduler.enqueueTurn({
+              userId,
+              conversationId,
+              messageId: `${userMsg.id}:att:${i}`,
+              agentId: agent.id,
+              provenanceSource: "tool_or_document",
+              userUtterance: attText,
+              assistantReply: null,
+              incognito: Boolean(body.incognito),
+            });
+          }
+        } catch (enqueueErr: any) {
+          logger.warn("chat_memory_enqueue_failed", {
+            correlationId,
+            meta: { error: enqueueErr?.message || "Memory enqueue warning" },
+          });
+        }
+      }
 
       logger.info("chat_turn_completed", {
         system: "TS-ControlPlane",

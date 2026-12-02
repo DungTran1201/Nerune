@@ -81,6 +81,20 @@
               "label": { "type": "string" }
             }
           }
+        },
+        "llmConfig": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["provider", "model", "apiKey"],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": ["gemini", "openai", "anthropic"]
+            },
+            "model": { "type": "string", "minLength": 1 },
+            "apiKey": { "type": "string", "minLength": 1 },
+            "baseUrl": { "type": ["string", "null"] }
+          }
         }
       }
     },

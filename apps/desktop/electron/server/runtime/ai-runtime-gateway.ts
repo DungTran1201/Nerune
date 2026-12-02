@@ -7,6 +7,8 @@ import type {
   ChatTurnDelta,
   ExtractedMemoryCandidate,
   MemoryItem,
+  MemoryRouteRequestPayload,
+  MemoryRouteResultPayload,
   RuleItem,
   SkillItem,
   StructuredToolCall,
@@ -126,6 +128,13 @@ export interface AIRuntimeGateway {
     input: MemoryExtractInput,
     signal?: AbortSignal,
   ): Promise<MemoryExtractResult>;
+
+  routeMemoryTurn?(
+    input: Omit<MemoryRouteRequestPayload, "type" | "requestId"> & {
+      requestId?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<MemoryRouteResultPayload>;
 
   dispose(): Promise<void>;
 }

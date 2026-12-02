@@ -140,4 +140,13 @@ export class WorkingMemoryRepository {
       .run(userId, conversationId);
     return Number(info.changes || 0);
   }
+
+  public deleteMatchingHash(userId: string, normalizedHash: string): number {
+    const info = this.db
+      .prepare(
+        "DELETE FROM working_memory_entries WHERE user_id = ? AND normalized_hash = ?",
+      )
+      .run(userId, normalizedHash);
+    return Number(info.changes || 0);
+  }
 }

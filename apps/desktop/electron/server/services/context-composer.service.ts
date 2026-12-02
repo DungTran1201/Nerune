@@ -1,6 +1,7 @@
 import type {
   AgentProfile,
   AIProviderId,
+  AutonomousMemoryCapsuleDTO,
   MemoryCapsule,
   MemoryItem,
   RuleItem,
@@ -9,7 +10,7 @@ import type {
   ToolItem,
 } from "@vrm/platform-contracts";
 import type { CompanionRepository } from "../companion-repository.js";
-import { HybridMemoryRetrievalService } from "../memory/retrieval.service.js";
+import type { AutonomousRetrievalService } from "../memory/engine/autonomous-retrieval.service.js";
 import type { ToolExecutor } from "../tool-executor.js";
 
 export interface PreparedAgentContext {
@@ -21,6 +22,7 @@ export interface PreparedAgentContext {
   memories: MemoryItem[];
   candidateMemories: MemoryItem[];
   memoryCapsule: MemoryCapsule | null;
+  autonomousCapsule: AutonomousMemoryCapsuleDTO | null;
   tools: ToolDefinition[];
   systemPrompt: string;
 }
@@ -65,32 +67,46 @@ export function resolveProviderAndModel(
   return { provider, model };
 }
 
-function mapNeuronCategoryToLegacy(cat: string): MemoryItem["category"] {
+function mapDomainKindToLegacy(kind?: string): MemoryItem["category"] {
   if (
-    cat === "preference" ||
-    cat === "fact" ||
-    cat === "habit" ||
-    cat === "interaction"
+    kind === "preference" ||
+    kind === "fact" ||
+    kind === "habit" ||
+    kind === "interaction"
   ) {
-    return cat;
+    return kind;
   }
   return "fact";
 }
 
+function toCompatCapsule(cap: AutonomousMemoryCapsuleDTO): MemoryCapsule {
+  return {
+    compiledText: cap.compiledText,
+    selectedNeuronIds: cap.selectedClaimIds,
+    scoredNeurons: [],
+    synapses: [],
+    synapseSummaries: cap.synapseSummaries,
+    conflictWarnings: cap.conflictWarnings,
+    tokenEstimate: cap.tokenEstimate,
+    charCount: cap.charCount,
+    degradedModes: cap.degradedModes,
+  };
+}
+
 /**
  * Builds deterministic multi-layer system prompts and compiles provider-independent
- * Neural Memory Graph capsules (`F-MEM-03`, `F-MEM-04`, `F-MEM-06`).
+ * Autonomous Memory capsules (`AMEM-08`, `ADR-0006`).
  */
 export class ContextComposerService {
-  private readonly hybridRetrieval: HybridMemoryRetrievalService;
+  private readonly retrieval: AutonomousRetrievalService;
 
   constructor(
     private readonly companionRepo: CompanionRepository,
     private readonly toolExecutor: ToolExecutor,
+    retrievalOverride?: AutonomousRetrievalService,
   ) {
-    this.hybridRetrieval = new HybridMemoryRetrievalService(
-      companionRepo.neuralMemory,
-    );
+    this.retrieval =
+      retrievalOverride ?? companionRepo.autonomousMemory.retrieval;
   }
 
   public prepareContext(
@@ -98,6 +114,8 @@ export class ContextComposerService {
     agent: AgentProfile,
     userMessage: string,
     options?: {
+      conversationId?: string;
+      incognito?: boolean;
       requestedModel?: unknown;
       requestedProvider?: unknown;
       memoryLimit?: number;
@@ -122,39 +140,34 @@ export class ContextComposerService {
     const retentionEnabled =
       agent.behaviorPreferences?.memoryRetention !== false;
 
-    const memoryCapsule = retentionEnabled
-      ? this.hybridRetrieval.retrieve(userId, userMessage, {
-          agentId: agent.id,
-          topK: options?.memoryLimit ?? 6,
-          maxChars: options?.maxCapsuleChars ?? 1600,
-        })
-      : null;
+    const autonomousCapsule = this.retrieval.retrieve(userId, userMessage, {
+      agentId: agent.id,
+      conversationId: options?.conversationId,
+      topK: options?.memoryLimit ?? 6,
+      maxChars: options?.maxCapsuleChars ?? 1600,
+      incognito: options?.incognito,
+      memoryRetentionOverride: retentionEnabled,
+    });
 
-    const memories: MemoryItem[] = retentionEnabled
-      ? memoryCapsule && memoryCapsule.scoredNeurons.length > 0
-        ? memoryCapsule.scoredNeurons.map((sn) => ({
-            id: sn.neuron.legacyMemoryId || sn.neuron.id,
-            category: mapNeuronCategoryToLegacy(sn.neuron.category),
-            content: sn.neuron.content,
-            confidence: sn.neuron.confidence,
-            lastRecalledAt: sn.neuron.lastAccessedAt || undefined,
-            createdAt: sn.neuron.createdAt,
-            agentId: sn.neuron.agentId || undefined,
-          }))
-        : this.companionRepo.searchRelevantMemories(
-            userId,
-            userMessage,
-            agent.id,
-            options?.memoryLimit ?? 4,
-          )
-      : [];
+    const memoryCapsule =
+      !autonomousCapsule.blockedByPolicy && autonomousCapsule.compiledText
+        ? toCompatCapsule(autonomousCapsule)
+        : null;
 
-    const candidateMemories = retentionEnabled
-      ? this.companionRepo.listMemories(userId, {
-          agentId: agent.id,
-          limit: options?.candidateMemoryLimit ?? 50,
-        })
-      : [];
+    const memories: MemoryItem[] = autonomousCapsule.blockedByPolicy
+      ? []
+      : autonomousCapsule.scoredClaims.map((sc) => ({
+          id: sc.claim.legacyMemoryId || sc.claim.id,
+          category: mapDomainKindToLegacy(sc.topic?.domainKind),
+          content: sc.claim.statement,
+          confidence: sc.claim.confidence,
+          lastRecalledAt: sc.claim.lastAccessedAt || undefined,
+          createdAt: sc.claim.createdAt,
+          agentId: sc.claim.learnedByAgentId || undefined,
+        }));
+
+    // AMEM-08 cleanup: never dump raw unranked memories into Python rank_and_compress
+    const candidateMemories: MemoryItem[] = [];
 
     const tools = this.resolveAgentToolDefinitions(userId, agent);
     const systemPrompt = this.composeSystemPrompt({
@@ -175,6 +188,7 @@ export class ContextComposerService {
       memories,
       candidateMemories,
       memoryCapsule,
+      autonomousCapsule,
       tools,
       systemPrompt,
     };
