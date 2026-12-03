@@ -1,5 +1,6 @@
 @echo off
 <<<<<<< HEAD
+<<<<<<< HEAD
 setlocal EnableExtensions EnableDelayedExpansion
 
 chcp 65001 >nul 2>&1
@@ -536,6 +537,8 @@ set "EXIT_CODE=1"
 
 :print_help
 =======
+=======
+>>>>>>> 2a044fada48526f9afdfa2cae82ecdde89c7294b
 setlocal EnableExtensions DisableDelayedExpansion
 
 rem ============================================================================
@@ -617,11 +620,15 @@ set "EXIT_CODE=1"
 goto :cleanup
 
 :show_help
+<<<<<<< HEAD
+>>>>>>> 2a044fada48526f9afdfa2cae82ecdde89c7294b
+=======
 >>>>>>> 2a044fada48526f9afdfa2cae82ecdde89c7294b
 echo.
 echo Usage: setup.bat [options]
 echo.
 echo Options:
+<<<<<<< HEAD
 <<<<<<< HEAD
 echo   --with-ml      Install optional Python ML/API extras ^(numpy, onnxruntime, fastapi, uvicorn^)
 echo   --with-rust    Install Rust ^(rustup^) + maturin for future ycw_native PyO3 extensions
@@ -643,6 +650,8 @@ if "%NO_PAUSE%"=="0" (
 )
 exit /b %EXIT_CODE%
 =======
+=======
+>>>>>>> 2a044fada48526f9afdfa2cae82ecdde89c7294b
 echo   --verify           Run lint, typecheck, Vitest, pytest, and governance checks after setup
 echo   --with-ml          Install optional Python ML extras (numpy, onnxruntime) into .venv
 echo   --skip-python      Skip Python AI sidecar .venv setup (uses LocalTSRuntimeGateway fallback)
@@ -1138,4 +1147,7 @@ if "%OPT_NON_INTERACTIVE%"=="0" (
 :cleanup_no_pause
 popd >nul 2>&1
 endlocal & exit /b %EXIT_CODE%
+<<<<<<< HEAD
+>>>>>>> 2a044fada48526f9afdfa2cae82ecdde89c7294b
+=======
 >>>>>>> 2a044fada48526f9afdfa2cae82ecdde89c7294b
