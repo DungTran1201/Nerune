@@ -1,0 +1,2 @@
+[console_scripts]
+ycw-ai-runtime = ycw_runtime.main:cli_main

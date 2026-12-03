@@ -1,0 +1,47 @@
+Metadata-Version: 2.4
+Name: ycw-ai-runtime
+Version: 0.1.0
+Summary: Independent asyncio Python AI sidecar runtime for YourCustomWaifu
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+Requires-Dist: pydantic<3.0.0,>=2.8.0
+Requires-Dist: httpx<1.0.0,>=0.27.0
+Requires-Dist: langchain-core<2.0.0,>=0.3.0
+Requires-Dist: langchain<2.0.0,>=0.3.0
+Requires-Dist: langchain-google-genai<5.0.0,>=2.1.0
+Requires-Dist: langgraph<2.0.0,>=0.3.0
+Requires-Dist: tenacity<10.0.0,>=8.2.0
+Requires-Dist: orjson<4.0.0,>=3.10.0
+Provides-Extra: api
+Requires-Dist: fastapi<1.0.0,>=0.115.0; extra == "api"
+Requires-Dist: uvicorn<1.0.0,>=0.30.0; extra == "api"
+Provides-Extra: ml
+Requires-Dist: numpy>=1.26.0; extra == "ml"
+Requires-Dist: onnxruntime>=1.18.0; extra == "ml"
+Provides-Extra: perf
+Requires-Dist: orjson>=3.10.0; extra == "perf"
+Requires-Dist: psutil>=6.0.0; extra == "perf"
+Provides-Extra: dev
+Requires-Dist: pytest>=8.0.0; extra == "dev"
+
+# YourCustomWaifu Python AI Runtime (`services/ai-runtime`)
+
+Stateless, long-lived `asyncio` AI engine managed by the TypeScript/Electron Control Plane over versioned **NDJSON (`v1.0`)** on `stdin`/`stdout`.
+
+## Responsibilities & Boundaries
+- **Allowed**: Multi-provider LLM streaming & structured tool calling (Gemini, OpenAI, Anthropic), agent prompt/context orchestration, memory ranking/compression over TypeScript-supplied candidates, and local/multimodal/ONNX inference.
+- **Forbidden**: Direct SQLite database access, Electron API access, OS credential storage, or autonomous tool execution (all tool invocations go back to TypeScript `ToolExecutor` via `tool_call_request`).
+- **Logs & Secrets**: `stdout` is strictly reserved for NDJSON protocol frames. Structured logs go to `stderr` with secret redaction. API keys exist ephemerally per-request in memory only.
+
+## Running Standalone
+
+Using Python 3.12+ (recommended on this workstation via `py -3.12`):
+
+```powershell
+$env:PYTHONPATH = "services/ai-runtime/src"
+py -3.12 -m ycw_runtime.main --health-check
+py -3.12 -m pytest services/ai-runtime/tests -v
+```
+
+## PyO3 / Maturin Future Seam
+Compute-intensive vector similarity (`cosine_similarity_batch`) and lexical tokenization live behind `ycw_runtime.compute.backend.ComputeBackend`. If profiling identifies CPU bottlenecks, a compiled Rust `ycw_native` wheel built via Maturin can be dropped in without changing orchestration or protocol code.
