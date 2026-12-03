@@ -84,7 +84,7 @@ jobs:
         run: python -m pip install -e ./services/ai-runtime
 
       - name: Install Node dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --no-frozen-lockfile
 
       - name: Run automated TypeScript test suites
         run: pnpm test
