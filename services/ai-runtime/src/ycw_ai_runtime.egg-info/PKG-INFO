@@ -1,6 +1,6 @@
 Metadata-Version: 2.4
 Name: ycw-ai-runtime
-Version: 0.1.0
+Version: 0.5.0
 Summary: Independent asyncio Python AI sidecar runtime for YourCustomWaifu
 Requires-Python: >=3.11
 Description-Content-Type: text/markdown
