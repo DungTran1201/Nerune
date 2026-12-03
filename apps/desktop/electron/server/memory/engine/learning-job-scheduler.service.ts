@@ -65,6 +65,10 @@ export class LearningJobScheduler {
     string,
     { batchId: string | null; controller: AbortController }
   >();
+  private readonly llmCooldownUntilMs = new Map<string, number>();
+  private readonly lastQuotaEventAtMs = new Map<string, number>();
+  private docJobPacingMs =
+    process.env.VITEST || process.env.NODE_ENV === "test" ? 0 : 350;
 
   constructor(
     private readonly jobRepo: LearningJobRepository,
@@ -78,6 +82,16 @@ export class LearningJobScheduler {
     private readonly docRepo?: DocumentIngestionRepository,
     private progressListener?: (batch: IngestionBatchDTO) => void,
   ) {}
+
+  public setDocJobPacingMs(ms: number): void {
+    this.docJobPacingMs = Math.max(0, Math.min(10000, ms));
+  }
+
+  public getUserLlmCooldownUntil(userId: string): number | null {
+    const until = this.llmCooldownUntilMs.get(userId);
+    if (!until || Date.now() >= until) return null;
+    return until;
+  }
 
   public setProgressListener(
     listener?: (batch: IngestionBatchDTO) => void,
@@ -209,6 +223,15 @@ export class LearningJobScheduler {
         }
         await this.executeJob(job);
         processed += 1;
+        if (
+          this.docJobPacingMs > 0 &&
+          job.jobKind !== "chat_turn" &&
+          !this.stopping
+        ) {
+          await new Promise<void>((resolve) =>
+            setTimeout(resolve, this.docJobPacingMs),
+          );
+        }
       }
     };
 
@@ -430,8 +453,10 @@ export class LearningJobScheduler {
       const activeTopicsSummary = this.topicClaimRepo
         .listTopics(job.userId, 30)
         .map((t) => ({ canonicalKey: t.canonicalKey, label: t.label }));
+      const inQuotaCooldown =
+        Date.now() < (this.llmCooldownUntilMs.get(job.userId) ?? 0);
       const llmConfig =
-        parsed.allowExternalProvider !== false
+        parsed.allowExternalProvider !== false && !inQuotaCooldown
           ? (this.llmConfigResolver?.(job.userId, job.agentId) ?? null)
           : null;
 
@@ -506,6 +531,28 @@ export class LearningJobScheduler {
         if (!latestBatch || latestBatch.status === "cancelled") {
           this.jobRepo.redactJobPayload(job.id, "[REDACTED_CANCELLED]");
           return;
+        }
+      }
+
+      if (
+        result.rateLimitedRetryAfterSec &&
+        result.rateLimitedRetryAfterSec > 0
+      ) {
+        const nowMs = Date.now();
+        const cooldownMs =
+          Math.max(5, Math.min(120, result.rateLimitedRetryAfterSec)) * 1000;
+        this.llmCooldownUntilMs.set(job.userId, nowMs + cooldownMs);
+        const lastLog = this.lastQuotaEventAtMs.get(job.userId) ?? 0;
+        if (nowMs - lastLog >= 15000) {
+          this.lastQuotaEventAtMs.set(job.userId, nowMs);
+          this.jobRepo.recordEvent({
+            userId: job.userId,
+            jobId: job.id,
+            eventType: "ingest_quota_cooldown",
+            actorKind: "router",
+            provenanceSource: "tool_or_document",
+            summary: `Provider quota 429 encountered on '${reqPayload.metadata.displayName}'; using deterministic fallback for ${Math.round(cooldownMs / 1000)}s.`,
+          });
         }
       }
 
@@ -702,12 +749,15 @@ export class LearningJobScheduler {
       const unfinished = docs.some(
         (d) => d.status === "pending" || d.status === "processing",
       );
+      const nextStatus = unfinished
+        ? batch.status === "paused"
+          ? "paused"
+          : "running"
+        : failedFiles > 0
+          ? "completed_with_errors"
+          : "completed";
       const updatedBatch = this.docRepo.updateBatch(userId, batchId, {
-        status: unfinished
-          ? "running"
-          : failedFiles > 0
-            ? "completed_with_errors"
-            : "completed",
+        status: nextStatus,
         processedFiles,
         failedFiles,
         skippedFiles,

@@ -37,7 +37,7 @@ describe("P2 Migration 006 & Learning Queue Priority", () => {
         "SELECT version, name FROM schema_migrations ORDER BY version ASC",
       )
       .all() as Array<{ version: number; name: string }>;
-    expect(migRows.map((r) => r.version)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(migRows.map((r) => r.version)).toEqual([1, 2, 3, 4, 5, 6, 7]);
 
     const tables = db
       .prepare(
@@ -67,7 +67,7 @@ describe("P2 Migration 006 & Learning Queue Priority", () => {
     // Roll back version 6 marker & drop v6 columns/tables to simulate an existing v0.5 DB cleanly
     db.exec(`
       PRAGMA foreign_keys = OFF;
-      DELETE FROM schema_migrations WHERE version = 6;
+      DELETE FROM schema_migrations WHERE version >= 6;
       DROP TABLE IF EXISTS memory_document_chunks;
       DROP TABLE IF EXISTS memory_source_tombstones;
       DROP TABLE IF EXISTS memory_source_documents;

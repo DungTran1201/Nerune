@@ -6,7 +6,11 @@ from typing import Any
 
 from ycw_runtime.memory.document_ingestor import DocumentIngestor
 from ycw_runtime.protocol.models import MemoryIngestRequestPayload
-from ycw_runtime.providers.base import ProviderAdapter, ProviderChatResponse
+from ycw_runtime.providers.base import (
+    ProviderAdapter,
+    ProviderChatResponse,
+    ProviderError,
+)
 from ycw_runtime.providers.router import ProviderRouter
 from ycw_runtime.runtime.manager import RuntimeManager
 
@@ -266,5 +270,43 @@ def test_document_ingestor_extracts_technical_markdown_sections_offline() -> Non
         assert "def fake()" not in stmts
         assert any(op["domainKind"] == "constraint" for op in ops)
         assert len(res["changeSet"]["synapseOps"]) >= 1
+
+    asyncio.run(_run())
+
+
+def test_document_ingestor_reports_quota_cooldown_on_429() -> None:
+    class _Quota429Adapter(ProviderAdapter):
+        provider = "gemini"
+
+        async def test_connection(self, client, api_key, *, base_url=None, timeout_sec=15.0):
+            return {"success": True}
+
+        async def generate_chat(self, client, api_key, request, *, stream=True, on_delta=None):
+            raise ProviderError(
+                "rate_limit_exceeded",
+                "Gemini rate limit or quota exceeded (429)",
+                http_status=429,
+                retryable=True,
+            )
+
+    async def _run() -> None:
+        pr = ProviderRouter(adapters=[_Quota429Adapter()])
+        ingestor = DocumentIngestor(pr)
+        res = await ingestor.ingest(
+            _make_ingest_req(
+                sourceKind="markdown",
+                content="# Architecture\n- All writes pass through ChangeSetValidator.",
+                llmConfig={
+                    "provider": "gemini",
+                    "model": "gemini-2.5-flash",
+                    "apiKey": "AIzaFakeKeyForUnitTestOnly123456",
+                },
+            )
+        )
+        await pr.aclose()
+        assert res["status"] == "extracted"
+        assert res["fallbackUsed"] is True
+        assert res["rateLimitedRetryAfterSec"] == 20
+        assert any("ChangeSetValidator" in op["statement"] for op in res["changeSet"]["claimOps"])
 
     asyncio.run(_run())

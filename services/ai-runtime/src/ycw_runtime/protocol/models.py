@@ -370,6 +370,8 @@ class MemoryIngestResultPayload(StrictModel):
     extractedSummary: str | None = Field(default=None, max_length=2000)
     changeSet: MemoryChangeSet | None = None
     blockedUntrustedForget: bool = False
+    fallbackUsed: bool = False
+    rateLimitedRetryAfterSec: int | None = None
     errorCode: str | None = None
     errorMessage: str | None = None
 

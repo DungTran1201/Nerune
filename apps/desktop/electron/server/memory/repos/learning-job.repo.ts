@@ -150,6 +150,35 @@ export class LearningJobRepository {
       .run(marker, new Date().toISOString(), jobId);
   }
 
+  public pauseJobsForBatch(userId: string, batchId: string): number {
+    const now = new Date().toISOString();
+    const info = this.db
+      .prepare(
+        `UPDATE memory_learning_jobs
+         SET status = 'paused',
+             locked_until = NULL,
+             updated_at = ?
+         WHERE user_id = ? AND batch_id = ? AND status IN ('pending', 'failed_retry')`,
+      )
+      .run(now, userId, batchId);
+    return Number(info.changes || 0);
+  }
+
+  public resumeJobsForBatch(userId: string, batchId: string): number {
+    const now = new Date().toISOString();
+    const info = this.db
+      .prepare(
+        `UPDATE memory_learning_jobs
+         SET status = 'pending',
+             next_retry_at = NULL,
+             locked_until = NULL,
+             updated_at = ?
+         WHERE user_id = ? AND batch_id = ? AND status = 'paused'`,
+      )
+      .run(now, userId, batchId);
+    return Number(info.changes || 0);
+  }
+
   public cancelJobsForBatch(userId: string, batchId: string): number {
     const now = new Date().toISOString();
     const info = this.db
@@ -159,7 +188,7 @@ export class LearningJobRepository {
              locked_until = NULL,
              payload_json = '[REDACTED_CANCELLED]',
              updated_at = ?
-         WHERE user_id = ? AND batch_id = ? AND status IN ('pending', 'failed_retry')`,
+         WHERE user_id = ? AND batch_id = ? AND status IN ('pending', 'failed_retry', 'paused')`,
       )
       .run(now, userId, batchId);
     return Number(info.changes || 0);

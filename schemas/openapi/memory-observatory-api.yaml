@@ -363,6 +363,28 @@ paths:
         "404":
           $ref: "#/components/responses/Error404"
 
+  /memory/ingest/batches/{batchId}/pause:
+    post:
+      summary: Pause pending jobs of an active ingestion batch while keeping progress resumable
+      operationId: pauseMemoryIngestBatch
+      tags: [Ingestion]
+      parameters:
+        - $ref: "#/components/parameters/BatchId"
+      responses:
+        "200":
+          description: Batch paused cleanly.
+
+  /memory/ingest/batches/{batchId}/resume:
+    post:
+      summary: Resume a paused ingestion batch from its remaining pending jobs
+      operationId: resumeMemoryIngestBatch
+      tags: [Ingestion]
+      parameters:
+        - $ref: "#/components/parameters/BatchId"
+      responses:
+        "200":
+          description: Batch resumed and queued for processing.
+
   /memory/ingest/batches/{batchId}/cancel:
     post:
       summary: Cancel pending and running jobs of an ingestion batch

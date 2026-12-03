@@ -463,6 +463,17 @@ const iconSize = computed(() =>
       />
     </template>
 
+    <!-- Pause -->
+    <template v-else-if="name === 'pause'">
+      <rect width="4" height="16" x="6" y="4" />
+      <rect width="4" height="16" x="14" y="4" />
+    </template>
+
+    <!-- Play / Resume -->
+    <template v-else-if="name === 'play' || name === 'resume'">
+      <polygon points="6 3 20 12 6 21 6 3" />
+    </template>
+
     <!-- Tag -->
     <template v-else-if="name === 'tag'">
       <path

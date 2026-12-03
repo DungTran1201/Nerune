@@ -955,6 +955,28 @@ export async function handleMemoryObservatoryRoutes(
     return true;
   }
 
+  // Document Ingestion: Pause active/pending batch
+  const batchPauseMatch = pathname.match(
+    /^\/api\/v1\/memory\/ingest\/batches\/([^/]+)\/pause$/,
+  );
+  if (method === "POST" && batchPauseMatch) {
+    const batchId = decodeURIComponent(batchPauseMatch[1]!);
+    const batch = engine.ingestion.pauseBatch(userId, batchId);
+    sendJson(200, { batch }, rateHeaders);
+    return true;
+  }
+
+  // Document Ingestion: Resume paused batch
+  const batchResumeMatch = pathname.match(
+    /^\/api\/v1\/memory\/ingest\/batches\/([^/]+)\/resume$/,
+  );
+  if (method === "POST" && batchResumeMatch) {
+    const batchId = decodeURIComponent(batchResumeMatch[1]!);
+    const batch = engine.ingestion.resumeBatch(userId, batchId);
+    sendJson(200, { batch }, rateHeaders);
+    return true;
+  }
+
   // Document Ingestion: Cancel active/pending batch
   const batchCancelMatch = pathname.match(
     /^\/api\/v1\/memory\/ingest\/batches\/([^/]+)\/cancel$/,

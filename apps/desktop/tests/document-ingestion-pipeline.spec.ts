@@ -537,4 +537,230 @@ describe("P3 E2E: Text & Markdown Document Ingestion Pipeline", () => {
     );
     expect(openaiAdapter.lastSystemPrompt).toContain("ChangeSetValidator");
   });
+
+  it("supports pausing and resuming ingestion batch without losing pending chunk jobs", async () => {
+    // Gate chunk 1's LLM call so we deterministically invoke Pause while batch is actively running
+    let releaseFirstChunk!: () => void;
+    let firstChunkEntered!: () => void;
+    const firstChunkGate = new Promise<void>((r) => {
+      releaseFirstChunk = r;
+    });
+    const firstChunkStarted = new Promise<void>((r) => {
+      firstChunkEntered = r;
+    });
+    let chunkCallCount = 0;
+
+    const pauseAdapter = new CapturingProviderAdapter("openai", "gpt-4o");
+    const baseGen = pauseAdapter.generateChatResponse.bind(pauseAdapter);
+    pauseAdapter.generateChatResponse = async (apiKey, req) => {
+      if (
+        String(req.systemPrompt || "").includes("Document Knowledge Extractor")
+      ) {
+        chunkCallCount += 1;
+        if (chunkCallCount === 1) {
+          firstChunkEntered();
+          await firstChunkGate;
+        }
+      }
+      return baseGen(apiKey, req);
+    };
+
+    const pDb = new DatabaseSync(":memory:");
+    initSchema(pDb);
+    const pAuth = new AuthService(pDb);
+    const pReg = new IngestGrantRegistry();
+    const pManaged = createManagedServer({
+      db: pDb,
+      providerRouter: new ModelProviderRouter([pauseAdapter]),
+      usePythonSidecar: false,
+      ingestGrantReader: pReg,
+    });
+    await new Promise<void>((resolve) =>
+      pManaged.server.listen(0, "127.0.0.1", () => resolve()),
+    );
+    const pPort = (pManaged.server.address() as { port: number }).port;
+    const pBase = `http://127.0.0.1:${pPort}`;
+    const pRegRes = await pAuth.register(
+      "pause@example.com",
+      "StrongPassword!123",
+      "PauseUser",
+    );
+    pAuth.saveSecret(pRegRes.user.id, "openai", "sk-pause-test-123456");
+
+    const pDoc = path.join(tmpDir, "pauseable.md");
+    const longBody = [
+      "# Section Alpha",
+      "- Fact Alpha: Rust provides zero-cost memory safety guarantees.",
+      "Additional filler text to force multiple chunks. ".repeat(160),
+      "# Section Beta",
+      "- Fact Beta: SQLite WAL mode enables concurrent reads during background ingestion.",
+    ].join("\n\n");
+    fs.writeFileSync(pDoc, longBody, "utf8");
+
+    const pApi = async (method: string, urlPath: string, body?: any) => {
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${pRegRes.sessionToken}`,
+        "X-CSRF-Token": pRegRes.csrfToken,
+      };
+      if (body !== undefined) headers["Content-Type"] = "application/json";
+      const res = await fetch(`${pBase}${urlPath}`, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+      return { status: res.status, json: (await res.json()) as any };
+    };
+
+    try {
+      const grant = pReg.createGrantFromFiles([pDoc]);
+      const started = await pApi("POST", "/api/v1/memory/ingest/start", {
+        grantId: grant.grantId,
+        externalProviderConsentConfirmed: true,
+      });
+      expect(started.status).toBe(202);
+      const batchId = started.json.batch.id;
+
+      // Wait until chunk 1 enters the LLM extraction gate, then pause while chunk 2 is pending
+      await firstChunkStarted;
+
+      const pauseRes = await pApi(
+        "POST",
+        `/api/v1/memory/ingest/batches/${batchId}/pause`,
+        {},
+      );
+      expect(pauseRes.status).toBe(200);
+      expect(pauseRes.json.batch.status).toBe("paused");
+
+      // Release chunk 1 -> batch must remain paused with chunk 2 still pending
+      releaseFirstChunk();
+      await new Promise((r) => setTimeout(r, 40));
+
+      const pausedDetail = await pApi(
+        "GET",
+        `/api/v1/memory/ingest/batches/${batchId}`,
+      );
+      expect(pausedDetail.json.batch.status).toBe("paused");
+
+      // Resume batch -> scheduler drains remaining chunk 2 and completes
+      const resumeRes = await pApi(
+        "POST",
+        `/api/v1/memory/ingest/batches/${batchId}/resume`,
+        {},
+      );
+      expect(resumeRes.status).toBe(200);
+      expect(resumeRes.json.batch.status).toBe("running");
+
+      for (let i = 0; i < 15; i++) {
+        await pManaged.companionRepo.autonomousMemory.scheduler.drainOnce();
+        const cur = await pApi(
+          "GET",
+          `/api/v1/memory/ingest/batches/${batchId}`,
+        );
+        if (cur.json.batch.status === "completed") break;
+        await new Promise((r) => setTimeout(r, 15));
+      }
+
+      const finalDetail = await pApi(
+        "GET",
+        `/api/v1/memory/ingest/batches/${batchId}`,
+      );
+      expect(finalDetail.json.batch.status).toBe("completed");
+      expect(finalDetail.json.documents[0].status).toBe("indexed");
+
+      const logRes = await pApi("GET", "/api/v1/memory/learning-log");
+      expect(
+        logRes.json.events.some((e: any) => e.eventType === "ingest_paused"),
+      ).toBe(true);
+      expect(
+        logRes.json.events.some((e: any) => e.eventType === "ingest_resumed"),
+      ).toBe(true);
+    } finally {
+      await pManaged.dispose();
+      await new Promise<void>((r) => pManaged.server.close(() => r()));
+      pDb.close();
+    }
+  });
+
+  it("activates per-user LLM quota cooldown on 429 and finishes queued chunks deterministically", async () => {
+    const quotaAdapter = new CapturingProviderAdapter("openai", "gpt-4o");
+    let quotaCalls = 0;
+    const origGen = quotaAdapter.generateChatResponse.bind(quotaAdapter);
+    quotaAdapter.generateChatResponse = async (apiKey, req) => {
+      quotaCalls += 1;
+      if (
+        String(req.systemPrompt || "").includes("Document Knowledge Extractor")
+      ) {
+        const err: any = new Error("OpenAI quota or rate limit exceeded");
+        err.httpStatus = 429;
+        throw err;
+      }
+      return origGen(apiKey, req);
+    };
+
+    const qDb = new DatabaseSync(":memory:");
+    initSchema(qDb);
+    const qAuth = new AuthService(qDb);
+    const qReg = new IngestGrantRegistry();
+    const qManaged = createManagedServer({
+      db: qDb,
+      providerRouter: new ModelProviderRouter([quotaAdapter]),
+      usePythonSidecar: false,
+      ingestGrantReader: qReg,
+    });
+    const reg = await qAuth.register(
+      "quota@example.com",
+      "StrongPassword!123",
+      "QuotaUser",
+    );
+    qAuth.saveSecret(reg.user.id, "openai", "sk-quota-test-123456");
+
+    const docPath = path.join(tmpDir, "quota-multi-chunk.md");
+    fs.writeFileSync(
+      docPath,
+      [
+        "# Chunk One",
+        "- Fact One: Modular TypeScript Control Plane owns SQLite persistence.",
+        "Detailed specification filler line. ".repeat(220),
+        "# Chunk Two",
+        "- Fact Two: Deterministic Markdown extractor preserves offline availability during 429 cooldown.",
+      ].join("\n\n"),
+      "utf8",
+    );
+    const grant = qReg.createGrantFromFiles([docPath]);
+    const started =
+      qManaged.companionRepo.autonomousMemory.ingestion.startBatchFromGrant(
+        reg.user.id,
+        {
+          grantId: grant.grantId!,
+          externalProviderConsentConfirmed: true,
+        },
+      );
+    await qManaged.companionRepo.autonomousMemory.scheduler.drainOnce(25);
+
+    const batchAfter =
+      qManaged.companionRepo.autonomousMemory.docRepo.getBatchById(
+        reg.user.id,
+        started.batch.id,
+      )!;
+    expect(batchAfter.status).toBe("completed");
+    expect(batchAfter.claimsCreated).toBeGreaterThanOrEqual(2);
+    // Chunk 1 triggered 429 -> cooldown active -> Chunk 2 did NOT hammer LLM
+    expect(quotaCalls).toBe(1);
+    expect(
+      qManaged.companionRepo.autonomousMemory.scheduler.getUserLlmCooldownUntil(
+        reg.user.id,
+      ),
+    ).not.toBeNull();
+
+    const events = qManaged.companionRepo.autonomousMemory.jobRepo.listEvents(
+      reg.user.id,
+      20,
+    );
+    expect(events.some((e) => e.eventType === "ingest_quota_cooldown")).toBe(
+      true,
+    );
+
+    await qManaged.dispose();
+    qDb.close();
+  });
 });

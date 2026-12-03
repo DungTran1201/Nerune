@@ -429,6 +429,9 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
       };
     }
 
+    let rateLimitedRetryAfterSec: number | null = null;
+    let fallbackUsed = false;
+
     // Attempt LLM extraction when external provider consent & config exist; fall back cleanly on error/non-JSON
     if (input.llmConfig && input.capabilities.allowExternalProvider) {
       try {
@@ -529,12 +532,19 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
             };
           }
         }
-      } catch {
-        // Fall through cleanly to local structured markdown/text extractor
+      } catch (err: any) {
+        fallbackUsed = true;
+        const errMsg = String(err?.message || "");
+        if (
+          err?.httpStatus === 429 ||
+          /429|quota|rate\s*limit|resource_exhausted/i.test(errMsg)
+        ) {
+          rateLimitedRetryAfterSec = 20;
+        }
       }
     }
 
-    return extractDocumentAssetLocal({
+    const fallback = extractDocumentAssetLocal({
       requestId,
       userId: input.userId,
       agentId: input.agentId,
@@ -547,6 +557,13 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
       chunkIndex: input.metadata.chunkIndex,
       activeTopicsSummary: input.activeTopicsSummary,
     });
+    return {
+      ...fallback,
+      fallbackUsed,
+      ...(rateLimitedRetryAfterSec !== null
+        ? { rateLimitedRetryAfterSec }
+        : {}),
+    };
   }
 
   public async dispose(): Promise<void> {

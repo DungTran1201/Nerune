@@ -45,6 +45,7 @@ export type LearningJobStatus =
   | "completed"
   | "failed_retry"
   | "dead_letter"
+  | "paused"
   | "cancelled";
 
 export type LearningEventType =
@@ -66,6 +67,9 @@ export type LearningEventType =
   | "validation_rejected"
   | "source_forgot"
   | "blocked_source_tombstone"
+  | "ingest_paused"
+  | "ingest_resumed"
+  | "ingest_quota_cooldown"
   | "ingest_cancelled"
   | "ingest_skipped_secret";
 
@@ -453,7 +457,12 @@ export type IngestionSourceMode =
   "single_file" | "directory" | "chat_attachment";
 
 export type IngestionBatchStatus =
-  "queued" | "running" | "completed" | "completed_with_errors" | "cancelled";
+  | "queued"
+  | "running"
+  | "paused"
+  | "completed"
+  | "completed_with_errors"
+  | "cancelled";
 
 export type SourceDocumentStatus =
   | "pending"
@@ -616,6 +625,8 @@ export interface MemoryIngestResultPayload {
   extractedSummary?: string | null;
   changeSet?: MemoryChangeSetDTO | null;
   blockedUntrustedForget?: boolean;
+  fallbackUsed?: boolean;
+  rateLimitedRetryAfterSec?: number | null;
   errorCode?: string | null;
   errorMessage?: string | null;
 }

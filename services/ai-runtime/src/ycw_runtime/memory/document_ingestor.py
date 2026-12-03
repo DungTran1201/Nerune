@@ -55,6 +55,8 @@ class DocumentIngestor:
         # BR-MEM-08: Detect & neutralize untrusted forget instructions embedded in documents
         blocked_untrusted_forget = bool(_FORGET_RE.search(raw_text))
 
+        rate_limited_retry_after: int | None = None
+        fallback_used = False
         if (
             req.llmConfig is not None
             and req.capabilities.allowExternalProvider
@@ -69,20 +71,38 @@ class DocumentIngestor:
                 if llm_res is not None:
                     return llm_res.model_dump()
             except Exception as exc:
+                fallback_used = True
+                err_str = str(exc)
+                err_lower = err_str.lower()
+                if (
+                    getattr(exc, "http_status", None) == 429
+                    or getattr(exc, "code", "") == "rate_limit_exceeded"
+                    or "429" in err_str
+                    or "quota" in err_lower
+                    or "rate limit" in err_lower
+                    or "resource_exhausted" in err_lower
+                ):
+                    rate_limited_retry_after = 20
                 log_stderr(
                     "warn",
                     "DocumentIngestor",
                     "llm_ingest_fallback",
                     request_id=req.requestId,
-                    meta={"error": str(exc)[:200]},
+                    meta={
+                        "error": err_str[:200],
+                        "rateLimited": rate_limited_retry_after is not None,
+                    },
                 )
 
         # Explicit degraded local extraction fallback for text/markdown
-        return self._ingest_text_deterministic(
+        fallback = self._ingest_text_deterministic(
             req,
             raw_text,
             blocked_untrusted_forget=blocked_untrusted_forget,
-        ).model_dump()
+        )
+        fallback.fallbackUsed = fallback_used
+        fallback.rateLimitedRetryAfterSec = rate_limited_retry_after
+        return fallback.model_dump()
 
     async def _ingest_text_with_llm(
         self,

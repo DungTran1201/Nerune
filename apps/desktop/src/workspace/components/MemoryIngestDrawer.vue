@@ -61,6 +61,12 @@ const isBatchRunning = computed(() => {
   return s === "queued" || s === "running";
 });
 
+const isBatchPaused = computed(() => activeBatch.value?.status === "paused");
+
+const canCancelBatch = computed(
+  () => isBatchRunning.value || isBatchPaused.value,
+);
+
 watch(preview, (next) => {
   overrideSourceTombstone.value = false;
   externalProviderConsentConfirmed.value =
@@ -90,6 +96,18 @@ async function handleStart() {
       `Started document ingestion batch "${started.batch.rootLabel}".`,
     );
   }
+}
+
+async function handlePause() {
+  if (!activeBatch.value) return;
+  await store.pauseIngestBatch(activeBatch.value.id);
+  emit("notice", "Paused document ingestion batch.");
+}
+
+async function handleResume() {
+  if (!activeBatch.value) return;
+  await store.resumeIngestBatch(activeBatch.value.id);
+  emit("notice", "Resumed document ingestion batch.");
 }
 
 async function handleCancel() {
@@ -329,16 +347,40 @@ async function handleCancel() {
           </span>
         </div>
 
-        <button
-          v-if="isBatchRunning"
-          id="cancel-ingest-batch-btn"
-          type="button"
-          class="ctrl-btn btn-danger full-width-btn"
-          @click="handleCancel"
-        >
-          <AppIcon name="close" size="14" />
-          <span>Cancel Running Batch</span>
-        </button>
+        <div v-if="canCancelBatch" class="ingest-picker-row">
+          <button
+            v-if="isBatchRunning"
+            id="pause-ingest-batch-btn"
+            type="button"
+            class="ctrl-btn btn-surface"
+            aria-label="Pause Running Batch"
+            @click="handlePause"
+          >
+            <AppIcon name="pause" size="14" />
+            <span>Pause</span>
+          </button>
+          <button
+            v-else-if="isBatchPaused"
+            id="resume-ingest-batch-btn"
+            type="button"
+            class="ctrl-btn btn-info"
+            aria-label="Resume Paused Batch"
+            @click="handleResume"
+          >
+            <AppIcon name="play" size="14" />
+            <span>Resume</span>
+          </button>
+          <button
+            id="cancel-ingest-batch-btn"
+            type="button"
+            class="ctrl-btn btn-danger"
+            aria-label="Cancel Ingestion Batch"
+            @click="handleCancel"
+          >
+            <AppIcon name="close" size="14" />
+            <span>Cancel Batch</span>
+          </button>
+        </div>
 
         <div v-if="activeDocuments.length > 0" class="ingest-file-list">
           <div

@@ -873,6 +873,95 @@ export class DocumentIngestionService {
     };
   }
 
+  public pauseBatch(userId: string, batchId: string): IngestionBatchDTO {
+    const batch = this.docRepo.getBatchById(userId, batchId);
+    if (!batch) {
+      throw new MemoryDomainError(
+        "ingest_batch_not_found",
+        `Ingestion batch not found: ${batchId}`,
+        404,
+      );
+    }
+    if (batch.status === "paused") {
+      return batch;
+    }
+    if (batch.status !== "queued" && batch.status !== "running") {
+      throw new MemoryDomainError(
+        "ingest_batch_not_pausable",
+        `Cannot pause batch in '${batch.status}' state.`,
+        409,
+      );
+    }
+
+    const pausedCount = this.jobRepo.pauseJobsForBatch(userId, batchId);
+    const updated = this.docRepo.updateBatch(userId, batchId, {
+      status: "paused",
+      errorSummary: `Paused by user (${pausedCount} pending job(s) paused)`,
+    })!;
+    this.emitProgress(updated);
+
+    this.jobRepo.recordEvent({
+      userId,
+      eventType: "ingest_paused",
+      actorKind: "user_governance",
+      provenanceSource: "user_direct",
+      summary: `Paused ingestion batch '${batch.rootLabel}' (${pausedCount} job(s))`,
+    });
+
+    return updated;
+  }
+
+  public resumeBatch(userId: string, batchId: string): IngestionBatchDTO {
+    const batch = this.docRepo.getBatchById(userId, batchId);
+    if (!batch) {
+      throw new MemoryDomainError(
+        "ingest_batch_not_found",
+        `Ingestion batch not found: ${batchId}`,
+        404,
+      );
+    }
+    if (batch.status === "running" || batch.status === "queued") {
+      return batch;
+    }
+    if (batch.status !== "paused") {
+      throw new MemoryDomainError(
+        "ingest_batch_not_paused",
+        `Only paused ingestion batches can be resumed (current status: '${batch.status}').`,
+        409,
+      );
+    }
+
+    const resumedCount = this.jobRepo.resumeJobsForBatch(userId, batchId);
+    const docs = this.docRepo.listDocumentsByBatch(userId, batchId);
+    const hasUnfinishedDocs = docs.some(
+      (d) => d.status === "pending" || d.status === "processing",
+    );
+    const hasWork = resumedCount > 0 || hasUnfinishedDocs;
+
+    const updated = this.docRepo.updateBatch(userId, batchId, {
+      status: hasWork ? "running" : "completed",
+      errorSummary: null,
+      completedAt: hasWork ? null : new Date().toISOString(),
+    })!;
+    this.emitProgress(updated);
+
+    this.jobRepo.recordEvent({
+      userId,
+      eventType: "ingest_resumed",
+      actorKind: "user_governance",
+      provenanceSource: "user_direct",
+      summary: `Resumed ingestion batch '${batch.rootLabel}' (${resumedCount} job(s))`,
+    });
+
+    if (resumedCount > 0) {
+      setImmediate(() => {
+        void this.scheduler.drainOnce();
+      });
+    }
+
+    return updated;
+  }
+
   public cancelBatch(userId: string, batchId: string): IngestionBatchDTO {
     const batch = this.docRepo.getBatchById(userId, batchId);
     if (!batch) {

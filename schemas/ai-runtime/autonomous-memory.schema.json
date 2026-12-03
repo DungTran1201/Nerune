@@ -328,6 +328,8 @@
           "anyOf": [{ "$ref": "#/$defs/MemoryChangeSet" }, { "type": "null" }]
         },
         "blockedUntrustedForget": { "type": "boolean" },
+        "fallbackUsed": { "type": "boolean" },
+        "rateLimitedRetryAfterSec": { "type": ["integer", "null"] },
         "errorCode": { "type": ["string", "null"] },
         "errorMessage": { "type": ["string", "null"] }
       }

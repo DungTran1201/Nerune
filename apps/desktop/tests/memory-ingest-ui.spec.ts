@@ -185,6 +185,7 @@ describe("Memory Observatory Document & Folder Ingestion UI", () => {
     const currentSources: SourceDocumentDTO[] = [
       makeSource("sdoc_1", "guide.md", "indexed"),
     ];
+    let currentBatchStatus: IngestionBatchDTO["status"] = "running";
 
     globalThis.fetch = vi.fn(async (input: any, init?: any) => {
       const url = String(input);
@@ -194,6 +195,7 @@ describe("Memory Observatory Document & Folder Ingestion UI", () => {
       if (url.includes("/api/v1/memory/ingest/start")) {
         const parsedBody = JSON.parse(String(init?.body || "{}"));
         expect(parsedBody.externalProviderConsentConfirmed).toBe(true);
+        currentBatchStatus = "running";
         return new Response(
           JSON.stringify({
             batch: makeBatch("running"),
@@ -202,7 +204,20 @@ describe("Memory Observatory Document & Folder Ingestion UI", () => {
           { status: 202 },
         );
       }
+      if (url.includes("/api/v1/memory/ingest/batches/ibat_ui_1/pause")) {
+        currentBatchStatus = "paused";
+        return new Response(JSON.stringify({ batch: makeBatch("paused") }), {
+          status: 200,
+        });
+      }
+      if (url.includes("/api/v1/memory/ingest/batches/ibat_ui_1/resume")) {
+        currentBatchStatus = "running";
+        return new Response(JSON.stringify({ batch: makeBatch("running") }), {
+          status: 200,
+        });
+      }
       if (url.includes("/api/v1/memory/ingest/batches/ibat_ui_1/cancel")) {
+        currentBatchStatus = "cancelled";
         return new Response(JSON.stringify({ batch: makeBatch("cancelled") }), {
           status: 200,
         });
@@ -210,7 +225,7 @@ describe("Memory Observatory Document & Folder Ingestion UI", () => {
       if (url.includes("/api/v1/memory/ingest/batches/ibat_ui_1")) {
         return new Response(
           JSON.stringify({
-            batch: makeBatch("completed"),
+            batch: makeBatch(currentBatchStatus),
             documents: currentSources,
           }),
           { status: 200 },
@@ -304,13 +319,23 @@ describe("Memory Observatory Document & Folder Ingestion UI", () => {
     await wrapper.find("#ingest-external-consent").setValue(true);
     expect((startBtn.element as HTMLButtonElement).disabled).toBe(false);
 
-    // Start ingestion -> Batch card renders
+    // Start ingestion -> Batch card renders with Pause & Cancel controls
     await startBtn.trigger("click");
     await flushPromises();
     expect(wrapper.find("#ingest-batch-status-card").exists()).toBe(true);
+    expect(wrapper.find("#pause-ingest-batch-btn").exists()).toBe(true);
     expect(wrapper.find("#cancel-ingest-batch-btn").exists()).toBe(true);
 
+    // Pause -> Resume transitions batch state cleanly
+    await wrapper.find("#pause-ingest-batch-btn").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("#resume-ingest-batch-btn").exists()).toBe(true);
+    await wrapper.find("#resume-ingest-batch-btn").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("#pause-ingest-batch-btn").exists()).toBe(true);
+
     // Receive live IPC completion event
+    currentBatchStatus = "completed";
     progressCb?.(makeBatch("completed"));
     await flushPromises();
     expect(wrapper.text()).toContain("completed");

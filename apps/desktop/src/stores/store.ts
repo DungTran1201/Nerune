@@ -2832,6 +2832,53 @@ export function useAppStore() {
     }
   }
 
+  async function pauseIngestBatch(batchId: string): Promise<void> {
+    state.ingestError = null;
+    try {
+      const res = (await apiRequest(
+        `/api/v1/memory/ingest/batches/${encodeURIComponent(batchId)}/pause`,
+        {
+          method: "POST",
+          body: "{}",
+        },
+      )) as { batch: IngestionBatchDTO };
+      if (res?.batch) {
+        stopIngestPoll();
+        upsertBatchInList(res.batch);
+        await refreshIngestBatch(batchId);
+      }
+    } catch (err: any) {
+      state.ingestError = err?.message || "Failed to pause ingestion batch";
+    }
+  }
+
+  async function resumeIngestBatch(batchId: string): Promise<void> {
+    state.ingestError = null;
+    try {
+      const res = (await apiRequest(
+        `/api/v1/memory/ingest/batches/${encodeURIComponent(batchId)}/resume`,
+        {
+          method: "POST",
+          body: "{}",
+        },
+      )) as { batch: IngestionBatchDTO };
+      if (res?.batch) {
+        upsertBatchInList(res.batch);
+        if (isTerminalBatchStatus(res.batch.status)) {
+          await Promise.all([loadIngestedSources(), loadObservatoryData()]);
+        } else {
+          stopIngestPoll();
+          const trackedId = res.batch.id;
+          ingestPollTimer = setInterval(() => {
+            void refreshIngestBatch(trackedId);
+          }, 1200);
+        }
+      }
+    } catch (err: any) {
+      state.ingestError = err?.message || "Failed to resume ingestion batch";
+    }
+  }
+
   async function cancelIngestBatch(batchId: string): Promise<void> {
     state.ingestError = null;
     try {
@@ -3106,6 +3153,8 @@ export function useAppStore() {
     pickAndPreviewIngest,
     startIngestBatch,
     refreshIngestBatch,
+    pauseIngestBatch,
+    resumeIngestBatch,
     cancelIngestBatch,
     loadIngestBatches,
     loadIngestedSources,
