@@ -20,7 +20,7 @@ Validate end-to-end reliability, fault-injection recovery, indirect prompt-injec
 | ID | Description | Status | Evidence |
 |---|---|---|---|
 | `SEC-001` | Security Assessment, Indirect Prompt-Injection Defense, Privacy & Scope Verification | `DONE` | [`neural-memory-recovery-security.spec.ts`](../../apps/desktop/tests/neural-memory-recovery-security.spec.ts), [`threat-model.md`](../security/threat-model.md) |
-| `QA-001` | Fault-Injection Recovery, Hardware Benchmarks, Observability & `v0.5.0` RC | `DONE` | [`benchmark-neural-memory.mjs`](../../apps/desktop/scripts/benchmark-neural-memory.mjs), [`AI-RUNTIME-TEST-AND-BENCHMARK-PLAN.md`](../quality/reports/AI-RUNTIME-TEST-AND-BENCHMARK-PLAN.md), [`release-checklist.md`](../release/release-checklist.md) |
+| `QA-001` | Fault-Injection Recovery, Hardware Benchmarks, Observability & `v0.5.0` RC | `DONE` | [`benchmark-neural-memory.mjs`](../../apps/desktop/scripts/benchmark-neural-memory.mjs), [`AI-RUNTIME-TEST-AND-BENCHMARK-PLAN.md`](../quality/reports/AI-RUNTIME-TEST-AND-BENCHMARK-PLAN.md), [`release-lifecycle.md`](../../.agents/workflows/release-lifecycle.md) |
 
 ## Deliverables
 - Fault-injection, prompt-injection, cyclic-graph, corrupted-vector `reconcile()`, temporal expiration, and file-restart durability suite (`apps/desktop/tests/neural-memory-recovery-security.spec.ts`).

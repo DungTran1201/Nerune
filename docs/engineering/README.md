@@ -15,7 +15,7 @@ Stores canonical engineering standards for Git/GitHub execution, branching, comm
 ## Contents & Naming Rules
 - [`DEVELOPMENT-AND-GIT-GOVERNANCE.md`](DEVELOPMENT-AND-GIT-GOVERNANCE.md) (`ENG-GIT-GOV`): Authoritative GitHub Flow branching, Conventional Commits, PR review policy, Semantic Versioning, and 11-step Development Execution Protocol.
 - Related release & agent governance pointers (single source of truth — never duplicate):
-  - Release compliance: [`docs/release/release-governance.md`](../release/release-governance.md) (`REL-GOVERNANCE`)
+  - Release compliance: [`DEVELOPMENT-AND-GIT-GOVERNANCE.md`](DEVELOPMENT-AND-GIT-GOVERNANCE.md) (`ENG-GIT-GOV`) & [`.agents/workflows/release-lifecycle.md`](../../.agents/workflows/release-lifecycle.md)
   - Agent RACI, DoR/DoD & Handoffs: [`.agents/workflows/README.md`](../../.agents/workflows/README.md)
   - Work Item tracking & phase reports: [`docs/planning/README.md`](../planning/README.md) (`PLAN-INDEX`)
 

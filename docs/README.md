@@ -25,7 +25,7 @@ Welcome to the canonical documentation hub for **YourCustomWaifu** — organized
 | **Security** | [`security/`](security/README.md) | Electron hardening, threat model, vault controls, OpenAPI 3.1 auth spec |
 | **Quality & Benchmarks** | [`quality/`](quality/README.md) | Quality gates, test plans, AI evaluation, real sidecar benchmarks |
 | **Operations** | [`operations/`](operations/README.md) | Development guide, runtime management, troubleshooting |
-| **Release** | [`release/`](release/README.md) | Release strategy, packaging, acceptance checklists |
+| **Release** | [`operations/legacy-dev-and-release.md`](operations/legacy-dev-and-release.md) | Release lifecycle, packaging, desktop runbooks ([workflow](../.agents/workflows/release-lifecycle.md)) |
 | **Diagrams** | [`../diagrams/`](../diagrams/README.md) | All system/desktop/AI/security diagrams in Mermaid Markdown |
 | **Archive** | [`archive/`](archive/README.md) | Preserved historical audits and superseded Web+Desktop reset docs |
 | **Master ID & Traceability Index (`DOC-TRACE-MASTER`)** | [`TRACEABILITY-INDEX.md`](TRACEABILITY-INDEX.md) | 1:1 lookup between Feature IDs, Doc IDs, Diagram IDs, Code & Tests |

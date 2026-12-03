@@ -148,12 +148,12 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `QUAL-STRAT` | Engineering Quality Gates Strategy | [`docs/quality/quality-strategy.md`](quality/quality-strategy.md) |
 | `QUAL-TEST-PLAN` | Execution Test Plan | [`docs/quality/test-plan.md`](quality/test-plan.md) |
 | `QUAL-TEST-STRAT` | Multi-Runtime Test Strategy | [`docs/quality/test-strategy.md`](quality/test-strategy.md) |
-| `REL-CHECK` | Release Readiness Checklist | [`docs/release/release-checklist.md`](release/release-checklist.md) |
-| `REL-DESKTOP-TEST` | Testing, Quality Gates & Release Verification | [`docs/release/desktop-testing-and-release.md`](release/desktop-testing-and-release.md) |
-| `REL-GOVERNANCE` | Release Governance and Compliance | [`docs/release/release-governance.md`](release/release-governance.md) |
-| `REL-INDEX` | Release Engineering Index | [`docs/release/README.md`](release/README.md) |
-| `REL-PACK` | Desktop & Sidecar Packaging | [`docs/release/packaging.md`](release/packaging.md) |
-| `REL-STRAT` | Desktop Release Strategy | [`docs/release/release-strategy.md`](release/release-strategy.md) |
+| `REL-CHECK` | Release Lifecycle Workflow | [`.agents/workflows/release-lifecycle.md`](../.agents/workflows/release-lifecycle.md) |
+| `REL-DESKTOP-TEST` | Execution Test Plan & Quality Gates | [`docs/quality/test-plan.md`](quality/test-plan.md) |
+| `REL-GOVERNANCE` | Development Lifecycle, GitHub Flow & Release Governance | [`docs/engineering/DEVELOPMENT-AND-GIT-GOVERNANCE.md`](engineering/DEVELOPMENT-AND-GIT-GOVERNANCE.md) |
+| `REL-INDEX` | Operations & Development Index | [`docs/operations/README.md`](operations/README.md) |
+| `REL-PACK` | Component & Runtime Deployment Packaging | [`docs/architecture/system/COMPONENT-AND-DEPLOYMENT.md`](architecture/system/COMPONENT-AND-DEPLOYMENT.md) |
+| `REL-STRAT` | Development and Operations Runbook | [`docs/operations/legacy-dev-and-release.md`](operations/legacy-dev-and-release.md) |
 | `REQ-BRD-001` | Business Requirements Document | [`docs/requirements/system/BRD.md`](requirements/system/BRD.md) |
 | `REQ-INDEX` | Requirements Domain Index | [`docs/requirements/README.md`](requirements/README.md) |
 | `REQ-LEGACY-SYS` | System Requirements Specification | [`docs/requirements/system/legacy-system-requirements.md`](requirements/system/legacy-system-requirements.md) |

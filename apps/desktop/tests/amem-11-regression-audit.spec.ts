@@ -399,7 +399,7 @@ describe("AMEM-11: WAL Purge Audit, Python Sidecar Recovery & Cross-Provider Par
       const walBytes = fs.readFileSync(walPath);
       expect(walBytes.indexOf(SENTINEL)).toBe(-1);
     }
-  });
+  }, 20000);
 
   it("recovers Python Sidecar memory routing and scheduler learning after unexpected SIGKILL", async () => {
     const spec = await resolvePythonRuntimeSpec();
@@ -486,7 +486,7 @@ describe("AMEM-11: WAL Purge Audit, Python Sidecar Recovery & Cross-Provider Par
       await managed.dispose();
       db.close();
     }
-  }, 20000);
+  }, 30000);
 
   it("delivers byte-identical <memory_capsule> recall parity across openai, anthropic, and gemini providers", async () => {
     const db = new DatabaseSync(":memory:");

@@ -1,3 +1,12 @@
+---
+id: MEM-NEURAL-REPORT-VI
+title: "Báo Cáo Kiến Trúc Toàn Diện: Hệ Thống Graph Memory Neural"
+domain: architecture
+owner: principal-system-architect
+status: draft
+last_updated: 2026-12-03
+---
+
 # Báo Cáo Kiến Trúc Toàn Diện: Hệ Thống Graph Memory Neural
 
 > **Phạm vi tài liệu**: Tài liệu này mô tả toàn diện kiến trúc lưu trữ, thiết kế thực thể Neural, cơ chế liên kết Synapse, hệ thống loại trùng lặp đa tầng, thuật toán truy xuất lai trên đồ thị, và mô hình phân vùng không gian trực quan của động cơ **Graph Memory Neural** ở cấp độ thiết kế hệ thống và thuật toán (không chứa mã nguồn).

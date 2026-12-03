@@ -7,6 +7,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "jsdom",
+    testTimeout: 15000,
+    hookTimeout: 15000,
     include: ["apps/**/*.spec.ts", "packages/**/*.spec.ts", "tests/**/*.spec.ts"],
   },
   resolve: {

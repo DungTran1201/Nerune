@@ -240,7 +240,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
         clientVersion: APP_METADATA.version,
         maxConcurrentRequests: this.maxConcurrentRequests,
       },
-      10000,
+      20000,
     );
     this.negotiatedCapabilities = new Set(
       Array.isArray(hsAck?.capabilities) ? hsAck.capabilities : [],
@@ -485,7 +485,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
       id,
       id,
       {},
-      5000,
+      10000,
     );
   }
 

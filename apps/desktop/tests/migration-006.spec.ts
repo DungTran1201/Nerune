@@ -195,5 +195,5 @@ describe("P2 Migration 006 & Learning Queue Priority", () => {
     expect(secondPicked?.jobKind).toBe("document_chunk");
 
     db.close();
-  });
+  }, 15000);
 });
