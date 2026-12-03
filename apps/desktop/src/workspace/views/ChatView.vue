@@ -783,9 +783,10 @@ async function copyMessage(id: string, text: string) {
           <!-- Sending / Thinking State -->
           <div v-if="store.state.chatSending" class="message-row assistant-row">
             <div class="message-bubble loading-bubble">
-              <span class="loading-label"
-                >{{ activeAgent.name }} is thinking</span
-              >
+              <span class="loading-label">{{
+                store.state.activeToolStatus ||
+                `${activeAgent.name} is thinking`
+              }}</span>
               <div class="typing-dots" aria-hidden="true">
                 <span class="typing-dot"></span>
                 <span class="typing-dot"></span>

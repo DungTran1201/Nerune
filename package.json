@@ -1,6 +1,6 @@
 {
   "name": "your-custom-waifu-desktop",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Desktop-First Personal AI Companion powered by Electron",
   "scripts": {

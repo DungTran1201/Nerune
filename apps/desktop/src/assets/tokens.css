@@ -55,6 +55,25 @@
 
   --btn-primary-bg: #0a0a0c;
   --btn-primary-text: #ffffff;
+  --liquid-glass-border: rgba(15, 23, 42, 0.14);
+  --liquid-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --btn-surface-bg: rgba(255, 255, 255, 0.86);
+  --btn-surface-border: rgba(15, 23, 42, 0.18);
+  --btn-surface-hover-bg: #ffffff;
+  --btn-surface-hover-border: rgba(15, 23, 42, 0.34);
+  --btn-surface-text: #0f172a;
+  --btn-success-bg: rgba(16, 185, 129, 0.16);
+  --btn-success-border: rgba(5, 150, 105, 0.42);
+  --btn-success-fg: #065f46;
+  --btn-warning-bg: rgba(245, 158, 11, 0.16);
+  --btn-warning-border: rgba(217, 119, 6, 0.44);
+  --btn-warning-fg: #92400e;
+  --btn-info-bg: rgba(14, 165, 233, 0.14);
+  --btn-info-border: rgba(2, 132, 199, 0.4);
+  --btn-info-fg: #075985;
+  --btn-danger-bg: rgba(239, 68, 68, 0.15);
+  --btn-danger-border: rgba(220, 38, 38, 0.44);
+  --btn-danger-fg: #991b1b;
   --alert-error-bg: rgba(239, 68, 68, 0.14);
   --alert-error-text: #b91c1c;
   --alert-success-bg: rgba(16, 185, 129, 0.15);
@@ -76,15 +95,15 @@
     "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-family-mono: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
 
-  /* Generous Rounded Corner System (Auth, Menubar, Panel & Cards) */
-  --radius-window: 24px;
-  --radius-auth-card: 26px;
-  --radius-shell-major: 24px;
-  --radius-shell-minor: 24px;
-  --radius-card: 20px;
-  --radius-sm: 12px;
-  --radius-md: 16px;
-  --radius-lg: 20px;
+  /* Crisp Windows 11-Matched Corner System (Auth, Menubar, Panel & Cards) */
+  --radius-window: 10px;
+  --radius-auth-card: 12px;
+  --radius-shell-major: 10px;
+  --radius-shell-minor: 10px;
+  --radius-card: 10px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
 
   --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.05);
   --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.08);
@@ -167,6 +186,25 @@
 
   --btn-primary-bg: #ffffff;
   --btn-primary-text: #000000;
+  --liquid-glass-border: rgba(255, 255, 255, 0.16);
+  --liquid-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --btn-surface-bg: rgba(32, 32, 38, 0.86);
+  --btn-surface-border: rgba(255, 255, 255, 0.24);
+  --btn-surface-hover-bg: rgba(48, 48, 56, 0.96);
+  --btn-surface-hover-border: rgba(255, 255, 255, 0.42);
+  --btn-surface-text: #f8fafc;
+  --btn-success-bg: rgba(16, 185, 129, 0.22);
+  --btn-success-border: rgba(52, 211, 153, 0.48);
+  --btn-success-fg: #a7f3d0;
+  --btn-warning-bg: rgba(245, 158, 11, 0.22);
+  --btn-warning-border: rgba(251, 191, 36, 0.48);
+  --btn-warning-fg: #fde68a;
+  --btn-info-bg: rgba(56, 189, 248, 0.22);
+  --btn-info-border: rgba(56, 189, 248, 0.46);
+  --btn-info-fg: #bae6fd;
+  --btn-danger-bg: rgba(239, 68, 68, 0.24);
+  --btn-danger-border: rgba(248, 113, 113, 0.5);
+  --btn-danger-fg: #fecaca;
   --alert-error-bg: rgba(239, 68, 68, 0.2);
   --alert-error-text: #fca5a5;
   --alert-success-bg: rgba(16, 185, 129, 0.2);

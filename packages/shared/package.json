@@ -1,6 +1,6 @@
 {
   "name": "@vrm/shared",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "description": "Shared application constants and utilities",
   "type": "module",
   "main": "./dist/index.js",

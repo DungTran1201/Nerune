@@ -53,6 +53,14 @@ export interface SessionRow {
 export class AuthService {
   constructor(private db: DatabaseSync) {}
 
+  private deriveCsrfToken(sessionId: string, tokenHash: string): string {
+    return crypto
+      .createHmac("sha256", tokenHash)
+      .update(sessionId)
+      .digest("hex")
+      .slice(0, 32);
+  }
+
   public async register(
     emailRaw: string,
     passwordRaw: string,
@@ -281,6 +289,7 @@ export class AuthService {
 
   public async desktopRefresh(refreshToken: string): Promise<{
     accessToken: string;
+    csrfToken: string;
     expiresIn: number;
     refreshToken: string;
   }> {
@@ -316,6 +325,7 @@ export class AuthService {
 
     return {
       accessToken: newRefreshToken,
+      csrfToken: this.deriveCsrfToken(sessionRow.id, newTokenHash),
       expiresIn: 900,
       refreshToken: newRefreshToken,
     };
@@ -722,7 +732,7 @@ export class AuthService {
 
   public resolveSession(
     sessionToken: string,
-  ): { user: UserProfile; sessionId: string } | null {
+  ): { user: UserProfile; sessionId: string; csrfToken: string } | null {
     const tokenHash = hashToken(sessionToken);
     const sessionRow = this.db
       .prepare(
@@ -754,7 +764,11 @@ export class AuthService {
     const user = this.getUserProfile(sessionRow.user_id);
     if (!user || user.status !== "active") return null;
 
-    return { user, sessionId: sessionRow.id };
+    return {
+      user,
+      sessionId: sessionRow.id,
+      csrfToken: this.deriveCsrfToken(sessionRow.id, sessionRow.token_hash),
+    };
   }
 
   private createSession(
@@ -765,8 +779,8 @@ export class AuthService {
   ): { rawToken: string; csrfToken: string; sessionId: string } {
     const sessionId = crypto.randomUUID();
     const rawToken = generateRandomToken(32);
-    const csrfToken = generateRandomToken(16);
     const tokenHash = hashToken(rawToken);
+    const csrfToken = this.deriveCsrfToken(sessionId, tokenHash);
 
     const now = new Date();
     const idleHours = clientType === "desktop" ? 7 * 24 : 24;

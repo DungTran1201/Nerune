@@ -163,8 +163,8 @@
         "timeoutMs": {
           "type": "integer",
           "minimum": 1000,
-          "maximum": 300000,
-          "default": 30000
+          "maximum": 600000,
+          "default": 180000
         },
         "stream": { "type": "boolean", "default": true },
         "confirmedToolCallIds": {

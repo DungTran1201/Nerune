@@ -369,6 +369,101 @@ const iconSize = computed(() =>
       <path d="m21 21-4.3-4.3" />
     </template>
 
+    <!-- Check Circle -->
+    <template v-else-if="name === 'check-circle'">
+      <circle cx="12" cy="12" r="10" />
+      <path d="m9 12 2 2 4-4" />
+    </template>
+
+    <!-- Eye Off -->
+    <template v-else-if="name === 'eye-off'">
+      <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+      <path
+        d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"
+      />
+      <path
+        d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"
+      />
+      <line x1="2" x2="22" y1="2" y2="22" />
+    </template>
+
+    <!-- Archive -->
+    <template v-else-if="name === 'archive'">
+      <rect width="20" height="5" x="2" y="3" rx="1" />
+      <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+      <path d="M10 12h4" />
+    </template>
+
+    <!-- Flame / Purge -->
+    <template v-else-if="name === 'flame'">
+      <path
+        d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"
+      />
+    </template>
+
+    <!-- Rotate CCW / Restore -->
+    <template v-else-if="name === 'rotate-ccw' || name === 'restore'">
+      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+    </template>
+
+    <!-- Filter -->
+    <template v-else-if="name === 'filter'">
+      <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+    </template>
+
+    <!-- Layers / Partition -->
+    <template v-else-if="name === 'layers'">
+      <polygon points="12 2 2 7 12 12 22 7 12 2" />
+      <polyline points="2 17 12 22 22 17" />
+      <polyline points="2 12 12 17 22 12" />
+    </template>
+
+    <!-- Compass / Reset View -->
+    <template v-else-if="name === 'compass'">
+      <circle cx="12" cy="12" r="10" />
+      <polygon
+        points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"
+      />
+    </template>
+
+    <!-- Zoom In -->
+    <template v-else-if="name === 'zoom-in'">
+      <circle cx="11" cy="11" r="8" />
+      <line x1="21" x2="16.65" y1="21" y2="16.65" />
+      <line x1="11" x2="11" y1="8" y2="14" />
+      <line x1="8" x2="14" y1="11" y2="11" />
+    </template>
+
+    <!-- Zoom Out -->
+    <template v-else-if="name === 'zoom-out'">
+      <circle cx="11" cy="11" r="8" />
+      <line x1="21" x2="16.65" y1="21" y2="16.65" />
+      <line x1="8" x2="14" y1="11" y2="11" />
+    </template>
+
+    <!-- Download -->
+    <template v-else-if="name === 'download'">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" x2="12" y1="15" y2="3" />
+    </template>
+
+    <!-- Upload -->
+    <template v-else-if="name === 'upload'">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="17 8 12 3 7 8" />
+      <line x1="12" x2="12" y1="3" y2="15" />
+    </template>
+
+    <!-- Tag -->
+    <template v-else-if="name === 'tag'">
+      <path
+        d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"
+      />
+      <path d="M7 7h.01" />
+    </template>
+
     <!-- Box / Package -->
     <template v-else>
       <path

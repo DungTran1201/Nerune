@@ -1,50 +1,46 @@
 ---
 id: D-DATA-002
-title: Memory Retrieval & Compression Data Flow
+title: "Autonomous Memory Retrieval & Context Composition Data Flow"
 domain: data
-type: dataflow
+owner: ai-engineer
 status: verified
-owner: data-engineer
-related_docs:
-  - docs/data/data-architecture.md
-  - docs/features/F07-memory/SPEC.md
-related_features:
-  - F07-MEMORY
-  - F06-CHAT
-last_verified: 2026-11-29
+last_updated: 2026-12-02
 ---
 
-# Memory Retrieval & Compression Data Flow
+# Autonomous Memory Retrieval & Context Composition Data Flow
 
-## Purpose
-Shows how TypeScript retains sole ownership of SQLite memory storage while Python performs stateless hybrid vector/lexical scoring and prompt compression.
-
-## Diagram
+> Shows how chat turns retrieve Working Memory + Durable Claims across the 5-Setting Policy Matrix into an untrusted `<memory_capsule>` block delivered identically to `openai`, `anthropic`, and `gemini`.
 
 ```mermaid
 flowchart LR
-    SQLite[("SQLite memories table (TS Owner)")] -->|"listMemories(userId, agentId, limit=50)"| ContextSvc["ContextComposerService (TS)"]
-    ContextSvc -->|"NDJSON chat_request / memory_rank_request"| PyRet["MemoryRetriever (Python)"]
-    PyRet -->|"HashedBoWEmbeddings + ComputeBackend cosine"| PyRet
-    PyRet -->|"Lexical + Vector + Confidence Scoring -> maxChars budget"| Prompt["System Prompt Context"]
-    Note["Zero SQLite DB or disk cache inside Python"] -.-> PyRet
+    U["User Turn + Conversation + Agent"] --> CTX["ContextComposerService"]
+    CTXTGL["Policy Matrix Check"] -->|"globalUsage AND agentContext AND memoryRetention"| WGATE{"Policy Allows Usage?"}
+    CTXTGL -.-> CTX
+    WGATE -->|"false / incognito"| EMPTY["Skip Durable & Working Injection"]
+    WGATE -->|"true"| RET["AutonomousRetrievalService"]
+
+    subgraph SQLiteRead["Local SQLite vrm.db (Read Path)"]
+        WM["working_memory_entries (non-expired TTL)"]
+        FTS["memory_claims_fts MATCH"]
+        VEC["memory_claim_embeddings (128-d Cosine)"]
+        SYN["memory_claim_synapses (2-Hop BFS)"]
+        CLAIMS["memory_claims (Visibility & Trust Filter)"]
+    end
+
+    RET --> WM
+    RET --> FTS
+    RET --> VEC
+    RET --> SYN
+    RET --> CLAIMS
+
+    FTS -.->|"If FTS fault"| FALLBACK["Lexical Token Fallback (Degraded Mode)"]
+    CLAIMS --> SCORE["5-Factor Ranker: Lexical + Vector + Graph + Recency + Trust/Confidence"]
+    FALLBACK --> SCORE
+    WM --> CAPSULE["Untrusted MemoryCapsule Compiler (XML Escape + Token Budget)"]
+    SCORE --> CAPSULE
+
+    CAPSULE --> PROMPT["Assembled System Prompt (Untrusted Memory Fence)"]
+    EMPTY --> PROMPT
+    PROMPT --> ROUTER["Python Sidecar Gateway / ModelProviderRouter"]
+    ROUTER --> PROVIDERS["OpenAI / Anthropic / Gemini (Identical Capsule Recall Parity)"]
 ```
-
-## Components
-- CompanionRepository: Stores, updates, deletes, and timestamps `last_recalled_at` strictly in SQLite.
-- MemoryRetriever: Ranks candidates in memory and enforces `maxChars` token/character bounds.
-
-## Traceability & Cross-References
-
-### Related Features
-- **`F-007`** (Memory Vault & Hybrid Retrieval) — [`FEAT-007` | `docs/features/F07-memory/SPEC.md`](../../docs/features/F07-memory/SPEC.md)
-
-### Related Documents
-- **`AI-MEMORY`** (Hybrid Memory Retrieval & Context Compression) — [`docs/ai/memory/hybrid-retrieval.md`](../../docs/ai/memory/hybrid-retrieval.md)
-- **`FEAT-007`** (F07 — Memory and Privacy) — [`docs/features/F07-memory/SPEC.md`](../../docs/features/F07-memory/SPEC.md)
-
-### Source Code & Tests
-- **Code**: [`apps/desktop/electron/server/companion-repository.ts`](../../apps/desktop/electron/server/companion-repository.ts)
-- **Code**: [`services/ai-runtime/src/ycw_runtime/memory/retriever.py`](../../services/ai-runtime/src/ycw_runtime/memory/retriever.py)
-- **Test**: [`apps/desktop/tests/companion-memory.spec.ts`](../../apps/desktop/tests/companion-memory.spec.ts)
-- **Test**: [`services/ai-runtime/tests/test_agent_tool_calling_and_memory.py`](../../services/ai-runtime/tests/test_agent_tool_calling_and_memory.py)

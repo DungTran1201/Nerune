@@ -53,7 +53,10 @@ export async function handleAuthRoutes(
       body.deviceName,
       ipSubnet,
     );
-    sendJson(201, result, rateHeaders);
+    sendJson(201, result, {
+      "X-CSRF-Token": result.csrfToken,
+      ...rateHeaders,
+    });
     return true;
   }
 
@@ -88,7 +91,10 @@ export async function handleAuthRoutes(
       body.deviceName,
       ipSubnet,
     );
-    sendJson(200, result, rateHeaders);
+    sendJson(200, result, {
+      "X-CSRF-Token": result.csrfToken,
+      ...rateHeaders,
+    });
     return true;
   }
 
@@ -98,7 +104,10 @@ export async function handleAuthRoutes(
       return true;
     }
     const result = await authService.desktopRefresh(body.refreshToken);
-    sendJson(200, result, rateHeaders);
+    sendJson(200, result, {
+      "X-CSRF-Token": result.csrfToken,
+      ...rateHeaders,
+    });
     return true;
   }
 

@@ -12,13 +12,17 @@ from .. import __version__
 from ..compute.backend import get_compute_backend
 from ..config import RuntimeConfig
 from ..logging_setup import log_stderr
+from ..memory.attention_router import MemoryAttentionRouter
+from ..memory.extractor import MemoryExtractor
 from ..memory.retriever import MemoryRetriever
 from ..orchestration.agent_runner import AgentRunner
 from ..protocol.models import (
     CancelRequestPayload,
     ChatRequestPayload,
     HandshakePayload,
+    MemoryExtractRequestPayload,
     MemoryRankRequestPayload,
+    MemoryRouteRequestPayload,
     ProtocolEnvelope,
     ProviderTestRequestPayload,
     ToolCallResultPayload,
@@ -52,6 +56,8 @@ class RuntimeManager:
         self.router = router or ProviderRouter()
         self.tool_bridge = ToolBridge(self.transport)
         self.memory_retriever = MemoryRetriever()
+        self.memory_extractor = MemoryExtractor()
+        self.attention_router = MemoryAttentionRouter(self.router)
         self.agent_runner = AgentRunner(
             self.router,
             self.transport,
@@ -169,6 +175,8 @@ class RuntimeManager:
                         "structured_tools",
                         "concurrent_requests",
                         "hybrid_memory_rank",
+                        "neural_memory_extract",
+                        "autonomous_memory_router",
                         "provider_test",
                         "langchain_models",
                         "langgraph_orchestration",
@@ -313,6 +321,18 @@ class RuntimeManager:
                 )
                 await self.transport.emit(
                     "memory_rank_result", req_id, corr_id, ranked
+                )
+            elif env.type == "memory_extract_request":
+                payload = MemoryExtractRequestPayload.model_validate(env.payload)
+                extracted = self.memory_extractor.extract_candidates(payload.text)
+                await self.transport.emit(
+                    "memory_extract_result", req_id, corr_id, extracted
+                )
+            elif env.type == "memory_route_request":
+                payload = MemoryRouteRequestPayload.model_validate(env.payload)
+                routed = await self.attention_router.route_turn(payload)
+                await self.transport.emit(
+                    "memory_route_result", req_id, corr_id, routed
                 )
             else:
                 await self.transport.emit(

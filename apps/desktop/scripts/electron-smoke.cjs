@@ -5,6 +5,7 @@
  */
 const { app, BrowserWindow, ipcMain } = require("electron");
 const path = require("path");
+const { pathToFileURL } = require("url");
 
 let passed = true;
 const log = (...args) => console.log("[SMOKE]", ...args);
@@ -21,6 +22,22 @@ const timeout = setTimeout(() => {
 
 app.whenReady().then(async () => {
   try {
+    // 0. Verify Native Electron Main ESM module graph resolution (@vrm/platform-contracts, @vrm/shared, dist-electron)
+    log("Verifying native ESM resolution for workspace contracts and Electron main modules...");
+    const esmTargets = [
+      path.resolve(__dirname, "../../../packages/platform-contracts/dist/index.js"),
+      path.resolve(__dirname, "../../../packages/shared/dist/index.js"),
+      path.resolve(__dirname, "../dist-electron/main/bounds.js"),
+      path.resolve(__dirname, "../dist-electron/main/security.js"),
+      path.resolve(__dirname, "../dist-electron/main/menubar-notch.js"),
+      path.resolve(__dirname, "../dist-electron/main/embedded-server.js"),
+      path.resolve(__dirname, "../dist-electron/server/server.js"),
+    ];
+    for (const target of esmTargets) {
+      await import(pathToFileURL(target).href);
+    }
+    log("Native ESM module graph verified successfully.");
+
     log("App ready. Verifying preload script resolution...");
     const preloadPath = path.resolve(__dirname, "../dist-electron/preload/index.cjs");
     log("Preload path:", preloadPath);

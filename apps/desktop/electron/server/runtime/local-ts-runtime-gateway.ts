@@ -1,6 +1,9 @@
+import crypto from "node:crypto";
 import type {
   AIRuntimeHealthStatus,
   ChatFinishReason,
+  MemoryRouteRequestPayload,
+  MemoryRouteResultPayload,
   StructuredToolCall,
   TokenUsage,
   ToolConfirmationPending,
@@ -16,9 +19,13 @@ import type {
   ChatGatewayCallbacks,
   ChatGatewayInput,
   ChatGatewayResult,
+  MemoryExtractInput,
+  MemoryExtractResult,
   MemoryRankInput,
   MemoryRankResult,
 } from "./ai-runtime-gateway.js";
+import { extractMemoryCandidatesLocal } from "../memory/ingestion.service.js";
+import { routeMemoryTurnLocal } from "../memory/engine/local-attention-router.js";
 import type { RequestRegistry } from "./request-registry.js";
 
 function mergeUsage(
@@ -368,6 +375,26 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
       compressedSummary: compressed,
       strategy: "lexical",
     };
+  }
+
+  public async extractMemories(
+    input: MemoryExtractInput,
+  ): Promise<MemoryExtractResult> {
+    return {
+      candidates: extractMemoryCandidatesLocal(input.text),
+    };
+  }
+
+  public async routeMemoryTurn(
+    input: Omit<MemoryRouteRequestPayload, "type" | "requestId"> & {
+      requestId?: string;
+    },
+  ): Promise<MemoryRouteResultPayload> {
+    const requestId = input.requestId || `mroute_${crypto.randomUUID()}`;
+    return routeMemoryTurnLocal({
+      ...input,
+      requestId,
+    });
   }
 
   public async dispose(): Promise<void> {

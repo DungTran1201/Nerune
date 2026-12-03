@@ -132,6 +132,87 @@ describe("F08: Tool Registry, Schema Validation & Sandboxed Execution", () => {
       const result = response.result as any;
       expect(result.count).toBe(1);
       expect(result.memories[0].content).toContain("coffee");
+      expect(result.capsule).toContain("<memory_capsule");
+    });
+
+    it("excludes user_private and soft_forgotten claims from Associative Memory Recall", async () => {
+      const eng = repo.autonomousMemory;
+      const res = eng.integration.integrateChangeSet(userId, {
+        changesetId: "cs_tool_privacy",
+        userId,
+        idempotencyKey: "tool_privacy",
+        claimOps: [
+          {
+            operation: "create",
+            topicCanonicalKey: "tea.public",
+            topicLabel: "Public Tea",
+            domainKind: "preference",
+            statement: "Loves green tea in winter",
+            provenanceSource: "user_direct",
+            proposedVisibilityScope: "user_global",
+            privacyClassification: "standard",
+            confidence: 0.9,
+            importance: 0.8,
+            salienceScore: 0.8,
+            evidenceExcerpt: "green tea",
+          },
+          {
+            operation: "create",
+            topicCanonicalKey: "tea.hidden",
+            topicLabel: "Hidden Tea",
+            domainKind: "fact",
+            statement: "Private green tea vault code HIDDEN_TOOL_CODE",
+            provenanceSource: "user_direct",
+            proposedVisibilityScope: "user_private",
+            privacyClassification: "standard",
+            confidence: 0.95,
+            importance: 0.9,
+            salienceScore: 0.9,
+            evidenceExcerpt: "HIDDEN_TOOL_CODE",
+          },
+          {
+            operation: "create",
+            topicCanonicalKey: "tea.softforgot",
+            topicLabel: "Trashed Tea",
+            domainKind: "fact",
+            statement: "Trashed green tea entry TRASHED_TOOL_CODE",
+            provenanceSource: "user_direct",
+            proposedVisibilityScope: "user_global",
+            privacyClassification: "standard",
+            confidence: 0.95,
+            importance: 0.9,
+            salienceScore: 0.9,
+            evidenceExcerpt: "TRASHED_TOOL_CODE",
+          },
+        ],
+      });
+      const hiddenClaim = res.claims.find((c) =>
+        c.statement.includes("HIDDEN_TOOL_CODE"),
+      )!;
+      eng.governance.updateVisibility(userId, hiddenClaim.id, "user_private");
+
+      const trashClaim = res.claims.find((c) =>
+        c.statement.includes("TRASHED_TOOL_CODE"),
+      )!;
+      eng.governance.softForget(userId, trashClaim.id);
+
+      const tools = repo.listTools(userId);
+      const tool = tools.find((t) => t.name.includes("Memory Recall"))!;
+      const response = await executor.execute(userId, tool.id, {
+        toolId: tool.id,
+        args: { query: "green tea", limit: 10 },
+      });
+
+      expect(response.success).toBe(true);
+      const result = response.result as any;
+      expect(result.capsule).toContain("green tea in winter");
+      expect(result.capsule).not.toContain("HIDDEN_TOOL_CODE");
+      expect(result.capsule).not.toContain("TRASHED_TOOL_CODE");
+      expect(
+        result.memories.some((m: any) =>
+          String(m.content).includes("HIDDEN_TOOL_CODE"),
+        ),
+      ).toBe(false);
     });
 
     it("successfully executes Environment Diagnostics tool", async () => {

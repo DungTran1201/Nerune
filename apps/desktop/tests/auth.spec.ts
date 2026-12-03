@@ -71,10 +71,11 @@ describe("Authentication & Account Management API Tests", () => {
 
   describe("Health Endpoint", () => {
     it("returns healthy status without exposing secrets", async () => {
+      const { APP_METADATA } = await import("@vrm/shared");
       const res = await request("/api/v1/health");
       expect(res.status).toBe(200);
       expect(res.body.status).toBe("healthy");
-      expect(res.body.version).toBe("0.1.0");
+      expect(res.body.version).toBe(APP_METADATA.version);
     });
   });
 

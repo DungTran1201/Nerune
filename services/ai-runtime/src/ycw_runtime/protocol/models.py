@@ -20,6 +20,10 @@ MessageType = Literal[
     "tool_call_result",
     "memory_rank_request",
     "memory_rank_result",
+    "memory_extract_request",
+    "memory_extract_result",
+    "memory_route_request",
+    "memory_route_result",
     "cancel_request",
     "error",
     "shutdown",
@@ -152,7 +156,7 @@ class ChatRequestPayload(StrictModel):
     temperature: float | None = None
     maxTokens: int | None = None
     maxToolTurns: int = Field(default=4, ge=0, le=8)
-    timeoutMs: int = Field(default=30000, ge=1000, le=300000)
+    timeoutMs: int = Field(default=180000, ge=1000, le=600000)
     stream: bool = True
     confirmedToolCallIds: list[str] = Field(default_factory=list)
 
@@ -190,6 +194,134 @@ class MemoryRankRequestPayload(StrictModel):
     candidates: list[CandidateMemory] = Field(default_factory=list)
     topK: int = Field(default=4, ge=1, le=20)
     maxChars: int = Field(default=2000, ge=100, le=16000)
+
+
+class MemoryExtractRequestPayload(StrictModel):
+    text: str = Field(default="", max_length=16000)
+    conversationId: str | None = None
+    messageId: str | None = None
+    agentId: str | None = None
+
+
+ProvenanceSource = Literal[
+    "user_direct",
+    "tool_or_document",
+    "model_generated",
+    "inferred_unverified",
+]
+VisibilityScope = Literal["user_global", "agent_scoped", "user_private"]
+PrivacyClassification = Literal[
+    "public_profile", "standard", "sensitive", "restricted"
+]
+SensitiveMemoryPolicy = Literal["block", "redact", "allow_with_consent"]
+TopicDomainKind = Literal[
+    "identity",
+    "preference",
+    "fact",
+    "habit",
+    "goal",
+    "constraint",
+    "relationship",
+    "skill_context",
+    "episode",
+]
+SynapseRelType = Literal[
+    "supports",
+    "contradicts",
+    "refines",
+    "temporal_next",
+    "co_occurs",
+    "depends_on",
+]
+
+
+class TopicHint(StrictModel):
+    canonicalKey: str
+    label: str
+
+
+class MemoryRouteLlmConfig(StrictModel):
+    provider: ProviderId
+    model: str = Field(min_length=1)
+    apiKey: str = Field(min_length=1)
+    baseUrl: str | None = None
+
+
+class MemoryRouteRequestPayload(StrictModel):
+    type: Literal["memory_route_request"] = "memory_route_request"
+    requestId: str = Field(min_length=1)
+    userId: str = Field(min_length=1)
+    agentId: str | None = None
+    conversationId: str = Field(min_length=1)
+    messageId: str = Field(min_length=1)
+    provenanceSource: ProvenanceSource
+    sensitiveMemoryPolicy: SensitiveMemoryPolicy = "redact"
+    userUtterance: str = Field(default="", max_length=16000)
+    assistantReply: str | None = Field(default=None, max_length=16000)
+    activeTopicsSummary: list[TopicHint] = Field(default_factory=list)
+    llmConfig: MemoryRouteLlmConfig | None = None
+
+
+class WorkingMemoryProposal(StrictModel):
+    scopeKind: Literal["session", "task_24h"]
+    content: str = Field(min_length=2, max_length=600)
+    salienceScore: float = Field(ge=0.0, le=1.0)
+    ttlSeconds: int = Field(ge=60, le=86400)
+
+
+class ClaimChangeOp(StrictModel):
+    operation: Literal["create", "reinforce", "supersede", "contest", "retract"]
+    targetClaimId: str | None = None
+    topicCanonicalKey: str = Field(min_length=2)
+    topicLabel: str | None = None
+    domainKind: TopicDomainKind = "fact"
+    subjectSlot: str | None = None
+    statement: str = Field(min_length=3, max_length=800)
+    provenanceSource: ProvenanceSource
+    proposedVisibilityScope: VisibilityScope = "user_global"
+    privacyClassification: PrivacyClassification = "standard"
+    confidence: float = Field(ge=0.0, le=1.0)
+    importance: float = Field(ge=0.0, le=1.0)
+    salienceScore: float = Field(ge=0.0, le=1.0)
+    evidenceExcerpt: str = Field(max_length=500)
+    validUntil: str | None = None
+
+
+class SynapseProposal(StrictModel):
+    sourceStatementHash: str
+    targetStatementHash: str
+    relType: SynapseRelType
+    weight: float = Field(ge=0.0, le=1.0)
+
+
+class MemoryChangeSet(StrictModel):
+    changesetId: str = Field(min_length=1)
+    userId: str = Field(min_length=1)
+    idempotencyKey: str = Field(min_length=1)
+    claimOps: list[ClaimChangeOp] = Field(default_factory=list)
+    synapseOps: list[SynapseProposal] = Field(default_factory=list)
+
+
+class ForgetHint(StrictModel):
+    targetQuery: str
+    requestedMode: Literal["soft", "hard"] = "soft"
+
+
+class MemoryRouteResultPayload(StrictModel):
+    type: Literal["memory_route_result"] = "memory_route_result"
+    requestId: str = Field(min_length=1)
+    decision: Literal[
+        "discard",
+        "working_memory",
+        "changeset",
+        "conversational_forget",
+    ]
+    discardReason: str | None = None
+    workingMemoryProposals: list[WorkingMemoryProposal] = Field(
+        default_factory=list
+    )
+    changeSet: MemoryChangeSet | None = None
+    forgetHint: ForgetHint | None = None
 
 
 class CancelRequestPayload(StrictModel):

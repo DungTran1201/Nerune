@@ -5,7 +5,10 @@ import type {
   ChatAttachment,
   ChatFinishReason,
   ChatTurnDelta,
+  ExtractedMemoryCandidate,
   MemoryItem,
+  MemoryRouteRequestPayload,
+  MemoryRouteResultPayload,
   RuleItem,
   SkillItem,
   StructuredToolCall,
@@ -82,6 +85,17 @@ export interface MemoryRankResult {
   strategy: "lexical" | "semantic" | "hybrid";
 }
 
+export interface MemoryExtractInput {
+  text: string;
+  conversationId?: string | null;
+  messageId?: string | null;
+  agentId?: string | null;
+}
+
+export interface MemoryExtractResult {
+  candidates: ExtractedMemoryCandidate[];
+}
+
 /**
  * Abstraction decouples the TypeScript Control Plane from whether AI execution runs
  * in-process (Phase 01 LocalTSRuntimeGateway) or via the Python sidecar (Phase 02).
@@ -109,6 +123,18 @@ export interface AIRuntimeGateway {
     input: MemoryRankInput,
     signal?: AbortSignal,
   ): Promise<MemoryRankResult>;
+
+  extractMemories?(
+    input: MemoryExtractInput,
+    signal?: AbortSignal,
+  ): Promise<MemoryExtractResult>;
+
+  routeMemoryTurn?(
+    input: Omit<MemoryRouteRequestPayload, "type" | "requestId"> & {
+      requestId?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<MemoryRouteResultPayload>;
 
   dispose(): Promise<void>;
 }

@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yourcustomwaifu.local/schemas/ai-runtime/neural-memory.schema.json",
+  "title": "NeuralMemoryGraphContracts",
+  "description": "Canonical JSON Schema definitions for Neuron, Synapse, MemoryCapsule, HybridRetrievalResult, and NDJSON memory_extract frames.",
+  "type": "object",
+  "$defs": {
+    "NeuronCategory": {
+      "type": "string",
+      "enum": [
+        "identity",
+        "preference",
+        "fact",
+        "habit",
+        "goal",
+        "constraint",
+        "relationship",
+        "episode",
+        "skill_context",
+        "interaction"
+      ]
+    },
+    "EpistemicStatus": {
+      "type": "string",
+      "enum": ["candidate", "inferred", "user_stated", "confirmed"]
+    },
+    "NeuronLifecycleStatus": {
+      "type": "string",
+      "enum": ["active", "superseded", "archived", "expired", "deleted"]
+    },
+    "PrivacyClassification": {
+      "type": "string",
+      "enum": ["public_profile", "standard", "sensitive", "restricted"]
+    },
+    "SynapseRelationshipType": {
+      "type": "string",
+      "enum": [
+        "related_to",
+        "supports",
+        "contradicts",
+        "depends_on",
+        "derived_from",
+        "supersedes",
+        "part_of",
+        "associated_with"
+      ]
+    },
+    "Neuron": {
+      "type": "object",
+      "required": [
+        "id",
+        "userId",
+        "content",
+        "normalizedContent",
+        "contentHash",
+        "summary",
+        "category",
+        "confidence",
+        "importance",
+        "epistemicStatus",
+        "lifecycleStatus",
+        "privacyClassification",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "userId": { "type": "string", "minLength": 1 },
+        "agentId": { "type": ["string", "null"] },
+        "legacyMemoryId": { "type": ["string", "null"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "normalizedContent": { "type": "string", "minLength": 1 },
+        "contentHash": { "type": "string", "minLength": 16 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "subjectKey": { "type": ["string", "null"] },
+        "topicTags": { "type": "array", "items": { "type": "string" } },
+        "category": { "$ref": "#/$defs/NeuronCategory" },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "importance": { "type": "number", "minimum": 0, "maximum": 1 },
+        "epistemicStatus": { "$ref": "#/$defs/EpistemicStatus" },
+        "lifecycleStatus": { "$ref": "#/$defs/NeuronLifecycleStatus" },
+        "privacyClassification": { "$ref": "#/$defs/PrivacyClassification" },
+        "version": { "type": "integer", "minimum": 1 },
+        "accessCount": { "type": "integer", "minimum": 0 },
+        "validFrom": { "type": "string" },
+        "validUntil": { "type": ["string", "null"] },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "lastAccessedAt": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "Synapse": {
+      "type": "object",
+      "required": [
+        "id",
+        "userId",
+        "sourceNeuronId",
+        "targetNeuronId",
+        "relationshipType",
+        "direction",
+        "weight",
+        "confidence",
+        "lifecycleStatus",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "userId": { "type": "string", "minLength": 1 },
+        "sourceNeuronId": { "type": "string", "minLength": 1 },
+        "targetNeuronId": { "type": "string", "minLength": 1 },
+        "relationshipType": { "$ref": "#/$defs/SynapseRelationshipType" },
+        "direction": {
+          "type": "string",
+          "enum": ["directed", "bidirectional"]
+        },
+        "weight": { "type": "number", "minimum": 0, "maximum": 1 },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "provenanceSummary": { "type": "string" },
+        "lifecycleStatus": {
+          "type": "string",
+          "enum": ["active", "archived", "deleted"]
+        },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "MemoryExtractRequestPayload": {
+      "type": "object",
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 16000 },
+        "conversationId": { "type": ["string", "null"] },
+        "messageId": { "type": ["string", "null"] },
+        "agentId": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "ExtractedCandidate": {
+      "type": "object",
+      "required": [
+        "content",
+        "category",
+        "epistemicStatus",
+        "confidence",
+        "importance"
+      ],
+      "properties": {
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "summary": { "type": "string" },
+        "category": { "$ref": "#/$defs/NeuronCategory" },
+        "subjectKey": { "type": ["string", "null"] },
+        "topicTags": { "type": "array", "items": { "type": "string" } },
+        "epistemicStatus": { "$ref": "#/$defs/EpistemicStatus" },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "importance": { "type": "number", "minimum": 0, "maximum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "MemoryCapsule": {
+      "type": "object",
+      "required": [
+        "compiledText",
+        "selectedNeuronIds",
+        "tokenEstimate",
+        "charCount",
+        "degradedModes"
+      ],
+      "properties": {
+        "compiledText": { "type": "string" },
+        "selectedNeuronIds": { "type": "array", "items": { "type": "string" } },
+        "synapseSummaries": { "type": "array", "items": { "type": "string" } },
+        "conflictWarnings": { "type": "array", "items": { "type": "string" } },
+        "tokenEstimate": { "type": "integer", "minimum": 0 },
+        "charCount": { "type": "integer", "minimum": 0 },
+        "degradedModes": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": false
+    }
+  }
+}

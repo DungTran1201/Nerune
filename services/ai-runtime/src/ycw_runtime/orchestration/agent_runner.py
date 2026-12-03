@@ -5,6 +5,9 @@ from dataclasses import dataclass, field
 import json
 import time
 from typing import TYPE_CHECKING, Any, TypedDict
+import uuid
+
+import httpx
 
 from langchain_core.messages import (
     AIMessage,
@@ -64,6 +67,37 @@ def _merge_usage(
     )
 
 
+def _normalize_ai_message_tool_ids(ai_msg: AIMessage) -> AIMessage:
+    """
+    Ensure every tool_call dict inside AIMessage has a non-empty `id` matching
+    downstream `ToolMessage.tool_call_id`, preventing Gemini/OpenAI tool-turn mismatches.
+    """
+    raw_calls = list(ai_msg.tool_calls or [])
+    if not raw_calls:
+        return ai_msg
+
+    mutated = False
+    normalized_calls: list[dict[str, Any]] = []
+    for idx, tc in enumerate(raw_calls):
+        tc_copy = dict(tc)
+        if not tc_copy.get("id"):
+            tc_copy["id"] = f"call_{idx}_{uuid.uuid4().hex[:8]}"
+            mutated = True
+        normalized_calls.append(tc_copy)
+
+    if not mutated:
+        return ai_msg
+
+    return AIMessage(
+        content=ai_msg.content,
+        tool_calls=normalized_calls,
+        additional_kwargs=dict(ai_msg.additional_kwargs or {}),
+        response_metadata=dict(ai_msg.response_metadata or {}),
+        usage_metadata=ai_msg.usage_metadata,
+        id=ai_msg.id,
+    )
+
+
 @dataclass
 class _GraphRunContext:
     """Ephemeral per-turn runtime dependencies passed into the compiled LangGraph via config."""
@@ -78,6 +112,8 @@ class _GraphRunContext:
     tool_executions: list[dict[str, Any]] = field(default_factory=list)
     pending_confirmations: list[dict[str, Any]] = field(default_factory=list)
     cleanup_callbacks: list[Any] = field(default_factory=list)
+    seen_recall_queries: set[str] = field(default_factory=set)
+    recall_exhausted: bool = False
 
 
 class AgentGraphState(TypedDict):
@@ -177,7 +213,11 @@ class AgentRunner:
         ctx: _GraphRunContext = config["configurable"]["ctx"]
         req = ctx.req
         memory_summary: str | None = None
-        if req.agent.memoryRetention and req.candidateMemories:
+        if (
+            req.agent.memoryRetention
+            and req.candidateMemories
+            and "<memory_capsule" not in (req.systemPrompt or "")
+        ):
             ranked = await self._retriever.rank_and_compress(
                 req.userMessage,
                 req.candidateMemories,
@@ -279,6 +319,7 @@ class AgentRunner:
             ai_msg = await ctx.model_runnable.ainvoke(state["messages"])
             assert isinstance(ai_msg, AIMessage)
 
+        ai_msg = _normalize_ai_message_tool_ids(ai_msg)
         text_content = ai_msg.text or extract_visible_text(ai_msg.content)
 
         raw_usage = ai_msg.additional_kwargs.get("usage_raw")
@@ -370,6 +411,35 @@ class AgentRunner:
                 )
                 ctx.delta_seq += 1
 
+            # Short-circuit repeated memory_recall loops if already exhausted or same query
+            is_recall_tool = call.name in ("memory_recall", "tool_memory_recall")
+            recall_q = str(call.arguments.get("query", "")).strip().lower()
+            if is_recall_tool and (
+                ctx.recall_exhausted or (recall_q and recall_q in ctx.seen_recall_queries)
+            ):
+                cached_note = {
+                    "query": call.arguments.get("query", ""),
+                    "count": 0,
+                    "exhausted": True,
+                    "memories": [],
+                    "note": (
+                        "Memory search has already returned all matching & core vault entries for this turn. "
+                        "Do not call memory_recall again; reply directly to the user based on retrieved entries or explain honestly if nothing was stored yet."
+                    ),
+                }
+                any_succeeded = True
+                messages.append(
+                    ToolMessage(
+                        tool_call_id=call.callId,
+                        name=call.name,
+                        content=json.dumps(cached_note),
+                    )
+                )
+                continue
+
+            if is_recall_tool and recall_q:
+                ctx.seen_recall_queries.add(recall_q)
+
             # Delegate tool authorization, schema validation, and execution strictly to TypeScript
             tool_result: ToolCallResultPayload = (
                 await self._tool_bridge.request_tool_execution(
@@ -380,6 +450,13 @@ class AgentRunner:
                     timeout_sec=self._tool_wait_timeout_sec,
                 )
             )
+            if (
+                is_recall_tool
+                and tool_result.success
+                and isinstance(tool_result.result, dict)
+                and tool_result.result.get("exhausted") is True
+            ):
+                ctx.recall_exhausted = True
 
             summary_entry: dict[str, Any] = {
                 "callId": call.callId,
@@ -664,12 +741,12 @@ class AgentRunner:
                 },
             )
             raise
-        except asyncio.TimeoutError as exc:
+        except (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException) as exc:
             raise ProviderError(
                 "provider_timeout",
                 "The AI model provider request timed out",
                 http_status=504,
-                retryable=True,
+                retryable=False,
             ) from exc
         finally:
             for cb in cleanup_callbacks:

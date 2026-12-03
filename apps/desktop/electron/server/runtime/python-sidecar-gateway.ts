@@ -8,8 +8,11 @@ import {
   type AIRuntimeHealthStatus,
   type AIRuntimeMessageType,
   type ChatTurnDelta,
+  type MemoryRouteRequestPayload,
+  type MemoryRouteResultPayload,
   type StructuredToolCall,
 } from "@vrm/platform-contracts";
+import { APP_METADATA } from "@vrm/shared";
 import type { ProviderTestResult } from "../provider-adapters.js";
 import { createLogger, scrubTextSecrets } from "../services/logger.js";
 import type {
@@ -17,6 +20,8 @@ import type {
   ChatGatewayCallbacks,
   ChatGatewayInput,
   ChatGatewayResult,
+  MemoryExtractInput,
+  MemoryExtractResult,
   MemoryRankInput,
   MemoryRankResult,
 } from "./ai-runtime-gateway.js";
@@ -229,7 +234,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
       hsId,
       {
         clientName: "ycw-desktop",
-        clientVersion: "0.1.0",
+        clientVersion: APP_METADATA.version,
         maxConcurrentRequests: this.maxConcurrentRequests,
       },
       10000,
@@ -603,7 +608,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
               temperature: input.temperature,
               maxTokens: input.maxTokens,
               maxToolTurns: input.maxToolTurns ?? 4,
-              timeoutMs: input.timeoutMs ?? 30000,
+              timeoutMs: input.timeoutMs ?? 180000,
               stream: input.stream,
               confirmedToolCallIds: input.confirmedToolCallIds || [],
             },
@@ -634,7 +639,61 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
         topK: input.topK ?? 4,
         maxChars: input.maxChars ?? 2000,
       },
-      5000,
+      15000,
+      signal,
+    );
+  }
+
+  public async extractMemories(
+    input: MemoryExtractInput,
+    signal?: AbortSignal,
+  ): Promise<MemoryExtractResult> {
+    await this.ensureStarted();
+    const id = `mext_${crypto.randomUUID()}`;
+    return this.rpcCall<MemoryExtractResult>(
+      "memory_extract_request",
+      "memory_extract_result",
+      id,
+      id,
+      {
+        text: input.text,
+        conversationId: input.conversationId ?? null,
+        messageId: input.messageId ?? null,
+        agentId: input.agentId ?? null,
+      },
+      15000,
+      signal,
+    );
+  }
+
+  public async routeMemoryTurn(
+    input: Omit<MemoryRouteRequestPayload, "type" | "requestId"> & {
+      requestId?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<MemoryRouteResultPayload> {
+    await this.ensureStarted();
+    const id = input.requestId || `mroute_${crypto.randomUUID()}`;
+    return this.rpcCall<MemoryRouteResultPayload>(
+      "memory_route_request",
+      "memory_route_result",
+      id,
+      id,
+      {
+        type: "memory_route_request",
+        requestId: id,
+        userId: input.userId,
+        agentId: input.agentId ?? null,
+        conversationId: input.conversationId,
+        messageId: input.messageId,
+        provenanceSource: input.provenanceSource,
+        sensitiveMemoryPolicy: input.sensitiveMemoryPolicy,
+        userUtterance: input.userUtterance,
+        assistantReply: input.assistantReply ?? null,
+        activeTopicsSummary: input.activeTopicsSummary || [],
+        ...(input.llmConfig ? { llmConfig: input.llmConfig } : {}),
+      },
+      60000,
       signal,
     );
   }

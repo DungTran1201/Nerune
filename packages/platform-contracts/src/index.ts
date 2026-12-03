@@ -368,6 +368,10 @@ export type AIRuntimeMessageType =
   | "tool_call_result"
   | "memory_rank_request"
   | "memory_rank_result"
+  | "memory_extract_request"
+  | "memory_extract_result"
+  | "memory_route_request"
+  | "memory_route_result"
   | "cancel_request"
   | "error"
   | "shutdown"
@@ -452,6 +456,7 @@ export interface AIRuntimeHealthStatus {
   failedRequests?: number;
   rssMb?: number;
   cpuPercent?: number;
+  memoryMetrics?: import("./neural-memory.js").MemoryRuntimeMetrics;
 }
 
 export interface DesktopAuthResult {
@@ -624,6 +629,9 @@ export const IPC_CHANNELS = {
 } as const;
 
 export type IPCChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
+
+export * from "./neural-memory.js";
+export * from "./autonomous-memory.js";
 
 declare global {
   interface Window {

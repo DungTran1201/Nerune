@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from google import genai
@@ -65,12 +66,30 @@ def map_gemini_exception(exc: BaseException) -> ProviderError:
         return exc
 
     cause = exc.__cause__ if exc.__cause__ is not None else exc
+    if isinstance(exc, (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException)) or isinstance(
+        cause, (asyncio.TimeoutError, TimeoutError, httpx.TimeoutException)
+    ):
+        return ProviderError(
+            "provider_timeout",
+            f"Gemini request timed out: {exc}",
+            http_status=504,
+            retryable=False,
+        )
+
     status_code = getattr(cause, "code", None)
     if not isinstance(status_code, int):
         status_code = getattr(exc, "status_code", None)
 
     msg = str(getattr(cause, "message", None) or str(exc) or "Gemini request failed")
     lower = msg.lower()
+
+    if status_code in (408, 504) or "timed out" in lower or "timeout" in lower:
+        return ProviderError(
+            "provider_timeout",
+            f"Gemini request timed out ({status_code or 504}): {msg}",
+            http_status=504,
+            retryable=False,
+        )
 
     if status_code in (401, 403):
         return ProviderError(
@@ -152,7 +171,7 @@ class GeminiProviderAdapter(ProviderAdapter):
         model: str,
         temperature: float | None = None,
         max_tokens: int | None = None,
-        timeout_sec: float = 60.0,
+        timeout_sec: float = 180.0,
         base_url: str | None = None,
         streaming: bool = True,
         client: httpx.AsyncClient | None = None,
@@ -168,6 +187,13 @@ class GeminiProviderAdapter(ProviderAdapter):
             "timeout": timeout_sec,
             "max_retries": 0,
         }
+        lower_model = clean_model.lower()
+        # Keep fast/flash Gemini 2.5 models responsive during chat & multi-turn tool calls
+        # instead of spending dozens of seconds on unbounded internal thinking.
+        if "gemini-2.5-flash-lite" in lower_model:
+            kwargs["thinking_budget"] = 0
+        elif "gemini-2.5-flash" in lower_model:
+            kwargs["thinking_budget"] = 1024
         if temperature is not None:
             kwargs["temperature"] = temperature
         if max_tokens is not None:

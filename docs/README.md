@@ -19,6 +19,7 @@ Welcome to the canonical documentation hub for **YourCustomWaifu** — organized
 | **UX & UI** | [`ux/`](ux/README.md) | Frosted glass design system, dual-window IA, user flows |
 | **Architecture** | [`architecture/`](architecture/README.md) | Control Plane, Desktop shell, NDJSON protocol, ADRs (`0001`–`0004`) |
 | **Features (`F01`–`F11`)** | [`features/`](features/README.md) | Module specs (`Account`, `Providers`, `Models`, `Skills/Rules`, `Agents`, `Chat`, `Memory`, `Tools`, `Files`, `Stage`, `Settings`) |
+| **Memory Engine Redesign (`F07 P00–P03`)** | [`memory-engine/`](memory-engine/README.md) | Autonomous Companion Memory Engine (`P00` Audit, `P01` SRS, `P02` Architecture/ADRs, `P03` Schemas & Migration `005`) |
 | **AI Runtime** | [`ai/`](ai/README.md) | Streaming adapters, agent orchestration, hybrid memory retrieval, tool boundary |
 | **Data** | [`data/`](data/README.md) | SQLite schema, ER model, migrations, local storage isolation |
 | **Security** | [`security/`](security/README.md) | Electron hardening, threat model, vault controls, OpenAPI 3.1 auth spec |

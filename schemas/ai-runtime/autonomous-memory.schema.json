@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yourcustomwaifu.local/schemas/ai-runtime/autonomous-memory.schema.json",
+  "title": "AutonomousMemoryEngineContracts",
+  "description": "JSON Schema Draft 2020-12 contracts for local-first MemoryAttentionRouter NDJSON proposals, MemoryChangeSet validation, and Working Memory TTL entries.",
+  "type": "object",
+  "$defs": {
+    "ProvenanceSource": {
+      "type": "string",
+      "enum": [
+        "user_direct",
+        "tool_or_document",
+        "model_generated",
+        "inferred_unverified"
+      ]
+    },
+    "TrustState": {
+      "type": "string",
+      "enum": ["unverified", "corroborated", "contested", "retracted"]
+    },
+    "LifecycleState": {
+      "type": "string",
+      "enum": ["active", "superseded", "archived", "soft_forgotten", "purged"]
+    },
+    "VisibilityScope": {
+      "type": "string",
+      "enum": ["user_global", "agent_scoped", "user_private"]
+    },
+    "PrivacyClassification": {
+      "type": "string",
+      "enum": ["public_profile", "standard", "sensitive", "restricted"]
+    },
+    "SynapseRelType": {
+      "type": "string",
+      "enum": [
+        "supports",
+        "contradicts",
+        "refines",
+        "temporal_next",
+        "co_occurs",
+        "depends_on"
+      ]
+    },
+    "MemoryRouteRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "requestId",
+        "userId",
+        "agentId",
+        "conversationId",
+        "messageId",
+        "provenanceSource",
+        "sensitiveMemoryPolicy",
+        "userUtterance",
+        "activeTopicsSummary"
+      ],
+      "properties": {
+        "type": { "const": "memory_route_request" },
+        "requestId": { "type": "string", "minLength": 1 },
+        "userId": { "type": "string", "minLength": 1 },
+        "agentId": { "type": ["string", "null"] },
+        "conversationId": { "type": "string", "minLength": 1 },
+        "messageId": { "type": "string", "minLength": 1 },
+        "provenanceSource": { "$ref": "#/$defs/ProvenanceSource" },
+        "sensitiveMemoryPolicy": {
+          "type": "string",
+          "enum": ["block", "redact", "allow_with_consent"]
+        },
+        "userUtterance": { "type": "string", "maxLength": 16000 },
+        "assistantReply": { "type": ["string", "null"], "maxLength": 16000 },
+        "activeTopicsSummary": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["canonicalKey", "label"],
+            "properties": {
+              "canonicalKey": { "type": "string" },
+              "label": { "type": "string" }
+            }
+          }
+        },
+        "llmConfig": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["provider", "model", "apiKey"],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": ["gemini", "openai", "anthropic"]
+            },
+            "model": { "type": "string", "minLength": 1 },
+            "apiKey": { "type": "string", "minLength": 1 },
+            "baseUrl": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "WorkingMemoryProposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scopeKind", "content", "salienceScore", "ttlSeconds"],
+      "properties": {
+        "scopeKind": { "type": "string", "enum": ["session", "task_24h"] },
+        "content": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "salienceScore": { "type": "number", "minimum": 0, "maximum": 1 },
+        "ttlSeconds": { "type": "integer", "minimum": 60, "maximum": 86400 }
+      }
+    },
+    "ClaimChangeOp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "topicCanonicalKey",
+        "statement",
+        "provenanceSource",
+        "proposedVisibilityScope",
+        "privacyClassification",
+        "confidence",
+        "importance",
+        "salienceScore",
+        "evidenceExcerpt"
+      ],
+      "properties": {
+        "operation": {
+          "type": "string",
+          "enum": ["create", "reinforce", "supersede", "contest", "retract"]
+        },
+        "targetClaimId": { "type": ["string", "null"] },
+        "topicCanonicalKey": { "type": "string", "minLength": 2 },
+        "topicLabel": { "type": "string" },
+        "domainKind": {
+          "type": "string",
+          "enum": [
+            "identity",
+            "preference",
+            "fact",
+            "habit",
+            "goal",
+            "constraint",
+            "relationship",
+            "skill_context",
+            "episode"
+          ]
+        },
+        "subjectSlot": { "type": ["string", "null"] },
+        "statement": { "type": "string", "minLength": 3, "maxLength": 800 },
+        "provenanceSource": { "$ref": "#/$defs/ProvenanceSource" },
+        "proposedVisibilityScope": { "$ref": "#/$defs/VisibilityScope" },
+        "privacyClassification": { "$ref": "#/$defs/PrivacyClassification" },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "importance": { "type": "number", "minimum": 0, "maximum": 1 },
+        "salienceScore": { "type": "number", "minimum": 0, "maximum": 1 },
+        "evidenceExcerpt": { "type": "string", "maxLength": 500 },
+        "validUntil": { "type": ["string", "null"] }
+      }
+    },
+    "SynapseProposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourceStatementHash",
+        "targetStatementHash",
+        "relType",
+        "weight"
+      ],
+      "properties": {
+        "sourceStatementHash": { "type": "string" },
+        "targetStatementHash": { "type": "string" },
+        "relType": { "$ref": "#/$defs/SynapseRelType" },
+        "weight": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "MemoryChangeSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["changesetId", "userId", "idempotencyKey", "claimOps"],
+      "properties": {
+        "changesetId": { "type": "string", "minLength": 1 },
+        "userId": { "type": "string", "minLength": 1 },
+        "idempotencyKey": { "type": "string", "minLength": 1 },
+        "claimOps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ClaimChangeOp" }
+        },
+        "synapseOps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SynapseProposal" }
+        }
+      }
+    },
+    "MemoryRouteResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "decision"],
+      "properties": {
+        "type": { "const": "memory_route_result" },
+        "requestId": { "type": "string", "minLength": 1 },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "discard",
+            "working_memory",
+            "changeset",
+            "conversational_forget"
+          ]
+        },
+        "discardReason": { "type": ["string", "null"] },
+        "workingMemoryProposals": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/WorkingMemoryProposal" }
+        },
+        "changeSet": {
+          "anyOf": [{ "$ref": "#/$defs/MemoryChangeSet" }, { "type": "null" }]
+        },
+        "forgetHint": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "targetQuery": { "type": "string" },
+            "requestedMode": { "type": "string", "enum": ["soft", "hard"] }
+          }
+        }
+      }
+    }
+  }
+}
