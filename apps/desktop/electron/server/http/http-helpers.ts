@@ -147,14 +147,17 @@ export function enforceRateLimit(
   };
 }
 
-export function readJsonBody(req: http.IncomingMessage): Promise<any> {
+export function readJsonBody(
+  req: http.IncomingMessage,
+  maxBytes: number = MAX_BODY_SIZE,
+): Promise<any> {
   return new Promise((resolve, reject) => {
     let raw = "";
     let bytes = 0;
 
     req.on("data", (chunk) => {
       bytes += chunk.length;
-      if (bytes > MAX_BODY_SIZE) {
+      if (bytes > maxBytes) {
         req.destroy();
         reject(new Error("payload_too_large"));
         return;

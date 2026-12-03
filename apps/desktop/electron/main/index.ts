@@ -28,6 +28,7 @@ import {
   type BlinkDiagnostic,
   type MenubarDockPosition,
   type MenubarDragInput,
+  type IngestionBatchDTO,
 } from "@vrm/platform-contracts";
 import {
   APP_METADATA,
@@ -283,6 +284,15 @@ function broadcastStageConfig(): void {
       win.webContents.send(IPC_CHANNELS.STAGE_CONFIG_CHANGED, {
         ...avatarConfig,
       });
+    }
+  }
+}
+
+function broadcastIngestionProgress(batch: IngestionBatchDTO): void {
+  const allowed = [mainWindow, menubarWindow];
+  for (const win of allowed) {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(IPC_CHANNELS.MEMORY_INGESTION_PROGRESS, batch);
     }
   }
 }
@@ -2050,7 +2060,11 @@ function registerIpcHandlers(): void {
       title: "Select Companion Knowledge Files",
       filters: [
         {
-          name: "Supported Knowledge Files",
+          name: "Knowledge Documents (*.md, *.txt)",
+          extensions: ["md", "markdown", "txt"],
+        },
+        {
+          name: "All Supported Files",
           extensions: [
             "md",
             "markdown",
@@ -2555,6 +2569,7 @@ if (!gotSingleInstanceLock) {
     await loadPersistedConfig();
     await startEmbeddedAuthServer({
       ingestGrantReader: ingestGrantRegistry,
+      onIngestionProgress: broadcastIngestionProgress,
     });
     registerIpcHandlers();
     createSystemTray();

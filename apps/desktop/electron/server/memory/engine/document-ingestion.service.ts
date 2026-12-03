@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
 import type {
+  ChatAttachment,
   IngestionBatchDTO,
   IngestionPreviewItemDTO,
   IngestionPreviewResponseDTO,
   IngestionSourceKind,
+  SensitiveMemoryPolicy,
   SourceDocumentDTO,
   VisibilityScope,
 } from "@vrm/platform-contracts";
@@ -158,6 +160,7 @@ export function chunkTextDocument(
 
 export class DocumentIngestionService {
   private grantReader?: IngestGrantReader;
+  private progressListener?: (batch: IngestionBatchDTO) => void;
 
   constructor(
     private readonly docRepo: DocumentIngestionRepository,
@@ -165,12 +168,30 @@ export class DocumentIngestionService {
     private readonly policyService: MemoryPolicyService,
     private readonly scheduler: LearningJobScheduler,
     grantReader?: IngestGrantReader,
+    progressListener?: (batch: IngestionBatchDTO) => void,
   ) {
     this.grantReader = grantReader;
+    this.progressListener = progressListener;
   }
 
   public setGrantReader(reader?: IngestGrantReader): void {
     this.grantReader = reader;
+  }
+
+  public setProgressListener(
+    listener?: (batch: IngestionBatchDTO) => void,
+  ): void {
+    this.progressListener = listener;
+  }
+
+  private emitProgress(batch: IngestionBatchDTO | null): void {
+    if (batch && this.progressListener) {
+      try {
+        this.progressListener(batch);
+      } catch {
+        // Progress listeners are best-effort notifications
+      }
+    }
   }
 
   public previewFromGrant(
@@ -505,114 +526,27 @@ export class DocumentIngestionService {
       );
       const rawText = fileData.data.toString("utf8");
 
-      // Secret check before persistence or LLM transmission (BR-MEM-20)
-      const sens = detectSensitiveContent(rawText);
-      if (
-        sens.hasRawCredential ||
-        (sens.hasSensitivePii && eff.sensitiveMemoryPolicy === "block")
-      ) {
-        skippedCount += 1;
-        const secretDoc = this.docRepo.createSourceDocument({
-          userId,
-          batchId: batch.id,
-          relativePath: summary.relativePath,
-          displayName: summary.displayName,
-          mediaKind: summary.mediaKind,
-          mimeType: summary.mimeType,
-          byteSize: summary.byteSize,
-          contentSha256: summary.contentSha256,
-          status: "skipped_secret",
-          errorMessage: sens.hasRawCredential
-            ? "Blocked raw credential detected in document"
-            : "Blocked PII under sensitiveMemoryPolicy='block'",
-        });
-        documents.push(secretDoc);
-        this.jobRepo.recordEvent({
-          userId,
-          eventType: "ingest_skipped_secret",
-          actorKind: "validator",
-          provenanceSource: "tool_or_document",
-          summary: `Skipped '${summary.displayName}' due to secret/sensitive policy`,
-        });
-        continue;
-      }
-
-      const safeText = redactSensitiveText(rawText);
-      const previousAtPath = this.docRepo.findLatestByRelativePath(
+      const res = this.enqueuePreparedTextDocument({
         userId,
-        summary.relativePath,
-      );
-
-      const doc = this.docRepo.createSourceDocument({
-        userId,
+        agentId: input.agentId ?? null,
         batchId: batch.id,
-        supersedesDocumentId: previousAtPath?.id ?? null,
         relativePath: summary.relativePath,
         displayName: summary.displayName,
         mediaKind: summary.mediaKind,
         mimeType: summary.mimeType,
         byteSize: summary.byteSize,
         contentSha256: summary.contentSha256,
-        status: "pending",
+        rawText,
+        sensitiveMemoryPolicy: eff.sensitiveMemoryPolicy,
+        allowExternalProvider: Boolean(
+          input.externalProviderConsentConfirmed ?? true,
+        ),
+        idempotencyPrefix: `doc`,
       });
-
-      const chunks = chunkTextDocument(
-        safeText,
-        summary.relativePath,
-        summary.mediaKind,
-      );
-      if (chunks.length === 0) {
-        this.docRepo.updateDocument(userId, doc.id, {
-          status: "indexed",
-          extractedSummary: "Empty or whitespace-only document.",
-          lastIngestedAt: new Date().toISOString(),
-        });
-        processedImmediate += 1;
-        documents.push(this.docRepo.getDocumentById(userId, doc.id)!);
-        continue;
-      }
-
-      const sourceKind: IngestionSourceKind =
-        summary.mediaKind === "markdown" ? "markdown" : "text";
-      for (const ch of chunks) {
-        const chunkRow = this.docRepo.createChunk({
-          userId,
-          documentId: doc.id,
-          chunkIndex: ch.chunkIndex,
-          chunkSha256: ch.chunkSha256,
-          sourceLocator: ch.sourceLocator,
-          excerptPreview: ch.excerptPreview,
-        });
-        const payloadJson = JSON.stringify({
-          sourceKind,
-          content: ch.content,
-          allowExternalProvider: Boolean(
-            input.externalProviderConsentConfirmed ?? true,
-          ),
-          metadata: {
-            displayName: doc.displayName,
-            relativePath: doc.relativePath,
-            locator: ch.sourceLocator,
-            headingPath: ch.headingPath,
-            totalChunks: chunks.length,
-            chunkIndex: ch.chunkIndex,
-          },
-        });
-        const { created } = this.jobRepo.enqueueJob({
-          userId,
-          agentId: input.agentId ?? null,
-          jobKind: "document_chunk",
-          priority: 50,
-          batchId: batch.id,
-          documentId: doc.id,
-          chunkId: chunkRow.id,
-          provenanceSource: "tool_or_document",
-          payloadJson,
-          idempotencyKey: `doc:${doc.id}:chunk:${ch.chunkIndex}:${ch.chunkSha256}`,
-        });
-        if (created) enqueuedAny = true;
-      }
-      documents.push(doc);
+      if (res.enqueued) enqueuedAny = true;
+      if (res.skipped) skippedCount += 1;
+      if (res.processedImmediate) processedImmediate += 1;
+      documents.push(res.document);
     }
 
     const updatedBatch = this.docRepo.updateBatch(userId, batch.id, {
@@ -621,6 +555,7 @@ export class DocumentIngestionService {
       skippedFiles: skippedCount,
       completedAt: enqueuedAny ? null : new Date().toISOString(),
     })!;
+    this.emitProgress(updatedBatch);
 
     if (enqueuedAny) {
       setImmediate(() => {
@@ -629,6 +564,313 @@ export class DocumentIngestionService {
     }
 
     return { batch: updatedBatch, documents };
+  }
+
+  /**
+   * Routes chat-attached markdown/text/URL documents through the same chunking,
+   * validation, and provenance pipeline as Observatory document uploads.
+   */
+  public ingestChatAttachments(
+    userId: string,
+    input: {
+      agentId?: string | null;
+      conversationId: string;
+      messageId: string;
+      attachments: ChatAttachment[];
+      incognito?: boolean;
+      visibilityScope?: Exclude<VisibilityScope, "user_private">;
+    },
+  ): { batch: IngestionBatchDTO | null; documents: SourceDocumentDTO[] } {
+    const eff = this.policyService.getEffectivePolicy(userId, input.agentId, {
+      incognito: input.incognito,
+    });
+    if (!eff.effectiveLearning) {
+      return { batch: null, documents: [] };
+    }
+
+    const textCandidates = input.attachments
+      .map((att, index) => ({
+        att,
+        index,
+        rawText: (att.textContent || att.excerpt || "").trim(),
+      }))
+      .filter(
+        (item) =>
+          (item.att.kind === "text" || item.att.kind === "url") &&
+          item.rawText.length > 0,
+      );
+
+    if (textCandidates.length === 0) {
+      return { batch: null, documents: [] };
+    }
+
+    const firstLabel = textCandidates[0]!.att.name;
+    const rootLabel =
+      textCandidates.length === 1
+        ? firstLabel
+        : `${firstLabel} (+${textCandidates.length - 1})`;
+
+    const batch = this.docRepo.createBatch({
+      userId,
+      agentId: input.agentId ?? null,
+      sourceMode: "chat_attachment",
+      rootLabel: rootLabel.slice(0, 160),
+      defaultVisibilityScope:
+        input.visibilityScope ?? eff.defaultVisibilityScope,
+      totalFiles: textCandidates.length,
+      skippedFiles: 0,
+    });
+
+    const documents: SourceDocumentDTO[] = [];
+    let enqueuedAny = false;
+    let skippedCount = 0;
+    let processedImmediate = 0;
+
+    for (const item of textCandidates) {
+      const lowerName = item.att.name.toLowerCase();
+      const mime = (item.att.mimeType || "text/plain").toLowerCase();
+      const mediaKind: "markdown" | "text" =
+        lowerName.endsWith(".md") ||
+        lowerName.endsWith(".markdown") ||
+        mime.includes("markdown")
+          ? "markdown"
+          : "text";
+      const safeName =
+        item.att.name.replace(/[/\\:*?"<>|]+/g, "_").slice(0, 140) ||
+        `attachment_${item.index}.txt`;
+      const relativePath = `chat/${input.conversationId}/${safeName}`;
+      const contentSha256 = crypto
+        .createHash("sha256")
+        .update(item.rawText, "utf8")
+        .digest("hex");
+
+      if (this.docRepo.isSourceTombstoned(userId, contentSha256)) {
+        skippedCount += 1;
+        const skippedDoc = this.docRepo.createSourceDocument({
+          userId,
+          batchId: batch.id,
+          relativePath,
+          displayName: item.att.name,
+          mediaKind,
+          mimeType: item.att.mimeType || "text/plain",
+          byteSize:
+            item.att.sizeBytes ?? Buffer.byteLength(item.rawText, "utf8"),
+          contentSha256,
+          status: "skipped_tombstoned",
+          errorMessage: "Blocked by Source Tombstone",
+        });
+        documents.push(skippedDoc);
+        this.jobRepo.recordEvent({
+          userId,
+          eventType: "blocked_source_tombstone",
+          actorKind: "validator",
+          provenanceSource: "tool_or_document",
+          summary: `Blocked re-import of forgotten chat document '${item.att.name}'`,
+        });
+        continue;
+      }
+
+      const existingSameHash = this.docRepo.findLatestIndexedByHash(
+        userId,
+        contentSha256,
+      );
+      if (existingSameHash) {
+        skippedCount += 1;
+        documents.push(
+          this.docRepo.createSourceDocument({
+            userId,
+            batchId: batch.id,
+            relativePath,
+            displayName: item.att.name,
+            mediaKind,
+            mimeType: item.att.mimeType || "text/plain",
+            byteSize:
+              item.att.sizeBytes ?? Buffer.byteLength(item.rawText, "utf8"),
+            contentSha256,
+            status: "skipped_duplicate",
+          }),
+        );
+        continue;
+      }
+
+      const res = this.enqueuePreparedTextDocument({
+        userId,
+        agentId: input.agentId ?? null,
+        batchId: batch.id,
+        relativePath,
+        displayName: item.att.name,
+        mediaKind,
+        mimeType:
+          item.att.mimeType ||
+          (mediaKind === "markdown" ? "text/markdown" : "text/plain"),
+        byteSize: item.att.sizeBytes ?? Buffer.byteLength(item.rawText, "utf8"),
+        contentSha256,
+        rawText: item.rawText,
+        sensitiveMemoryPolicy: eff.sensitiveMemoryPolicy,
+        allowExternalProvider: true,
+        idempotencyPrefix: `chat:${input.messageId}:att:${item.index}`,
+      });
+      if (res.enqueued) enqueuedAny = true;
+      if (res.skipped) skippedCount += 1;
+      if (res.processedImmediate) processedImmediate += 1;
+      documents.push(res.document);
+    }
+
+    const updatedBatch = this.docRepo.updateBatch(userId, batch.id, {
+      status: enqueuedAny ? "running" : "completed",
+      processedFiles: processedImmediate,
+      skippedFiles: skippedCount,
+      completedAt: enqueuedAny ? null : new Date().toISOString(),
+    })!;
+    this.emitProgress(updatedBatch);
+
+    if (enqueuedAny) {
+      setImmediate(() => {
+        void this.scheduler.drainOnce();
+      });
+    }
+
+    return { batch: updatedBatch, documents };
+  }
+
+  private enqueuePreparedTextDocument(input: {
+    userId: string;
+    agentId: string | null;
+    batchId: string;
+    relativePath: string;
+    displayName: string;
+    mediaKind: "markdown" | "text";
+    mimeType: string;
+    byteSize: number;
+    contentSha256: string;
+    rawText: string;
+    sensitiveMemoryPolicy: SensitiveMemoryPolicy;
+    allowExternalProvider: boolean;
+    idempotencyPrefix: string;
+  }): {
+    document: SourceDocumentDTO;
+    enqueued: boolean;
+    skipped: boolean;
+    processedImmediate: boolean;
+  } {
+    const sens = detectSensitiveContent(input.rawText);
+    if (
+      sens.hasRawCredential ||
+      (sens.hasSensitivePii && input.sensitiveMemoryPolicy === "block")
+    ) {
+      const secretDoc = this.docRepo.createSourceDocument({
+        userId: input.userId,
+        batchId: input.batchId,
+        relativePath: input.relativePath,
+        displayName: input.displayName,
+        mediaKind: input.mediaKind,
+        mimeType: input.mimeType,
+        byteSize: input.byteSize,
+        contentSha256: input.contentSha256,
+        status: "skipped_secret",
+        errorMessage: sens.hasRawCredential
+          ? "Blocked raw credential detected in document"
+          : "Blocked PII under sensitiveMemoryPolicy='block'",
+      });
+      this.jobRepo.recordEvent({
+        userId: input.userId,
+        eventType: "ingest_skipped_secret",
+        actorKind: "validator",
+        provenanceSource: "tool_or_document",
+        summary: `Skipped '${input.displayName}' due to secret/sensitive policy`,
+      });
+      return {
+        document: secretDoc,
+        enqueued: false,
+        skipped: true,
+        processedImmediate: false,
+      };
+    }
+
+    const safeText = redactSensitiveText(input.rawText);
+    const previousAtPath = this.docRepo.findLatestByRelativePath(
+      input.userId,
+      input.relativePath,
+    );
+
+    const doc = this.docRepo.createSourceDocument({
+      userId: input.userId,
+      batchId: input.batchId,
+      supersedesDocumentId: previousAtPath?.id ?? null,
+      relativePath: input.relativePath,
+      displayName: input.displayName,
+      mediaKind: input.mediaKind,
+      mimeType: input.mimeType,
+      byteSize: input.byteSize,
+      contentSha256: input.contentSha256,
+      status: "pending",
+    });
+
+    const chunks = chunkTextDocument(
+      safeText,
+      input.relativePath,
+      input.mediaKind,
+    );
+    if (chunks.length === 0) {
+      this.docRepo.updateDocument(input.userId, doc.id, {
+        status: "indexed",
+        extractedSummary: "Empty or whitespace-only document.",
+        lastIngestedAt: new Date().toISOString(),
+      });
+      return {
+        document: this.docRepo.getDocumentById(input.userId, doc.id)!,
+        enqueued: false,
+        skipped: false,
+        processedImmediate: true,
+      };
+    }
+
+    let enqueued = false;
+    const sourceKind: IngestionSourceKind =
+      input.mediaKind === "markdown" ? "markdown" : "text";
+    for (const ch of chunks) {
+      const chunkRow = this.docRepo.createChunk({
+        userId: input.userId,
+        documentId: doc.id,
+        chunkIndex: ch.chunkIndex,
+        chunkSha256: ch.chunkSha256,
+        sourceLocator: ch.sourceLocator,
+        excerptPreview: ch.excerptPreview,
+      });
+      const payloadJson = JSON.stringify({
+        sourceKind,
+        content: ch.content,
+        allowExternalProvider: input.allowExternalProvider,
+        metadata: {
+          displayName: doc.displayName,
+          relativePath: doc.relativePath,
+          locator: ch.sourceLocator,
+          headingPath: ch.headingPath,
+          totalChunks: chunks.length,
+          chunkIndex: ch.chunkIndex,
+        },
+      });
+      const { created } = this.jobRepo.enqueueJob({
+        userId: input.userId,
+        agentId: input.agentId,
+        jobKind: "document_chunk",
+        priority: 50,
+        batchId: input.batchId,
+        documentId: doc.id,
+        chunkId: chunkRow.id,
+        provenanceSource: "tool_or_document",
+        payloadJson,
+        idempotencyKey: `${input.idempotencyPrefix}:${doc.id}:chunk:${ch.chunkIndex}:${ch.chunkSha256}`,
+      });
+      if (created) enqueued = true;
+    }
+
+    return {
+      document: doc,
+      enqueued,
+      skipped: false,
+      processedImmediate: false,
+    };
   }
 
   public cancelBatch(userId: string, batchId: string): IngestionBatchDTO {
@@ -660,6 +902,7 @@ export class DocumentIngestionService {
       completedAt: now,
       errorSummary: `Cancelled by user (${cancelledPending} pending job(s) cancelled)`,
     })!;
+    this.emitProgress(updated);
 
     this.jobRepo.recordEvent({
       userId,

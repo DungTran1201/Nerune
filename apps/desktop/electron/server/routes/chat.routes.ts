@@ -488,18 +488,12 @@ export async function handleChatRoutes(
             });
           }
 
-          for (let i = 0; i < attachments.length; i++) {
-            const att = attachments[i]!;
-            const attText = (att.textContent || att.excerpt || "").trim();
-            if (!attText) continue;
-            deps.autonomousMemory.scheduler.enqueueTurn({
-              userId,
-              conversationId,
-              messageId: `${userMsg.id}:att:${i}`,
+          if (attachments.length > 0) {
+            deps.autonomousMemory.ingestion.ingestChatAttachments(userId, {
               agentId: agent.id,
-              provenanceSource: "tool_or_document",
-              userUtterance: attText,
-              assistantReply: null,
+              conversationId,
+              messageId: userMsg.id,
+              attachments,
               incognito: Boolean(body.incognito),
             });
           }

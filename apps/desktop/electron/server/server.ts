@@ -18,7 +18,7 @@ import {
   readJsonBody,
   type HttpRequestContext,
 } from "./http/http-helpers.js";
-import type { AIProviderId } from "@vrm/platform-contracts";
+import type { AIProviderId, IngestionBatchDTO } from "@vrm/platform-contracts";
 import type { IngestGrantReader } from "../main/ingest-grant-registry.js";
 import type { AIRuntimeGateway } from "./runtime/ai-runtime-gateway.js";
 import { LocalTSRuntimeGateway } from "./runtime/local-ts-runtime-gateway.js";
@@ -55,6 +55,7 @@ export interface ServerOptions {
   adminToken?: string;
   enableMemoryScheduler?: boolean;
   ingestGrantReader?: IngestGrantReader;
+  onIngestionProgress?: (batch: IngestionBatchDTO) => void;
 }
 
 class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
@@ -227,6 +228,9 @@ export function createManagedServer(
   if (options.ingestGrantReader) {
     autonomousMemory.setIngestGrantReader(options.ingestGrantReader);
   }
+  if (options.onIngestionProgress) {
+    autonomousMemory.setIngestionProgressListener(options.onIngestionProgress);
+  }
   autonomousMemory.setLlmConfigResolver((userId, agentId) => {
     const agent = agentId
       ? companionRepo.getAgentById(userId, agentId)
@@ -379,8 +383,23 @@ export function createManagedServer(
 
     if (["POST", "PATCH", "PUT"].includes(method)) {
       try {
-        baseCtx.body = await readJsonBody(req);
-      } catch {
+        const isLargePayloadRoute =
+          pathname === "/api/v1/chat/completions" ||
+          pathname === "/api/v1/chat/stream" ||
+          pathname === "/api/v1/memory/restore";
+        baseCtx.body = await readJsonBody(
+          req,
+          isLargePayloadRoute ? 8 * 1024 * 1024 : undefined,
+        );
+      } catch (bodyErr: any) {
+        if (bodyErr?.message === "payload_too_large") {
+          sendError(
+            413,
+            "payload_too_large",
+            "Request body exceeds maximum allowed size",
+          );
+          return;
+        }
         sendError(
           400,
           "invalid_json_body",

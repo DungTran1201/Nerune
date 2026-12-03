@@ -12,6 +12,7 @@ import type {
   VisibilityScope,
 } from "@vrm/platform-contracts";
 import AppIcon from "../../components/AppIcon.vue";
+import MemoryIngestDrawer from "../components/MemoryIngestDrawer.vue";
 import NeuralGraphCanvas from "../components/NeuralGraphCanvas.vue";
 import {
   buildClientPartitionRegions,
@@ -20,8 +21,8 @@ import {
 
 const store = useAppStore();
 
-type FlyoutMode = "claim" | "settings" | null;
-type SettingsTab = "layout" | "policy" | "activity" | "trash";
+type FlyoutMode = "claim" | "settings" | "ingest" | null;
+type SettingsTab = "layout" | "policy" | "sources" | "activity" | "trash";
 
 const flyoutMode = ref<FlyoutMode>(null);
 const activeSettingsTab = ref<SettingsTab>("layout");
@@ -36,6 +37,8 @@ const domainFilter = ref<TopicDomainKind | "all">("all");
 const noticeMessage = ref<string | null>(null);
 const localError = ref<string | null>(null);
 const confirmingHardForgetId = ref<string | null>(null);
+const confirmingHardForgetSourceId = ref<string | null>(null);
+const includeForgottenSources = ref(false);
 const confirmingForgetAll = ref(false);
 
 const exportedBundleJson = ref<string | null>(null);
@@ -50,6 +53,7 @@ const learningLog = computed(() => store.state.memoryLearningLog);
 const graphView = computed(() => store.state.memoryObservatoryGraph);
 const trashItems = computed(() => store.state.memoryTrash);
 const graphPrefs = computed(() => store.state.memoryGraphPreferences);
+const ingestedSources = computed(() => store.state.ingestedSources);
 
 const agentNameMap = computed(() => {
   const map: Record<string, string> = {};
@@ -182,7 +186,10 @@ const PARTITION_OPTIONS: Array<{
 
 onMounted(() => {
   if (store.state.isAuthenticated) {
+    store.initIngestProgressSync();
     void store.loadObservatoryData();
+    void store.loadIngestedSources(includeForgottenSources.value);
+    void store.loadIngestBatches();
   }
 });
 
@@ -252,11 +259,17 @@ async function selectClaimAndSync(claimId: string) {
 }
 
 function openSettingsFlyout(tab: SettingsTab = "layout") {
+  const sameTab =
+    flyoutMode.value === "settings" && activeSettingsTab.value === tab;
   activeSettingsTab.value = tab;
-  flyoutMode.value =
-    flyoutMode.value === "settings" && activeSettingsTab.value === tab
-      ? null
-      : "settings";
+  flyoutMode.value = sameTab ? null : "settings";
+  if (tab === "sources" && !sameTab) {
+    void store.loadIngestedSources(includeForgottenSources.value);
+  }
+}
+
+function openIngestFlyout() {
+  flyoutMode.value = flyoutMode.value === "ingest" ? null : "ingest";
 }
 
 function closeFlyout() {
@@ -475,6 +488,37 @@ async function handleRestoreBackup() {
   } catch (err: any) {
     localError.value =
       err?.message || "Backup checksum validation failed or invalid JSON.";
+  }
+}
+
+async function handleToggleIncludeForgottenSources(ev: Event) {
+  includeForgottenSources.value = (ev.target as HTMLInputElement).checked;
+  await store.loadIngestedSources(includeForgottenSources.value);
+}
+
+async function handleForgetSource(
+  documentId: string,
+  mode: "soft" | "hard",
+  confirmIrreversible: boolean,
+) {
+  localError.value = null;
+  try {
+    const res = await store.forgetIngestedSource(
+      documentId,
+      mode,
+      confirmIrreversible,
+    );
+    confirmingHardForgetSourceId.value = null;
+    await store.loadIngestedSources(includeForgottenSources.value);
+    if (res) {
+      showNotice(
+        mode === "hard"
+          ? `Hard-forgot source document (${res.purgedClaimsCount} purged, ${res.preservedClaimsCount} preserved).`
+          : `Soft-forgot source document (${res.preservedClaimsCount} independent claims preserved).`,
+      );
+    }
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to forget source document";
   }
 }
 </script>
@@ -710,9 +754,15 @@ async function handleRestoreBackup() {
               class="sub-card"
             >
               <div class="sub-card-meta">
-                <span>{{ ev.actor }} · {{ ev.stance }}</span>
+                <span>
+                  {{ ev.actor }} · {{ ev.stance }} ·
+                  {{ ev.provenanceSource }}
+                </span>
                 <span>{{ formatDate(ev.capturedAt) }}</span>
               </div>
+              <p v-if="ev.sourceLocator" class="text-xs mono">
+                Source: {{ ev.sourceLocator }}
+              </p>
               <p class="sub-card-body">{{ ev.excerpt }}</p>
             </div>
           </div>
@@ -753,7 +803,14 @@ async function handleRestoreBackup() {
         </div>
       </section>
 
-      <!-- 2B. Left-Expanding Settings & Console Flyout -->
+      <!-- 2B. Left-Expanding Document & Folder Ingestion Drawer -->
+      <MemoryIngestDrawer
+        v-else-if="flyoutMode === 'ingest'"
+        @close="closeFlyout"
+        @notice="showNotice"
+      />
+
+      <!-- 2C. Left-Expanding Settings & Console Flyout -->
       <section
         v-else-if="flyoutMode === 'settings'"
         id="settings-flyout-panel"
@@ -802,6 +859,20 @@ async function handleRestoreBackup() {
           >
             <AppIcon name="shield" size="13" />
             <span>Policies</span>
+          </button>
+          <button
+            id="settings-tab-sources"
+            type="button"
+            :class="[
+              'ctrl-btn',
+              activeSettingsTab === 'sources'
+                ? 'btn-active-tab'
+                : 'btn-surface',
+            ]"
+            @click="openSettingsFlyout('sources')"
+          >
+            <AppIcon name="file-text" size="13" />
+            <span>Sources ({{ ingestedSources.length }})</span>
           </button>
           <button
             id="settings-tab-activity"
@@ -979,6 +1050,99 @@ async function handleRestoreBackup() {
                       />
                       <span>Learn</span>
                     </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-tab: Ingested Source Documents Governance -->
+          <div
+            v-else-if="activeSettingsTab === 'sources'"
+            id="area-ingested-sources"
+            class="settings-stack"
+          >
+            <div class="inspector-section no-top-border">
+              <div class="source-header-row">
+                <h4>Ingested Sources ({{ ingestedSources.length }})</h4>
+                <button
+                  type="button"
+                  class="ctrl-btn btn-surface"
+                  aria-label="Open Upload Documents Drawer"
+                  @click="openIngestFlyout()"
+                >
+                  <AppIcon name="upload" size="13" />
+                  <span>Upload</span>
+                </button>
+              </div>
+              <label class="policy-toggle">
+                <input
+                  type="checkbox"
+                  :checked="includeForgottenSources"
+                  @change="handleToggleIncludeForgottenSources"
+                />
+                <span>Include soft-forgotten sources</span>
+              </label>
+
+              <div v-if="ingestedSources.length === 0" class="empty-mini">
+                No ingested document sources yet.
+              </div>
+              <div v-else class="log-list">
+                <div
+                  v-for="src in ingestedSources"
+                  :key="src.id"
+                  class="sub-card"
+                >
+                  <div class="sub-card-meta">
+                    <span class="mono">{{ src.displayName }}</span>
+                    <span class="event-pill">{{ src.status }}</span>
+                  </div>
+                  <span class="text-xs mono">{{ src.relativePath }}</span>
+                  <p v-if="src.extractedSummary" class="sub-card-body">
+                    {{ src.extractedSummary }}
+                  </p>
+                  <span class="date-tag">
+                    {{ formatDate(src.lastIngestedAt || src.createdAt) }}
+                  </span>
+                  <div v-if="src.status !== 'purged'" class="trash-actions-row">
+                    <button
+                      v-if="src.status !== 'soft_forgotten'"
+                      type="button"
+                      class="ctrl-btn btn-surface"
+                      @click="handleForgetSource(src.id, 'soft', false)"
+                    >
+                      <AppIcon name="archive" size="13" />
+                      <span>Soft Forget Source</span>
+                    </button>
+                    <div
+                      v-if="confirmingHardForgetSourceId === src.id"
+                      class="inline-confirm-btns"
+                    >
+                      <button
+                        type="button"
+                        class="ctrl-btn btn-danger"
+                        @click="handleForgetSource(src.id, 'hard', true)"
+                      >
+                        <AppIcon name="flame" size="13" />
+                        <span>Confirm Hard Purge</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="ctrl-btn btn-surface"
+                        @click="confirmingHardForgetSourceId = null"
+                      >
+                        <span>Cancel</span>
+                      </button>
+                    </div>
+                    <button
+                      v-else
+                      type="button"
+                      class="ctrl-btn btn-danger"
+                      @click="confirmingHardForgetSourceId = src.id"
+                    >
+                      <AppIcon name="flame" size="13" />
+                      <span>Hard Forget Source</span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1179,17 +1343,33 @@ async function handleRestoreBackup() {
             </p>
           </div>
         </div>
-        <button
-          id="refresh-observatory-btn"
-          type="button"
-          class="ctrl-btn btn-icon-only"
-          :disabled="store.state.memoryObservatoryLoading"
-          title="Refresh Neural Space"
-          aria-label="Refresh Neural Memory Space"
-          @click="store.loadObservatoryData()"
-        >
-          <AppIcon name="refresh" size="14" />
-        </button>
+        <div class="rail-header-actions">
+          <button
+            id="open-ingest-drawer-btn"
+            type="button"
+            :class="[
+              'ctrl-btn',
+              flyoutMode === 'ingest' ? 'btn-active-tab' : 'btn-surface',
+            ]"
+            title="Upload .md/.txt Files or Folder into Memory Graph"
+            aria-label="Upload Documents or Folder"
+            @click="openIngestFlyout"
+          >
+            <AppIcon name="upload" size="14" />
+            <span>Upload</span>
+          </button>
+          <button
+            id="refresh-observatory-btn"
+            type="button"
+            class="ctrl-btn btn-icon-only"
+            :disabled="store.state.memoryObservatoryLoading"
+            title="Refresh Neural Space"
+            aria-label="Refresh Neural Memory Space"
+            @click="store.loadObservatoryData()"
+          >
+            <AppIcon name="refresh" size="14" />
+          </button>
+        </div>
       </header>
 
       <!-- Search + Filter Controls -->
@@ -1922,7 +2102,7 @@ async function handleRestoreBackup() {
 /* Settings Flyout Subtabs & Partitioning Grid */
 .settings-subtabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
   gap: 6px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--liquid-glass-border);
@@ -2086,6 +2266,14 @@ async function handleRestoreBackup() {
 .empty-mini.padded {
   padding: 16px 8px;
   text-align: center;
+}
+
+.rail-header-actions,
+.source-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .mono {

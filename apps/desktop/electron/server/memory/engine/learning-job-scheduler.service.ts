@@ -1,4 +1,5 @@
 import type {
+  IngestionBatchDTO,
   IngestionSourceKind,
   MemoryIngestResultPayload,
   MemoryLearningJobDTO,
@@ -12,7 +13,10 @@ import type { DocumentIngestionRepository } from "../repos/document-ingestion.re
 import type { LearningJobRepository } from "../repos/learning-job.repo.js";
 import type { TopicClaimRepository } from "../repos/topic-claim.repo.js";
 import { redactSensitiveText } from "./changeset-validator.service.js";
-import { routeMemoryTurnLocal } from "./local-attention-router.js";
+import {
+  extractDocumentAssetLocal,
+  routeMemoryTurnLocal,
+} from "./local-attention-router.js";
 import type { MemoryGovernanceService } from "./memory-governance.service.js";
 import type { MemoryIntegrationService } from "./memory-integration.service.js";
 import type { MemoryPolicyService } from "./memory-policy.service.js";
@@ -72,7 +76,14 @@ export class LearningJobScheduler {
     private runtimeGateway?: AIRuntimeGateway,
     private llmConfigResolver?: EphemeralLlmConfigResolver,
     private readonly docRepo?: DocumentIngestionRepository,
+    private progressListener?: (batch: IngestionBatchDTO) => void,
   ) {}
+
+  public setProgressListener(
+    listener?: (batch: IngestionBatchDTO) => void,
+  ): void {
+    this.progressListener = listener;
+  }
 
   public cancelActiveBatchJobs(batchId: string): number {
     let aborted = 0;
@@ -454,6 +465,23 @@ export class LearningJobScheduler {
           { ...reqPayload, requestId: job.id },
           controller.signal,
         );
+      } else if (
+        reqPayload.sourceKind === "markdown" ||
+        reqPayload.sourceKind === "text"
+      ) {
+        result = extractDocumentAssetLocal({
+          requestId: job.id,
+          userId: reqPayload.userId,
+          agentId: reqPayload.agentId,
+          documentId: reqPayload.documentId,
+          chunkId: reqPayload.chunkId,
+          content: reqPayload.content,
+          sensitiveMemoryPolicy: policy.sensitiveMemoryPolicy,
+          displayName: reqPayload.metadata.displayName,
+          headingPath: reqPayload.metadata.headingPath,
+          chunkIndex: reqPayload.metadata.chunkIndex,
+          activeTopicsSummary,
+        });
       } else {
         result = {
           type: "memory_ingest_result",
@@ -528,6 +556,13 @@ export class LearningJobScheduler {
           integrated.reinforcedCount -
           integrated.mergedCount;
         reinforcedDelta = integrated.reinforcedCount + integrated.mergedCount;
+        if (job.documentId && integrated.claims.length > 0) {
+          this.integration.linkDocumentSiblingClaims(
+            job.userId,
+            job.documentId,
+            integrated.claims.map((c) => c.id),
+          );
+        }
       }
 
       if (
@@ -667,7 +702,7 @@ export class LearningJobScheduler {
       const unfinished = docs.some(
         (d) => d.status === "pending" || d.status === "processing",
       );
-      this.docRepo.updateBatch(userId, batchId, {
+      const updatedBatch = this.docRepo.updateBatch(userId, batchId, {
         status: unfinished
           ? "running"
           : failedFiles > 0
@@ -680,6 +715,13 @@ export class LearningJobScheduler {
         claimsReinforced: batch.claimsReinforced + Math.max(0, reinforcedDelta),
         completedAt: unfinished ? null : new Date().toISOString(),
       });
+      if (updatedBatch && this.progressListener) {
+        try {
+          this.progressListener(updatedBatch);
+        } catch {
+          // Ignore UI notification listener errors
+        }
+      }
     }
   }
 }

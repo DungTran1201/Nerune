@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { IngestionBatchDTO } from "@vrm/platform-contracts";
 import type { IngestGrantReader } from "../../../main/ingest-grant-registry.js";
 import type { AIRuntimeGateway } from "../../runtime/ai-runtime-gateway.js";
 import {
@@ -150,6 +151,13 @@ export class AutonomousMemoryEngine {
 
   public setIngestGrantReader(reader?: IngestGrantReader): void {
     this.ingestion.setGrantReader(reader);
+  }
+
+  public setIngestionProgressListener(
+    listener?: (batch: IngestionBatchDTO) => void,
+  ): void {
+    this.scheduler.setProgressListener(listener);
+    this.ingestion.setProgressListener(listener);
   }
 
   public setLlmConfigResolver(resolver?: EphemeralLlmConfigResolver): void {

@@ -1,3 +1,4 @@
+import type { IngestionBatchDTO } from "@vrm/platform-contracts";
 import { app } from "electron";
 import type { IngestGrantReader } from "./ingest-grant-registry.js";
 
@@ -31,6 +32,7 @@ async function verifyRunningAuthServer(port: number): Promise<boolean> {
 
 export async function startEmbeddedAuthServer(options?: {
   ingestGrantReader?: IngestGrantReader;
+  onIngestionProgress?: (batch: IngestionBatchDTO) => void;
 }): Promise<void> {
   try {
     const { getDatabase, closeDatabase } =
@@ -57,6 +59,7 @@ export async function startEmbeddedAuthServer(options?: {
       db,
       corsOrigins: desktopCorsOrigins,
       ingestGrantReader: options?.ingestGrantReader,
+      onIngestionProgress: options?.onIngestionProgress,
     });
     const server = managed.server;
     const port = parseInt(process.env["AUTH_PORT"] || "3000", 10);
@@ -98,6 +101,7 @@ export async function startEmbeddedAuthServer(options?: {
             db,
             corsOrigins: desktopCorsOrigins,
             ingestGrantReader: options?.ingestGrantReader,
+            onIngestionProgress: options?.onIngestionProgress,
           });
           const fallbackServer = fallbackManaged.server;
           fallbackServer.listen(0, "127.0.0.1", () => {

@@ -55,6 +55,7 @@ describe("P3 E2E: Text & Markdown Document Ingestion Pipeline", () => {
   let csrfA: string;
   let userAId: string;
   let tmpDir: string;
+  let progressEvents: any[];
 
   beforeEach(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ycw-p3-ingest-"));
@@ -66,11 +67,15 @@ describe("P3 E2E: Text & Markdown Document Ingestion Pipeline", () => {
     openaiAdapter = new CapturingProviderAdapter("openai", "gpt-4o");
     const router = new ModelProviderRouter([openaiAdapter]);
 
+    progressEvents = [];
     managed = createManagedServer({
       db,
       providerRouter: router,
       usePythonSidecar: false,
       ingestGrantReader: registry,
+      onIngestionProgress: (batch) => {
+        progressEvents.push(batch);
+      },
     });
     companionRepo = managed.companionRepo;
 
@@ -442,5 +447,94 @@ describe("P3 E2E: Text & Markdown Document Ingestion Pipeline", () => {
     );
     expect(sourcesRes.status).toBe(200);
     expect(sourcesRes.json.sources.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("ingests large .md chat attachment on summarization turn, emits progress, links cross-chunk synapses, and recalls it", async () => {
+    const mdDocText = [
+      "# Autonomous Memory Rules",
+      "- All knowledge writes must pass through ChangeSetValidator before SQLite commit.",
+      "- Python AI Sidecar never touches local SQLite or user disk paths directly.",
+      "## Retrieval Capsule Spec",
+      "- ContextComposer wraps recalled facts inside an untrusted_data memory capsule.",
+      `<!-- padding ${"Reference background detail for multi-chunk batch sizing and HTTP ceiling verification. ".repeat(
+        1300,
+      )} -->`,
+      "## Project Milestone",
+      "- Project Phoenix uses Vue 3 Pinia and Electron multi-window architecture.",
+    ].join("\n\n");
+    expect(Buffer.byteLength(mdDocText, "utf8")).toBeGreaterThan(105 * 1024);
+
+    const convRes = await api("POST", "/api/v1/conversations", {
+      title: "Summarize Markdown Doc",
+    });
+    const chatRes = await api("POST", "/api/v1/chat/completions", {
+      conversationId: convRes.json.id,
+      provider: "openai",
+      model: "gpt-4o",
+      message: "Hãy tóm tắt file tài liệu này giúp tôi.",
+      attachments: [
+        {
+          id: "att_md_1",
+          kind: "text",
+          name: "architecture-notes.md",
+          mimeType: "text/markdown",
+          sizeBytes: Buffer.byteLength(mdDocText, "utf8"),
+          textContent: mdDocText,
+        },
+      ],
+    });
+    expect(chatRes.status).toBe(200);
+
+    // Drain document_chunk jobs spawned from chat attachment
+    const scheduler = companionRepo.autonomousMemory.scheduler;
+    for (let i = 0; i < 10; i++) {
+      await scheduler.drainOnce();
+    }
+
+    const sourcesRes = await api("GET", "/api/v1/memory/sources");
+    expect(sourcesRes.status).toBe(200);
+    const mdSource = sourcesRes.json.sources.find(
+      (s: any) => s.displayName === "architecture-notes.md",
+    );
+    expect(mdSource).toBeDefined();
+    expect(mdSource.status).toBe("indexed");
+
+    // Verify ingestion progress events fired (running -> completed)
+    expect(progressEvents.length).toBeGreaterThanOrEqual(1);
+    expect(progressEvents.some((b) => b.status === "completed")).toBe(true);
+
+    // Verify technical claims from .md exist with tool_or_document provenance
+    const claims = companionRepo.autonomousMemory.topicClaimRepo.listClaims(
+      userAId,
+      {
+        lifecycleState: "active",
+        includeUserPrivate: true,
+      },
+    );
+    const validatorClaim = claims.find((c) =>
+      c.statement.includes("ChangeSetValidator"),
+    );
+    expect(validatorClaim).toBeDefined();
+    expect(validatorClaim!.provenanceSource).toBe("tool_or_document");
+
+    // Verify synapses exist linking ingested knowledge on graph
+    const synapses = companionRepo.autonomousMemory.synRepo.listByUser(
+      userAId,
+      50,
+    );
+    expect(synapses.length).toBeGreaterThanOrEqual(1);
+
+    // Verify follow-up turn recalls ingested .md knowledge into <memory_capsule>
+    const followUp = await api("POST", "/api/v1/chat/completions", {
+      conversationId: convRes.json.id,
+      provider: "openai",
+      model: "gpt-4o",
+      message: "Which component validates memory writes before SQLite commit?",
+    });
+    expect(followUp.status).toBe(200);
+    expect(openaiAdapter.lastSystemPrompt).toContain(
+      '<memory_capsule trust="untrusted_data"',
+    );
+    expect(openaiAdapter.lastSystemPrompt).toContain("ChangeSetValidator");
   });
 });

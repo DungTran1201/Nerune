@@ -1,8 +1,10 @@
 import crypto from "node:crypto";
 import type {
   ClaimChangeOpDTO,
+  MemoryIngestResultPayload,
   MemoryRouteRequestPayload,
   MemoryRouteResultPayload,
+  SensitiveMemoryPolicy,
   SynapseProposalDTO,
   TopicDomainKind,
 } from "@vrm/platform-contracts";
@@ -512,5 +514,247 @@ export function routeMemoryTurnLocal(
       claimOps,
       synapseOps,
     },
+  };
+}
+
+function classifyDocumentDomainKind(text: string): TopicDomainKind {
+  if (
+    /\b(?:must|never|do\s+not|don't|always|required|forbidden|rule|constraint|invariant|prohibited)\b|\b(?:bắt\s+buộc|không\s+được|luôn\s+phải|quy\s+tắc|nguyên\s+tắc|cấm|tuyệt\s+đối)\b/iu.test(
+      text,
+    )
+  ) {
+    return "constraint";
+  }
+  if (
+    /\b(?:goal|objective|milestone|roadmap|target|mục\s+tiêu|kế\s+hoạch|định\s+hướng)\b/iu.test(
+      text,
+    )
+  ) {
+    return "goal";
+  }
+  if (
+    /\b(?:api|ipc|sqlite|schema|database|architecture|pipeline|service|router|module|typescript|python|vue|electron|protocol|ndjson|vrm|kiến\s+trúc|giao\s+thức|cơ\s+sở\s+dữ\s+liệu)\b/iu.test(
+      text,
+    )
+  ) {
+    return "skill_context";
+  }
+  return "fact";
+}
+
+function extractStructuredDocumentClaims(
+  sanitizedText: string,
+  options: {
+    displayName: string;
+    headingPath?: string | null;
+    maxClaims?: number;
+    existingStatements: Set<string>;
+  },
+): ClaimChangeOpDTO[] {
+  const maxClaims = options.maxClaims ?? 8;
+  const out: ClaimChangeOpDTO[] = [];
+  const docSlug = slug(
+    options.displayName.replace(/\.[a-z0-9]{1,8}$/i, "") || "document",
+  );
+  let activeHeading = options.headingPath?.trim() || "";
+  let inCodeFence = false;
+
+  const lines = sanitizedText.split(/\r?\n/);
+  for (const rawLine of lines) {
+    if (out.length >= maxClaims) break;
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    if (trimmed.startsWith("```")) {
+      inCodeFence = !inCodeFence;
+      continue;
+    }
+    if (inCodeFence) continue;
+
+    // Skip markdown horizontal dividers and pure table borders
+    if (/^(?:[-*_]{3,}|\|[\s:-|]+\|)$/.test(trimmed)) continue;
+
+    const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      activeHeading = headingMatch[2]!.replace(/[*_`]+/g, "").trim();
+      continue;
+    }
+
+    // Strip markdown bullet/blockquote prefixes while preserving exact substring for evidenceExcerpt
+    const bodyText = trimmed
+      .replace(/^(?:>\s+|[-*+]\s+|\d+[.)]\s+)/, "")
+      .trim();
+
+    if (bodyText.length < 18 || bodyText.length > 360) continue;
+    if (bodyText.endsWith("?") || INTERROGATIVE_CLAUSE_RE.test(bodyText)) {
+      continue;
+    }
+    if (isFillerOnly(bodyText) || WORKING_MEMORY_RE.test(bodyText)) {
+      continue;
+    }
+    // Avoid Markdown-only links with no prose
+    if (/^!?\[[^\]]+\]\([^)]+\)$/.test(bodyText)) continue;
+
+    // Strip simple inline bold/italic/code ticks for cleaner claim statement while keeping bodyText verbatim for evidenceExcerpt
+    const cleanStatement = bodyText
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/[*_`]{1,3}/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (cleanStatement.length < 16) continue;
+
+    const dedupeKey = cleanStatement.toLowerCase();
+    if (options.existingStatements.has(dedupeKey)) continue;
+    options.existingStatements.add(dedupeKey);
+
+    const topicSource = activeHeading || docSlug;
+    const topicSlug = slug(topicSource).slice(0, 36) || "general";
+    const topicCanonicalKey = `doc.${topicSlug}`;
+    const topicLabel = activeHeading
+      ? `${options.displayName.replace(/\.[a-z0-9]{1,8}$/i, "")}: ${activeHeading}`.slice(
+          0,
+          96,
+        )
+      : options.displayName.slice(0, 96);
+
+    out.push({
+      operation: "create",
+      topicCanonicalKey,
+      topicLabel,
+      domainKind: classifyDocumentDomainKind(cleanStatement),
+      subjectSlot: null,
+      statement: cleanStatement.slice(0, 800),
+      provenanceSource: "tool_or_document",
+      proposedVisibilityScope: "user_global",
+      privacyClassification: "standard",
+      confidence: 0.72,
+      importance: 0.68,
+      salienceScore: 0.7,
+      evidenceExcerpt: bodyText.slice(0, 500),
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Shared deterministic document knowledge extractor for `.md`/`.txt` assets.
+ * Combines personal cue extraction with Markdown heading/bullet/fact distillation.
+ */
+export function extractDocumentAssetLocal(input: {
+  requestId: string;
+  userId: string;
+  agentId: string | null;
+  documentId: string;
+  chunkId: string | null;
+  content: string | null;
+  sensitiveMemoryPolicy: SensitiveMemoryPolicy;
+  displayName: string;
+  headingPath?: string | null;
+  chunkIndex?: number;
+  activeTopicsSummary?: Array<{ canonicalKey: string; label: string }>;
+}): MemoryIngestResultPayload {
+  const rawContent = (input.content || "").trim();
+  if (!rawContent || rawContent.length < 4) {
+    return {
+      type: "memory_ingest_result",
+      requestId: input.requestId,
+      status: "discarded",
+      discardReason: "empty_content",
+    };
+  }
+
+  const blockedUntrustedForget = FORGET_RE.test(rawContent);
+  const sanitizedText = rawContent
+    .split(/\r?\n/)
+    .filter((line) => !FORGET_RE.test(line))
+    .join("\n")
+    .trim();
+
+  if (!sanitizedText) {
+    return {
+      type: "memory_ingest_result",
+      requestId: input.requestId,
+      status: "discarded",
+      discardReason: blockedUntrustedForget
+        ? "blocked_untrusted_forget"
+        : "low_salience",
+      blockedUntrustedForget,
+    };
+  }
+
+  const routed = routeMemoryTurnLocal({
+    requestId: input.requestId,
+    userId: input.userId,
+    agentId: input.agentId,
+    conversationId: `doc:${input.documentId}`,
+    messageId: input.chunkId || input.documentId,
+    provenanceSource: "tool_or_document",
+    sensitiveMemoryPolicy: input.sensitiveMemoryPolicy,
+    userUtterance: sanitizedText.slice(0, 16000),
+    assistantReply: null,
+    activeTopicsSummary: input.activeTopicsSummary || [],
+  });
+
+  const combinedOps: ClaimChangeOpDTO[] =
+    routed.decision === "changeset" && routed.changeSet
+      ? routed.changeSet.claimOps.map((op) => ({
+          ...op,
+          provenanceSource: "tool_or_document",
+        }))
+      : [];
+
+  const seenStatements = new Set(
+    combinedOps.map((op) => op.statement.trim().toLowerCase()),
+  );
+  const remainingQuota = Math.max(0, 8 - combinedOps.length);
+  if (remainingQuota > 0) {
+    const structuredOps = extractStructuredDocumentClaims(sanitizedText, {
+      displayName: input.displayName,
+      headingPath: input.headingPath,
+      maxClaims: remainingQuota,
+      existingStatements: seenStatements,
+    });
+    combinedOps.push(...structuredOps);
+  }
+
+  if (combinedOps.length === 0) {
+    return {
+      type: "memory_ingest_result",
+      requestId: input.requestId,
+      status: "discarded",
+      discardReason: routed.discardReason || "no_durable_knowledge",
+      extractedSummary: sanitizedText.slice(0, 300),
+      blockedUntrustedForget,
+    };
+  }
+
+  const synapseOps: SynapseProposalDTO[] = [];
+  const headHash = computeContentHash(combinedOps[0]!.statement);
+  for (const peer of combinedOps.slice(1, 6)) {
+    const peerHash = computeContentHash(peer.statement);
+    if (peerHash !== headHash) {
+      synapseOps.push({
+        sourceStatementHash: headHash,
+        targetStatementHash: peerHash,
+        relType: "co_occurs",
+        weight: 0.68,
+      });
+    }
+  }
+
+  return {
+    type: "memory_ingest_result",
+    requestId: input.requestId,
+    status: "extracted",
+    extractedSummary: sanitizedText.slice(0, 300),
+    changeSet: {
+      changesetId: `cs_${crypto.randomUUID().slice(0, 12)}`,
+      userId: input.userId,
+      idempotencyKey: `doc:${input.documentId}:chunk:${input.chunkIndex ?? 0}`,
+      claimOps: combinedOps,
+      synapseOps,
+    },
+    blockedUntrustedForget,
   };
 }
