@@ -74,6 +74,11 @@ if /i "%~1"=="--non-interactive" (
     shift
     goto :parse_args
 )
+if /i "%~1"=="--no-pause" (
+    set "OPT_NON_INTERACTIVE=1"
+    shift
+    goto :parse_args
+)
 echo [ERROR] Unknown option: %~1
 echo Run "setup.bat --help" to see supported options.
 set "EXIT_CODE=1"
@@ -92,6 +97,7 @@ echo   --skip-build       Build shared workspace packages only; skip full deskto
 echo   --launch           Launch the Electron desktop app (pnpm dev) after setup
 echo   --launch-guest     Launch Guest Preview mode (pnpm dev:guest) after setup
 echo   --non-interactive  Do not prompt for confirmation or pause on exit
+echo   --no-pause         Alias for --non-interactive (do not pause on exit)
 echo   -h, --help         Show this help message
 echo.
 goto :cleanup_no_pause
@@ -143,7 +149,7 @@ echo [OK] Node.js v%NODE_VERSION% detected.
 echo.
 
 rem ----------------------------------------------------------------------------
-rem [2/7] Locate or bootstrap pnpm (v9 lockfile compatibility)
+rem [2/7] Locate or bootstrap pnpm (12.x matching pnpm-workspace.yaml)
 rem ----------------------------------------------------------------------------
 echo [2/7] Checking pnpm...
 call :find_or_install_pnpm
@@ -340,8 +346,8 @@ if errorlevel 1 (
     goto :cleanup
 )
 
-echo [VERIFY 3/5] TypeScript & Sidecar Vitest suite ^(pnpm test^)...
-call pnpm test
+echo [VERIFY 3/5] TypeScript ^& Sidecar Vitest suite ^(vitest run --maxWorkers=2^)...
+call pnpm exec vitest run --maxWorkers=2
 if errorlevel 1 (
     echo [ERROR] pnpm test failed.
     set "EXIT_CODE=1"
@@ -479,7 +485,9 @@ exit /b 1
 
 :find_or_install_pnpm
 where pnpm >nul 2>&1
-if not errorlevel 1 exit /b 0
+if not errorlevel 1 (
+    call :check_pnpm_major && exit /b 0
+)
 
 for %%d in (
     "%LOCALAPPDATA%\pnpm"
@@ -489,28 +497,28 @@ for %%d in (
     if exist "%%~d\pnpm.cmd" (
         set "PATH=%%~d;%PATH%"
         echo [INFO] Added "%%~d" to session PATH.
-        exit /b 0
+        call :check_pnpm_major && exit /b 0
     )
     if exist "%%~d\pnpm.exe" (
         set "PATH=%%~d;%PATH%"
         echo [INFO] Added "%%~d" to session PATH.
-        exit /b 0
+        call :check_pnpm_major && exit /b 0
     )
 )
 
 where corepack >nul 2>&1
 if not errorlevel 1 (
-    echo [INFO] Enabling pnpm@9 via Corepack...
+    echo [INFO] Enabling pnpm@12 via Corepack...
     call corepack enable >nul 2>&1
-    call corepack prepare pnpm@9 --activate
+    call corepack prepare pnpm@12 --activate
     where pnpm >nul 2>&1
     if not errorlevel 1 exit /b 0
 )
 
-echo [INFO] Installing pnpm@9 globally via npm...
-call npm install -g pnpm@9
+echo [INFO] Installing pnpm@12 globally via npm...
+call npm install -g pnpm@12
 if errorlevel 1 (
-    echo [ERROR] Failed to install pnpm@9 via npm.
+    echo [ERROR] Failed to install pnpm@12 via npm.
     exit /b 1
 )
 if exist "%APPDATA%\npm\pnpm.cmd" (
@@ -522,6 +530,13 @@ if errorlevel 1 (
     exit /b 1
 )
 exit /b 0
+
+:check_pnpm_major
+for /f "tokens=1 delims=." %%p in ('call pnpm --version 2^>nul') do set "_PNPM_MAJOR=%%p"
+if not defined _PNPM_MAJOR exit /b 1
+if %_PNPM_MAJOR% GEQ 10 exit /b 0
+echo [WARN] Found pnpm v%_PNPM_MAJOR%.x; upgrading to pnpm 12.x to match pnpm-workspace.yaml...
+exit /b 1
 
 :find_python
 rem Priority aligns with apps/desktop/electron/server/runtime/python-interpreter.ts
