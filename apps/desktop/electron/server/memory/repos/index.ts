@@ -5,3 +5,4 @@ export * from "./claim-synapse.repo.js";
 export * from "./working-memory.repo.js";
 export * from "./learning-job.repo.js";
 export * from "./tombstone.repo.js";
+export * from "./document-ingestion.repo.js";

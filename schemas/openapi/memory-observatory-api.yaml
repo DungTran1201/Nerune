@@ -319,6 +319,81 @@ paths:
         "403":
           description: Admin/Operator privilege required.
 
+  /memory/ingest/preview:
+    post:
+      summary: Preview a granted file/directory selection before ingestion
+      operationId: previewMemoryIngest
+      tags: [Ingestion]
+      responses:
+        "200":
+          description: Preview summary with duplicate/updated/tombstoned classification.
+        "400":
+          $ref: "#/components/responses/Error400"
+
+  /memory/ingest/start:
+    post:
+      summary: Start an asynchronous document ingestion batch from a granted selection
+      operationId: startMemoryIngest
+      tags: [Ingestion]
+      responses:
+        "202":
+          description: Batch accepted and enqueued cleanly.
+        "400":
+          $ref: "#/components/responses/Error400"
+
+  /memory/ingest/batches:
+    get:
+      summary: List document ingestion batches for the authenticated user
+      operationId: listMemoryIngestBatches
+      tags: [Ingestion]
+      responses:
+        "200":
+          description: Batch list returned.
+
+  /memory/ingest/batches/{batchId}:
+    get:
+      summary: Inspect status and documents of an ingestion batch
+      operationId: getMemoryIngestBatch
+      tags: [Ingestion]
+      parameters:
+        - $ref: "#/components/parameters/BatchId"
+      responses:
+        "200":
+          description: Batch and source documents returned.
+        "404":
+          $ref: "#/components/responses/Error404"
+
+  /memory/ingest/batches/{batchId}/cancel:
+    post:
+      summary: Cancel pending and running jobs of an ingestion batch
+      operationId: cancelMemoryIngestBatch
+      tags: [Ingestion]
+      parameters:
+        - $ref: "#/components/parameters/BatchId"
+      responses:
+        "200":
+          description: Cancellation applied cleanly.
+
+  /memory/sources:
+    get:
+      summary: List ingested source documents for the authenticated user
+      operationId: listMemorySources
+      tags: [Ingestion]
+      responses:
+        "200":
+          description: Source documents returned.
+
+  /memory/sources/{documentId}/forget:
+    post:
+      summary: Soft or Hard Forget an ingested source document while preserving independent evidence
+      operationId: forgetMemorySource
+      tags: [Governance]
+      parameters:
+        - $ref: "#/components/parameters/DocumentId"
+      responses:
+        "200":
+          description: Source forget executed cleanly.
+
   /memories:
     post:
       summary: DEPRECATED & FROZEN — Legacy Direct Memory Creation Disabled
@@ -338,6 +413,18 @@ components:
         type: string
     ClaimId:
       name: claimId
+      in: path
+      required: true
+      schema:
+        type: string
+    BatchId:
+      name: batchId
+      in: path
+      required: true
+      schema:
+        type: string
+    DocumentId:
+      name: documentId
       in: path
       required: true
       schema:

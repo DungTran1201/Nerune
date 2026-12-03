@@ -37,6 +37,8 @@
         "memory_extract_result",
         "memory_route_request",
         "memory_route_result",
+        "memory_ingest_request",
+        "memory_ingest_result",
         "cancel_request",
         "error",
         "shutdown",

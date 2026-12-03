@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import type {
   AIRuntimeHealthStatus,
   ChatFinishReason,
+  MemoryIngestRequestPayload,
+  MemoryIngestResultPayload,
   MemoryRouteRequestPayload,
   MemoryRouteResultPayload,
   StructuredToolCall,
@@ -395,6 +397,91 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
       ...input,
       requestId,
     });
+  }
+
+  public async ingestMemoryAsset(
+    input: Omit<MemoryIngestRequestPayload, "type" | "requestId"> & {
+      requestId?: string;
+    },
+  ): Promise<MemoryIngestResultPayload> {
+    const requestId = input.requestId || `mingest_${crypto.randomUUID()}`;
+    if (input.sourceKind !== "markdown" && input.sourceKind !== "text") {
+      return {
+        type: "memory_ingest_result",
+        requestId,
+        status: "unsupported_capability",
+        errorCode: "local_gateway_unsupported_media",
+        errorMessage: `Local TS runtime does not support '${input.sourceKind}' extraction without Python sidecar.`,
+      };
+    }
+
+    const rawContent = (input.content || "").trim();
+    if (!rawContent) {
+      return {
+        type: "memory_ingest_result",
+        requestId,
+        status: "discarded",
+        discardReason: "empty_content",
+      };
+    }
+
+    // Neutralize untrusted forget directives inside documents (BR-MEM-08)
+    const forgetPattern =
+      /(?:^|[^\p{L}\p{N}_])(?:(?:please\s+)?forget\s+|(?:please\s+)?erase\s+(?:memory|memories)|(?:hãy\s+)?quên\s+|xóa\s+ký\s+ức)/iu;
+    const blockedUntrustedForget = forgetPattern.test(rawContent);
+    const sanitizedText = rawContent
+      .split(/\r?\n/)
+      .filter((line) => !forgetPattern.test(line))
+      .join("\n")
+      .trim();
+
+    if (!sanitizedText) {
+      return {
+        type: "memory_ingest_result",
+        requestId,
+        status: "discarded",
+        discardReason: blockedUntrustedForget
+          ? "blocked_untrusted_forget"
+          : "low_salience",
+        blockedUntrustedForget,
+      };
+    }
+
+    const routed = routeMemoryTurnLocal({
+      requestId,
+      userId: input.userId,
+      agentId: input.agentId,
+      conversationId: `doc:${input.documentId}`,
+      messageId: input.chunkId || input.documentId,
+      provenanceSource: "tool_or_document",
+      sensitiveMemoryPolicy: input.capabilities.sensitiveMemoryPolicy,
+      userUtterance: sanitizedText.slice(0, 16000),
+      assistantReply: null,
+      activeTopicsSummary: input.activeTopicsSummary || [],
+    });
+
+    if (routed.decision === "changeset" && routed.changeSet) {
+      return {
+        type: "memory_ingest_result",
+        requestId,
+        status: "extracted",
+        extractedSummary: sanitizedText.slice(0, 300),
+        changeSet: {
+          ...routed.changeSet,
+          idempotencyKey: `doc:${input.documentId}:chunk:${input.metadata.chunkIndex ?? 0}`,
+        },
+        blockedUntrustedForget,
+      };
+    }
+
+    return {
+      type: "memory_ingest_result",
+      requestId,
+      status: "discarded",
+      discardReason: routed.discardReason || "no_durable_knowledge",
+      extractedSummary: sanitizedText.slice(0, 300),
+      blockedUntrustedForget,
+    };
   }
 
   public async dispose(): Promise<void> {

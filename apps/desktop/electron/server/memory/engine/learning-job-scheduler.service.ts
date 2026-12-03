@@ -1,4 +1,6 @@
 import type {
+  IngestionSourceKind,
+  MemoryIngestResultPayload,
   MemoryLearningJobDTO,
   MemoryRouteLlmConfigDTO,
   MemoryRouteResultPayload,
@@ -6,8 +8,10 @@ import type {
 } from "@vrm/platform-contracts";
 import type { AIRuntimeGateway } from "../../runtime/ai-runtime-gateway.js";
 import { createLogger } from "../../services/logger.js";
+import type { DocumentIngestionRepository } from "../repos/document-ingestion.repo.js";
 import type { LearningJobRepository } from "../repos/learning-job.repo.js";
 import type { TopicClaimRepository } from "../repos/topic-claim.repo.js";
+import { redactSensitiveText } from "./changeset-validator.service.js";
 import { routeMemoryTurnLocal } from "./local-attention-router.js";
 import type { MemoryGovernanceService } from "./memory-governance.service.js";
 import type { MemoryIntegrationService } from "./memory-integration.service.js";
@@ -52,6 +56,11 @@ export class LearningJobScheduler {
   private timer: ReturnType<typeof setInterval> | null = null;
   private activeDrainPromise: Promise<void> | null = null;
   private stopping = false;
+  private consecutiveChatTurns = 0;
+  private readonly activeJobControllers = new Map<
+    string,
+    { batchId: string | null; controller: AbortController }
+  >();
 
   constructor(
     private readonly jobRepo: LearningJobRepository,
@@ -62,7 +71,19 @@ export class LearningJobScheduler {
     private readonly governance: MemoryGovernanceService,
     private runtimeGateway?: AIRuntimeGateway,
     private llmConfigResolver?: EphemeralLlmConfigResolver,
+    private readonly docRepo?: DocumentIngestionRepository,
   ) {}
+
+  public cancelActiveBatchJobs(batchId: string): number {
+    let aborted = 0;
+    for (const entry of this.activeJobControllers.values()) {
+      if (entry.batchId === batchId) {
+        entry.controller.abort();
+        aborted += 1;
+      }
+    }
+    return aborted;
+  }
 
   public setRuntimeGateway(gateway?: AIRuntimeGateway): void {
     this.runtimeGateway = gateway;
@@ -156,8 +177,25 @@ export class LearningJobScheduler {
     const run = async () => {
       for (let i = 0; i < maxJobs; i++) {
         if (this.stopping) break;
-        const job = this.jobRepo.acquireNextJob(60);
+        // Anti-starvation fairness: after 5 consecutive chat_turn jobs, allow 1 queued ingest job if present
+        let job: MemoryLearningJobDTO | null = null;
+        if (this.consecutiveChatTurns >= 5) {
+          job = this.jobRepo.acquireNextJob(60, undefined, {
+            jobKinds: ["document_chunk", "media_asset"],
+          });
+          if (job) {
+            this.consecutiveChatTurns = 0;
+          }
+        }
+        if (!job) {
+          job = this.jobRepo.acquireNextJob(60);
+        }
         if (!job) break;
+        if (job.jobKind === "chat_turn") {
+          this.consecutiveChatTurns += 1;
+        } else {
+          this.consecutiveChatTurns = 0;
+        }
         await this.executeJob(job);
         processed += 1;
       }
@@ -171,6 +209,10 @@ export class LearningJobScheduler {
   }
 
   public async executeJob(job: MemoryLearningJobDTO): Promise<void> {
+    if (job.jobKind === "document_chunk" || job.jobKind === "media_asset") {
+      await this.executeDocumentJob(job);
+      return;
+    }
     try {
       const parsed = JSON.parse(job.payloadJson || "{}") as {
         userUtterance?: string;
@@ -192,11 +234,13 @@ export class LearningJobScheduler {
         .map((t) => ({ canonicalKey: t.canonicalKey, label: t.label }));
 
       const utterance = parsed.userUtterance || "";
+      const convId = job.conversationId || `doc:${job.documentId || job.id}`;
+      const msgId = job.messageId || job.chunkId || job.id;
       const baseRouteReq = {
         userId: job.userId,
         agentId: job.agentId,
-        conversationId: job.conversationId,
-        messageId: job.messageId,
+        conversationId: convId,
+        messageId: msgId,
         provenanceSource: job.provenanceSource,
         sensitiveMemoryPolicy: policy.sensitiveMemoryPolicy,
         userUtterance: utterance,
@@ -256,7 +300,7 @@ export class LearningJobScheduler {
       if (routed.decision === "working_memory") {
         this.workingMemory.upsertProposals(
           job.userId,
-          job.conversationId,
+          convId,
           job.agentId,
           routed.workingMemoryProposals || [],
           job.id,
@@ -308,6 +352,333 @@ export class LearningJobScheduler {
           nextStatus,
           error: msg.slice(0, 200),
         },
+      });
+    }
+  }
+
+  private async executeDocumentJob(job: MemoryLearningJobDTO): Promise<void> {
+    const controller = new AbortController();
+    this.activeJobControllers.set(job.id, {
+      batchId: job.batchId ?? null,
+      controller,
+    });
+
+    try {
+      if (job.batchId && this.docRepo) {
+        const batch = this.docRepo.getBatchById(job.userId, job.batchId);
+        if (!batch || batch.status === "cancelled") {
+          this.jobRepo.redactJobPayload(job.id, "[REDACTED_CANCELLED]");
+          return;
+        }
+      }
+
+      const policy = this.policyService.getEffectivePolicy(
+        job.userId,
+        job.agentId,
+      );
+      if (!policy.effectiveLearning) {
+        this.jobRepo.markJobCompleted(job.id);
+        this.jobRepo.redactJobPayload(job.id, "[REDACTED_POLICY_DISABLED]");
+        return;
+      }
+
+      const parsed = JSON.parse(job.payloadJson || "{}") as {
+        sourceKind?: IngestionSourceKind;
+        content?: string | null;
+        mediaBase64?: string | null;
+        mimeType?: string | null;
+        allowExternalProvider?: boolean;
+        metadata?: {
+          displayName: string;
+          relativePath: string;
+          locator: string;
+          headingPath?: string | null;
+          totalChunks?: number;
+          chunkIndex?: number;
+        };
+      };
+
+      const doc =
+        job.documentId && this.docRepo
+          ? this.docRepo.getDocumentById(job.userId, job.documentId)
+          : null;
+      if (
+        job.documentId &&
+        (!doc || doc.status === "soft_forgotten" || doc.status === "purged")
+      ) {
+        this.jobRepo.redactJobPayload(job.id, "[REDACTED_FORGOTTEN]");
+        return;
+      }
+
+      if (doc && doc.status === "pending" && this.docRepo) {
+        this.docRepo.updateDocument(job.userId, doc.id, {
+          status: "processing",
+        });
+      }
+
+      const activeTopicsSummary = this.topicClaimRepo
+        .listTopics(job.userId, 30)
+        .map((t) => ({ canonicalKey: t.canonicalKey, label: t.label }));
+      const llmConfig =
+        parsed.allowExternalProvider !== false
+          ? (this.llmConfigResolver?.(job.userId, job.agentId) ?? null)
+          : null;
+
+      const reqPayload = {
+        userId: job.userId,
+        agentId: job.agentId,
+        batchId: job.batchId || "batch_direct",
+        documentId: job.documentId || job.id,
+        chunkId: job.chunkId ?? null,
+        provenanceSource: "tool_or_document" as const,
+        sourceKind: parsed.sourceKind || "text",
+        content: parsed.content ?? null,
+        mediaBase64: parsed.mediaBase64 ?? null,
+        mimeType: parsed.mimeType ?? null,
+        metadata: parsed.metadata || {
+          displayName: doc?.displayName || "document",
+          relativePath: doc?.relativePath || "document",
+          locator: "document",
+        },
+        capabilities: {
+          allowExternalProvider: parsed.allowExternalProvider !== false,
+          sensitiveMemoryPolicy: policy.sensitiveMemoryPolicy,
+        },
+        activeTopicsSummary,
+        llmConfig,
+      };
+
+      let result: MemoryIngestResultPayload;
+      if (this.runtimeGateway?.ingestMemoryAsset) {
+        result = await this.runtimeGateway.ingestMemoryAsset(
+          { ...reqPayload, requestId: job.id },
+          controller.signal,
+        );
+      } else {
+        result = {
+          type: "memory_ingest_result",
+          requestId: job.id,
+          status: "unsupported_capability",
+          errorCode: "gateway_missing_ingest",
+          errorMessage:
+            "Configured AI runtime gateway does not implement ingestMemoryAsset.",
+        };
+      }
+
+      // Race-condition guard: if batch was cancelled or doc forgotten while sidecar was running, NEVER commit
+      if (controller.signal.aborted) {
+        this.jobRepo.redactJobPayload(job.id, "[REDACTED_CANCELLED]");
+        if (job.chunkId && this.docRepo) {
+          this.docRepo.updateChunkStatus(job.userId, job.chunkId, "cancelled");
+        }
+        return;
+      }
+      if (job.batchId && this.docRepo) {
+        const latestBatch = this.docRepo.getBatchById(job.userId, job.batchId);
+        if (!latestBatch || latestBatch.status === "cancelled") {
+          this.jobRepo.redactJobPayload(job.id, "[REDACTED_CANCELLED]");
+          return;
+        }
+      }
+
+      if (result.blockedUntrustedForget) {
+        this.jobRepo.recordEvent({
+          userId: job.userId,
+          jobId: job.id,
+          eventType: "blocked_untrusted_forget",
+          actorKind: "validator",
+          provenanceSource: "tool_or_document",
+          summary: `Blocked untrusted forget directive inside '${reqPayload.metadata.displayName}'`,
+        });
+      }
+
+      let createdDelta = 0;
+      let reinforcedDelta = 0;
+      const safeSummary = result.extractedSummary
+        ? redactSensitiveText(result.extractedSummary).slice(0, 2000)
+        : null;
+
+      if (result.status === "extracted" && result.changeSet) {
+        const integrated = this.integration.integrateChangeSet(
+          job.userId,
+          {
+            ...result.changeSet,
+            idempotencyKey: `job:${job.idempotencyKey}`,
+          },
+          {
+            agentId: job.agentId,
+            jobId: job.id,
+            documentId: job.documentId ?? null,
+            chunkId: job.chunkId ?? null,
+            sourceLocator: reqPayload.metadata.locator,
+            sourceKind:
+              parsed.sourceKind === "image"
+                ? "image_ocr"
+                : parsed.sourceKind === "audio"
+                  ? "audio_transcript"
+                  : parsed.sourceKind === "code_py"
+                    ? "code_summary"
+                    : "document",
+            sourceUtterance: parsed.content ?? "",
+            extractedSummary: safeSummary,
+          },
+        );
+        createdDelta =
+          integrated.claims.length -
+          integrated.reinforcedCount -
+          integrated.mergedCount;
+        reinforcedDelta = integrated.reinforcedCount + integrated.mergedCount;
+      }
+
+      if (
+        result.status === "failed" ||
+        result.status === "unsupported_capability"
+      ) {
+        const errText = redactSensitiveText(
+          result.errorMessage || result.errorCode || result.status,
+        ).slice(0, 500);
+        if (job.chunkId && this.docRepo) {
+          this.docRepo.updateChunkStatus(job.userId, job.chunkId, "failed");
+        }
+        if (result.status === "unsupported_capability") {
+          this.jobRepo.markJobRetryOrDeadLetter(job.id, errText, 0);
+          // Mark dead_letter immediately for unsupported capability
+          this.jobRepo.redactJobPayload(job.id, "[REDACTED_UNSUPPORTED]");
+        } else {
+          this.jobRepo.markJobRetryOrDeadLetter(
+            job.id,
+            errText,
+            Math.min(300, Math.pow(2, job.attempts) * 5),
+          );
+        }
+        if (job.documentId && this.docRepo) {
+          this.docRepo.updateDocument(job.userId, job.documentId, {
+            status:
+              result.status === "unsupported_capability"
+                ? "skipped_unsupported"
+                : "failed",
+            errorMessage: errText,
+          });
+        }
+      } else {
+        if (job.chunkId && this.docRepo) {
+          this.docRepo.updateChunkStatus(job.userId, job.chunkId, "completed");
+        }
+        this.jobRepo.markJobCompleted(job.id);
+        this.jobRepo.redactJobPayload(job.id, "[REDACTED_COMPLETED]");
+        if (job.documentId && this.docRepo && safeSummary) {
+          this.docRepo.updateDocument(job.userId, job.documentId, {
+            extractedSummary: safeSummary,
+          });
+        }
+      }
+
+      this.reconcileDocumentAndBatchProgress(
+        job.userId,
+        job.documentId ?? null,
+        job.batchId ?? null,
+        createdDelta,
+        reinforcedDelta,
+      );
+    } catch (err: any) {
+      if (controller.signal.aborted || err?.name === "AbortError") {
+        this.jobRepo.redactJobPayload(job.id, "[REDACTED_CANCELLED]");
+        if (job.chunkId && this.docRepo) {
+          this.docRepo.updateChunkStatus(job.userId, job.chunkId, "cancelled");
+        }
+        return;
+      }
+      const msg = redactSensitiveText(
+        String(err?.message || "Document ingestion job failed"),
+      );
+      const delaySec = Math.min(300, Math.pow(2, job.attempts) * 5);
+      const nextStatus = this.jobRepo.markJobRetryOrDeadLetter(
+        job.id,
+        msg,
+        delaySec,
+      );
+      if (nextStatus === "dead_letter") {
+        if (job.chunkId && this.docRepo) {
+          this.docRepo.updateChunkStatus(job.userId, job.chunkId, "failed");
+        }
+        if (job.documentId && this.docRepo) {
+          this.docRepo.updateDocument(job.userId, job.documentId, {
+            status: "failed",
+            errorMessage: msg.slice(0, 500),
+          });
+        }
+        this.reconcileDocumentAndBatchProgress(
+          job.userId,
+          job.documentId ?? null,
+          job.batchId ?? null,
+          0,
+          0,
+        );
+      }
+    } finally {
+      this.activeJobControllers.delete(job.id);
+    }
+  }
+
+  private reconcileDocumentAndBatchProgress(
+    userId: string,
+    documentId: string | null,
+    batchId: string | null,
+    createdDelta: number,
+    reinforcedDelta: number,
+  ): void {
+    if (!this.docRepo) return;
+
+    if (documentId) {
+      const chunks = this.docRepo.listChunksByDocument(userId, documentId);
+      const doc = this.docRepo.getDocumentById(userId, documentId);
+      if (
+        doc &&
+        doc.status !== "soft_forgotten" &&
+        doc.status !== "purged" &&
+        chunks.length > 0
+      ) {
+        const allDone = chunks.every(
+          (c) =>
+            c.status === "completed" ||
+            c.status === "failed" ||
+            c.status === "cancelled",
+        );
+        if (allDone) {
+          const anyCompleted = chunks.some((c) => c.status === "completed");
+          const anyFailed = chunks.some((c) => c.status === "failed");
+          this.docRepo.updateDocument(userId, documentId, {
+            status: anyCompleted ? "indexed" : anyFailed ? "failed" : "failed",
+            lastIngestedAt: anyCompleted ? new Date().toISOString() : null,
+          });
+        }
+      }
+    }
+
+    if (batchId) {
+      const batch = this.docRepo.getBatchById(userId, batchId);
+      if (!batch || batch.status === "cancelled") return;
+      const docs = this.docRepo.listDocumentsByBatch(userId, batchId);
+      const processedFiles = docs.filter((d) => d.status === "indexed").length;
+      const failedFiles = docs.filter((d) => d.status === "failed").length;
+      const skippedFiles = docs.filter((d) =>
+        d.status.startsWith("skipped_"),
+      ).length;
+      const unfinished = docs.some(
+        (d) => d.status === "pending" || d.status === "processing",
+      );
+      this.docRepo.updateBatch(userId, batchId, {
+        status: unfinished
+          ? "running"
+          : failedFiles > 0
+            ? "completed_with_errors"
+            : "completed",
+        processedFiles,
+        failedFiles,
+        skippedFiles,
+        claimsCreated: batch.claimsCreated + Math.max(0, createdDelta),
+        claimsReinforced: batch.claimsReinforced + Math.max(0, reinforcedDelta),
+        completedAt: unfinished ? null : new Date().toISOString(),
       });
     }
   }

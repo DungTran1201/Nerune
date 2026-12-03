@@ -24,6 +24,8 @@ MessageType = Literal[
     "memory_extract_result",
     "memory_route_request",
     "memory_route_result",
+    "memory_ingest_request",
+    "memory_ingest_result",
     "cancel_request",
     "error",
     "shutdown",
@@ -322,6 +324,54 @@ class MemoryRouteResultPayload(StrictModel):
     )
     changeSet: MemoryChangeSet | None = None
     forgetHint: ForgetHint | None = None
+
+
+IngestSourceKind = Literal["markdown", "text", "code_py", "image", "audio"]
+
+
+class IngestMetadata(StrictModel):
+    displayName: str = Field(min_length=1)
+    relativePath: str = Field(min_length=1)
+    locator: str = Field(min_length=1)
+    headingPath: str | None = None
+    totalChunks: int | None = Field(default=None, ge=1)
+    chunkIndex: int | None = Field(default=None, ge=0)
+
+
+class IngestCapabilities(StrictModel):
+    allowExternalProvider: bool = True
+    sensitiveMemoryPolicy: SensitiveMemoryPolicy = "redact"
+
+
+class MemoryIngestRequestPayload(StrictModel):
+    type: Literal["memory_ingest_request"] = "memory_ingest_request"
+    requestId: str = Field(min_length=1)
+    userId: str = Field(min_length=1)
+    agentId: str | None = None
+    batchId: str = Field(min_length=1)
+    documentId: str = Field(min_length=1)
+    chunkId: str | None = None
+    provenanceSource: Literal["tool_or_document"] = "tool_or_document"
+    sourceKind: IngestSourceKind
+    content: str | None = Field(default=None, max_length=32000)
+    mediaBase64: str | None = None
+    mimeType: str | None = None
+    metadata: IngestMetadata
+    capabilities: IngestCapabilities = Field(default_factory=IngestCapabilities)
+    activeTopicsSummary: list[TopicHint] = Field(default_factory=list)
+    llmConfig: MemoryRouteLlmConfig | None = None
+
+
+class MemoryIngestResultPayload(StrictModel):
+    type: Literal["memory_ingest_result"] = "memory_ingest_result"
+    requestId: str = Field(min_length=1)
+    status: Literal["extracted", "discarded", "unsupported_capability", "failed"]
+    discardReason: str | None = None
+    extractedSummary: str | None = Field(default=None, max_length=2000)
+    changeSet: MemoryChangeSet | None = None
+    blockedUntrustedForget: bool = False
+    errorCode: str | None = None
+    errorMessage: str | None = None
 
 
 class CancelRequestPayload(StrictModel):

@@ -225,6 +225,112 @@
           }
         }
       }
+    },
+    "MemoryIngestRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "requestId",
+        "userId",
+        "agentId",
+        "batchId",
+        "documentId",
+        "provenanceSource",
+        "sourceKind",
+        "metadata",
+        "capabilities",
+        "activeTopicsSummary"
+      ],
+      "properties": {
+        "type": { "const": "memory_ingest_request" },
+        "requestId": { "type": "string", "minLength": 1 },
+        "userId": { "type": "string", "minLength": 1 },
+        "agentId": { "type": ["string", "null"] },
+        "batchId": { "type": "string", "minLength": 1 },
+        "documentId": { "type": "string", "minLength": 1 },
+        "chunkId": { "type": ["string", "null"] },
+        "provenanceSource": { "const": "tool_or_document" },
+        "sourceKind": {
+          "type": "string",
+          "enum": ["markdown", "text", "code_py", "image", "audio"]
+        },
+        "content": { "type": ["string", "null"], "maxLength": 32000 },
+        "mediaBase64": { "type": ["string", "null"] },
+        "mimeType": { "type": ["string", "null"] },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["displayName", "relativePath", "locator"],
+          "properties": {
+            "displayName": { "type": "string", "minLength": 1 },
+            "relativePath": { "type": "string", "minLength": 1 },
+            "locator": { "type": "string", "minLength": 1 },
+            "headingPath": { "type": ["string", "null"] },
+            "totalChunks": { "type": "integer", "minimum": 1 },
+            "chunkIndex": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "capabilities": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["allowExternalProvider", "sensitiveMemoryPolicy"],
+          "properties": {
+            "allowExternalProvider": { "type": "boolean" },
+            "sensitiveMemoryPolicy": {
+              "type": "string",
+              "enum": ["block", "redact", "allow_with_consent"]
+            }
+          }
+        },
+        "activeTopicsSummary": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["canonicalKey", "label"],
+            "properties": {
+              "canonicalKey": { "type": "string" },
+              "label": { "type": "string" }
+            }
+          }
+        },
+        "llmConfig": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["provider", "model", "apiKey"],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "enum": ["gemini", "openai", "anthropic"]
+            },
+            "model": { "type": "string", "minLength": 1 },
+            "apiKey": { "type": "string", "minLength": 1 },
+            "baseUrl": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "MemoryIngestResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "requestId", "status"],
+      "properties": {
+        "type": { "const": "memory_ingest_result" },
+        "requestId": { "type": "string", "minLength": 1 },
+        "status": {
+          "type": "string",
+          "enum": ["extracted", "discarded", "unsupported_capability", "failed"]
+        },
+        "discardReason": { "type": ["string", "null"] },
+        "extractedSummary": { "type": ["string", "null"], "maxLength": 2000 },
+        "changeSet": {
+          "anyOf": [{ "$ref": "#/$defs/MemoryChangeSet" }, { "type": "null" }]
+        },
+        "blockedUntrustedForget": { "type": "boolean" },
+        "errorCode": { "type": ["string", "null"] },
+        "errorMessage": { "type": ["string", "null"] }
+      }
     }
   }
 }

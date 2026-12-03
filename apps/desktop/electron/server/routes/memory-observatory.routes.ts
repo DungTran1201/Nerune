@@ -858,6 +858,160 @@ export async function handleMemoryObservatoryRoutes(
     return true;
   }
 
+  // Document Ingestion: Preview granted selection
+  if (method === "POST" && pathname === "/api/v1/memory/ingest/preview") {
+    const grantId = typeof body.grantId === "string" ? body.grantId.trim() : "";
+    if (!grantId) {
+      sendError(
+        400,
+        "invalid_grant_id",
+        "grantId is required to preview ingestion.",
+        rateHeaders,
+      );
+      return true;
+    }
+    const preview = engine.ingestion.previewFromGrant(userId, grantId);
+    sendJson(200, preview, rateHeaders);
+    return true;
+  }
+
+  // Document Ingestion: Start batch from granted selection
+  if (method === "POST" && pathname === "/api/v1/memory/ingest/start") {
+    const grantId = typeof body.grantId === "string" ? body.grantId.trim() : "";
+    if (!grantId) {
+      sendError(
+        400,
+        "invalid_grant_id",
+        "grantId is required to start ingestion.",
+        rateHeaders,
+      );
+      return true;
+    }
+    const agentId =
+      typeof body.agentId === "string" && body.agentId.trim()
+        ? body.agentId.trim()
+        : null;
+    let visibilityScope: "user_global" | "agent_scoped" | undefined;
+    if (body.visibilityScope !== undefined && body.visibilityScope !== null) {
+      if (
+        body.visibilityScope !== "user_global" &&
+        body.visibilityScope !== "agent_scoped"
+      ) {
+        sendError(
+          400,
+          "invalid_visibility_scope",
+          "visibilityScope must be 'user_global' or 'agent_scoped' for document ingestion.",
+          rateHeaders,
+        );
+        return true;
+      }
+      visibilityScope = body.visibilityScope;
+    }
+
+    const started = engine.ingestion.startBatchFromGrant(userId, {
+      grantId,
+      agentId,
+      visibilityScope,
+      overrideSourceTombstone: body.overrideSourceTombstone === true,
+      externalProviderConsentConfirmed:
+        typeof body.externalProviderConsentConfirmed === "boolean"
+          ? body.externalProviderConsentConfirmed
+          : undefined,
+    });
+    sendJson(202, started, rateHeaders);
+    return true;
+  }
+
+  // Document Ingestion: List batches
+  if (method === "GET" && pathname === "/api/v1/memory/ingest/batches") {
+    const rawLimit = Number(url.searchParams.get("limit"));
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.min(100, Math.floor(rawLimit))
+        : 30;
+    const batches = engine.docRepo.listBatches(userId, limit);
+    sendJson(200, { batches }, rateHeaders);
+    return true;
+  }
+
+  // Document Ingestion: Get batch status + documents
+  const batchDetailMatch = pathname.match(
+    /^\/api\/v1\/memory\/ingest\/batches\/([^/]+)$/,
+  );
+  if (method === "GET" && batchDetailMatch) {
+    const batchId = decodeURIComponent(batchDetailMatch[1]!);
+    const batch = engine.docRepo.getBatchById(userId, batchId);
+    if (!batch) {
+      sendError(
+        404,
+        "ingest_batch_not_found",
+        `Ingestion batch not found: ${batchId}`,
+        rateHeaders,
+      );
+      return true;
+    }
+    const documents = engine.docRepo.listDocumentsByBatch(userId, batchId);
+    sendJson(200, { batch, documents }, rateHeaders);
+    return true;
+  }
+
+  // Document Ingestion: Cancel active/pending batch
+  const batchCancelMatch = pathname.match(
+    /^\/api\/v1\/memory\/ingest\/batches\/([^/]+)\/cancel$/,
+  );
+  if (method === "POST" && batchCancelMatch) {
+    const batchId = decodeURIComponent(batchCancelMatch[1]!);
+    const batch = engine.ingestion.cancelBatch(userId, batchId);
+    sendJson(200, { batch }, rateHeaders);
+    return true;
+  }
+
+  // Document Ingestion: List source documents
+  if (method === "GET" && pathname === "/api/v1/memory/sources") {
+    const includeForgotten =
+      url.searchParams.get("includeForgotten") === "true";
+    const rawLimit = Number(url.searchParams.get("limit"));
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.min(500, Math.floor(rawLimit))
+        : 200;
+    const sources = engine.docRepo.listDocuments(userId, {
+      includeForgotten,
+      limit,
+    });
+    sendJson(200, { sources }, rateHeaders);
+    return true;
+  }
+
+  // Document Ingestion: Soft/Hard Forget Source Document
+  const sourceForgetMatch = pathname.match(
+    /^\/api\/v1\/memory\/sources\/([^/]+)\/forget$/,
+  );
+  if (method === "POST" && sourceForgetMatch) {
+    const documentId = decodeURIComponent(sourceForgetMatch[1]!);
+    const mode =
+      body.mode === "hard"
+        ? "hard"
+        : body.mode === "soft" || body.mode === undefined
+          ? "soft"
+          : null;
+    if (!mode) {
+      sendError(
+        400,
+        "invalid_forget_mode",
+        "mode must be 'soft' or 'hard'.",
+        rateHeaders,
+      );
+      return true;
+    }
+    const result = engine.governance.forgetSourceDocument(userId, documentId, {
+      mode,
+      confirmIrreversible: body.confirmIrreversible === true,
+    });
+    sendJson(200, result, rateHeaders);
+    return true;
+  }
+
   sendError(
     404,
     "not_found",

@@ -16,6 +16,7 @@ import {
   DEFAULT_EMBEDDING_MODEL,
 } from "./memory/indexers.js";
 import { runMigration005 } from "./memory/migration-005.js";
+import { runMigration006 } from "./memory/migration-006.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -650,5 +651,10 @@ export function initSchema(
     db.exec(
       "ALTER TABLE user_memory_profiles ADD COLUMN graph_preferences_json TEXT NOT NULL DEFAULT '{}';",
     );
+  }
+
+  // Migration 006: Document & Multimodal Memory Ingestion
+  if (!appliedVersions.has(6)) {
+    runMigration006(db, options);
   }
 }

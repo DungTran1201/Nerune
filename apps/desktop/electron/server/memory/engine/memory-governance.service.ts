@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type {
+  ForgetSourceResponseDTO,
   MemoryClaimDTO,
   MemoryClaimVersionDTO,
   MemoryEvidenceDTO,
@@ -11,6 +12,7 @@ import type {
 } from "@vrm/platform-contracts";
 import { computeContentHash, MemoryDomainError } from "../domain.js";
 import type { ClaimSynapseRepository } from "../repos/claim-synapse.repo.js";
+import type { DocumentIngestionRepository } from "../repos/document-ingestion.repo.js";
 import type { EvidenceVersionRepository } from "../repos/evidence-version.repo.js";
 import type { LearningJobRepository } from "../repos/learning-job.repo.js";
 import type { TombstoneRepository } from "../repos/tombstone.repo.js";
@@ -42,7 +44,10 @@ export class MemoryGovernanceService {
     private readonly jobRepo: LearningJobRepository,
     private readonly tombRepo: TombstoneRepository,
     private readonly policyService: MemoryPolicyService,
-    private readonly options: { isFileBacked?: boolean } = {},
+    private readonly options: {
+      isFileBacked?: boolean;
+      docRepo?: DocumentIngestionRepository;
+    } = {},
   ) {}
 
   private getClaimOrThrow(userId: string, claimId: string): MemoryClaimDTO {
@@ -178,7 +183,29 @@ export class MemoryGovernanceService {
     claimId: string,
     nowIso: string = new Date().toISOString(),
   ): MemoryClaimDTO {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.softForgetInsideTx(userId, claimId, nowIso);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+    return this.getClaimOrThrow(userId, claimId);
+  }
+
+  private softForgetInsideTx(
+    userId: string,
+    claimId: string,
+    nowIso: string = new Date().toISOString(),
+  ): void {
     const claim = this.getClaimOrThrow(userId, claimId);
+    if (
+      claim.lifecycleState === "soft_forgotten" ||
+      claim.lifecycleState === "purged"
+    ) {
+      return;
+    }
     const profile = this.policyService.getGlobalProfile(userId);
     const retentionMs = profile.softForgetRetentionDays * 86_400_000;
     const purgeAfterAt = new Date(
@@ -188,59 +215,49 @@ export class MemoryGovernanceService {
     const nextVersionNo =
       (versions.length > 0 ? versions[0]!.versionNumber : 1) + 1;
 
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      this.db
-        .prepare(
-          `UPDATE memory_claims
-           SET lifecycle_state = 'soft_forgotten',
-               purge_after_at = ?,
-               updated_at = ?
-           WHERE user_id = ? AND id = ?`,
-        )
-        .run(purgeAfterAt, nowIso, userId, claimId);
+    this.db
+      .prepare(
+        `UPDATE memory_claims
+         SET lifecycle_state = 'soft_forgotten',
+             purge_after_at = ?,
+             updated_at = ?
+         WHERE user_id = ? AND id = ?`,
+      )
+      .run(purgeAfterAt, nowIso, userId, claimId);
 
-      this.topicClaimRepo.deleteFtsEntry(claimId);
-      this.db
-        .prepare(
-          "DELETE FROM memory_claim_embeddings WHERE user_id = ? AND claim_id = ?",
-        )
-        .run(userId, claimId);
+    this.topicClaimRepo.deleteFtsEntry(claimId);
+    this.db
+      .prepare(
+        "DELETE FROM memory_claim_embeddings WHERE user_id = ? AND claim_id = ?",
+      )
+      .run(userId, claimId);
 
-      this.jobRepo.enqueueIndexOutbox({
-        userId,
-        claimId,
-        action: "delete_index",
-      });
+    this.jobRepo.enqueueIndexOutbox({
+      userId,
+      claimId,
+      action: "delete_index",
+    });
 
-      const evt = this.jobRepo.recordEvent({
-        userId,
-        eventType: "soft_forgot",
-        claimId,
-        actorKind: "user_governance",
-        provenanceSource: "user_direct",
-        summary: `Soft-forgotten claim scheduled for purge after ${purgeAfterAt}`,
-      });
+    const evt = this.jobRepo.recordEvent({
+      userId,
+      eventType: "soft_forgot",
+      claimId,
+      actorKind: "user_governance",
+      provenanceSource: "user_direct",
+      summary: `Soft-forgotten claim scheduled for purge after ${purgeAfterAt}`,
+    });
 
-      this.evVerRepo.appendVersion({
-        userId,
-        claimId,
-        versionNumber: nextVersionNo,
-        statementSnapshot: claim.statement,
-        trustStateSnapshot: claim.trustState,
-        lifecycleStateSnapshot: "soft_forgotten",
-        changeReason: "user_soft_forget",
-        learningEventId: evt.id,
-        createdAt: nowIso,
-      });
-
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
-
-    return this.getClaimOrThrow(userId, claimId);
+    this.evVerRepo.appendVersion({
+      userId,
+      claimId,
+      versionNumber: nextVersionNo,
+      statementSnapshot: claim.statement,
+      trustStateSnapshot: claim.trustState,
+      lifecycleStateSnapshot: "soft_forgotten",
+      changeReason: "user_soft_forget",
+      learningEventId: evt.id,
+      createdAt: nowIso,
+    });
   }
 
   public restoreSoftForgotten(userId: string, claimId: string): MemoryClaimDTO {
@@ -347,198 +364,12 @@ export class MemoryGovernanceService {
       );
     }
 
-    const claim = this.getClaimOrThrow(userId, claimId);
-    const topic = this.topicClaimRepo.getTopicById(userId, claim.topicId);
-    const reasonKind = input.reasonKind ?? "hard_forget";
     let tombstoneId = "";
-
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      const linkedEvRows = this.db
-        .prepare(
-          `SELECT DISTINCT conversation_id, message_id FROM memory_evidence
-           WHERE user_id = ? AND claim_id = ? AND (message_id IS NOT NULL OR conversation_id IS NOT NULL)`,
-        )
-        .all(userId, claimId) as Array<{
-        conversation_id: string | null;
-        message_id: string | null;
-      }>;
-      const linkedConvIds = new Set(
-        linkedEvRows
-          .map((r) => r.conversation_id)
-          .filter((v): v is string => Boolean(v)),
-      );
-      const linkedMsgIds = Array.from(
-        new Set(
-          linkedEvRows
-            .map((r) => r.message_id)
-            .filter((v): v is string => Boolean(v)),
-        ),
-      );
-
-      // 1-2. Versions & Evidence
-      this.db
-        .prepare(
-          "DELETE FROM memory_claim_versions WHERE user_id = ? AND claim_id = ?",
-        )
-        .run(userId, claimId);
-      this.db
-        .prepare(
-          "DELETE FROM memory_evidence WHERE user_id = ? AND claim_id = ?",
-        )
-        .run(userId, claimId);
-
-      // 3. Incident Synapses
-      this.db
-        .prepare(
-          `DELETE FROM memory_claim_synapses
-           WHERE user_id = ? AND (source_claim_id = ? OR target_claim_id = ?)`,
-        )
-        .run(userId, claimId, claimId);
-
-      // 4-6. FTS5, Embeddings & Index Outbox
-      this.topicClaimRepo.deleteFtsEntry(claimId);
-      this.db
-        .prepare(
-          "DELETE FROM memory_claim_embeddings WHERE user_id = ? AND claim_id = ?",
-        )
-        .run(userId, claimId);
-      this.db
-        .prepare(
-          "DELETE FROM memory_claim_index_outbox WHERE user_id = ? AND claim_id = ?",
-        )
-        .run(userId, claimId);
-
-      // 7. Working memory entries matching exact normalized hash, claim snippet, or linked conversation terms
-      this.wmRepo.deleteMatchingHash(userId, claim.normalizedHash);
-      const snippet = claim.statement.slice(0, 80);
-      if (snippet.length >= 4) {
-        this.db
-          .prepare(
-            "DELETE FROM working_memory_entries WHERE user_id = ? AND content LIKE ?",
-          )
-          .run(userId, `%${snippet}%`);
-      }
-      const claimTokens = claim.statement
-        .toLowerCase()
-        .split(/[^a-z0-9_\p{L}]+/u)
-        .filter((t) => t.length >= 5);
-      if (claimTokens.length > 0) {
-        const wmRows = this.db
-          .prepare(
-            "SELECT id, conversation_id, content FROM working_memory_entries WHERE user_id = ?",
-          )
-          .all(userId) as Array<{
-          id: string;
-          conversation_id: string | null;
-          content: string;
-        }>;
-        const delWm = this.db.prepare(
-          "DELETE FROM working_memory_entries WHERE user_id = ? AND id = ?",
-        );
-        for (const row of wmRows) {
-          const lower = row.content.toLowerCase();
-          const inLinkedConv =
-            Boolean(row.conversation_id) &&
-            linkedConvIds.has(row.conversation_id!);
-          const matched = claimTokens.some(
-            (tok) =>
-              (tok.length >= 10 && lower.includes(tok)) ||
-              (inLinkedConv && lower.includes(tok)),
-          );
-          if (matched) {
-            delWm.run(userId, row.id);
-          }
-        }
-      }
-
-      // 8. Redact learning event summaries referencing claim or snippet
-      this.jobRepo.redactEventsForClaim(userId, claimId);
-      if (snippet.length >= 4) {
-        this.db
-          .prepare(
-            `UPDATE memory_learning_events
-             SET summary = '[REDACTED_HARD_FORGET]', redacted_at = ?
-             WHERE user_id = ? AND summary LIKE ?`,
-          )
-          .run(new Date().toISOString(), userId, `%${snippet}%`);
-      }
-
-      // 9. Cancel/redact queued and completed learning jobs referencing statement/claimId/messageId
-      const nowIso = new Date().toISOString();
-      this.db
-        .prepare(
-          `UPDATE memory_learning_jobs
-           SET status = CASE WHEN status IN ('pending', 'failed_retry') THEN 'cancelled' ELSE status END,
-               payload_json = '[REDACTED_HARD_FORGET]',
-               last_error = NULL,
-               updated_at = ?
-           WHERE user_id = ?
-             AND (payload_json LIKE ? OR payload_json LIKE ?)`,
-        )
-        .run(nowIso, userId, `%${claimId}%`, `%${snippet}%`);
-      for (const msgId of linkedMsgIds) {
-        this.db
-          .prepare(
-            `UPDATE memory_learning_jobs
-             SET status = CASE WHEN status IN ('pending', 'failed_retry') THEN 'cancelled' ELSE status END,
-                 payload_json = '[REDACTED_HARD_FORGET]',
-                 last_error = NULL,
-                 updated_at = ?
-             WHERE user_id = ? AND message_id = ?`,
-          )
-          .run(nowIso, userId, msgId);
-      }
-
-      // Redact any audit_logs metadata mentioning claimId or snippet
-      if (snippet.length >= 4) {
-        this.db
-          .prepare(
-            `UPDATE audit_logs
-             SET metadata = '{"redacted":"HARD_FORGET"}'
-             WHERE user_id = ? AND (metadata LIKE ? OR metadata LIKE ?)`,
-          )
-          .run(userId, `%${claimId}%`, `%${snippet}%`);
-      } else {
-        this.db
-          .prepare(
-            `UPDATE audit_logs
-             SET metadata = '{"redacted":"HARD_FORGET"}'
-             WHERE user_id = ? AND metadata LIKE ?`,
-          )
-          .run(userId, `%${claimId}%`);
-      }
-
-      // 10. Delete authoritative Claim row
-      this.db
-        .prepare("DELETE FROM memory_claims WHERE user_id = ? AND id = ?")
-        .run(userId, claimId);
-
-      // 11. Prune orphan Topic if no remaining claims reference it
-      this.topicClaimRepo.pruneOrphanTopics(userId);
-
-      // 12. Insert zero-plaintext Tombstone + redacted audit event
-      const tomb = this.tombRepo.recordTombstone({
-        userId,
-        claimId,
-        topicCanonicalKey: topic?.canonicalKey ?? null,
-        contentSha256: claim.normalizedHash,
-        reasonKind,
+      tombstoneId = this.hardForgetInsideTx(userId, claimId, {
+        reasonKind: input.reasonKind ?? "hard_forget",
       });
-      tombstoneId = tomb.id;
-
-      this.jobRepo.recordEvent({
-        userId,
-        eventType: "hard_forgot",
-        claimId,
-        actorKind:
-          reasonKind === "soft_forget_expired"
-            ? "gc_worker"
-            : "user_governance",
-        provenanceSource: "user_direct",
-        summary: "[REDACTED_HARD_FORGET]",
-      });
-
       this.db.exec("COMMIT");
     } catch (err) {
       this.db.exec("ROLLBACK");
@@ -555,6 +386,416 @@ export class MemoryGovernanceService {
     }
 
     return { purged: true, tombstoneId };
+  }
+
+  private hardForgetInsideTx(
+    userId: string,
+    claimId: string,
+    input: {
+      reasonKind:
+        "hard_forget" | "soft_forget_expired" | "conversational_forget";
+    },
+  ): string {
+    const claim = this.getClaimOrThrow(userId, claimId);
+    const topic = this.topicClaimRepo.getTopicById(userId, claim.topicId);
+    const reasonKind = input.reasonKind;
+
+    const linkedEvRows = this.db
+      .prepare(
+        `SELECT DISTINCT conversation_id, message_id, chunk_id FROM memory_evidence
+         WHERE user_id = ? AND claim_id = ?
+           AND (message_id IS NOT NULL OR conversation_id IS NOT NULL OR chunk_id IS NOT NULL)`,
+      )
+      .all(userId, claimId) as Array<{
+      conversation_id: string | null;
+      message_id: string | null;
+      chunk_id: string | null;
+    }>;
+    const linkedConvIds = new Set(
+      linkedEvRows
+        .map((r) => r.conversation_id)
+        .filter((v): v is string => Boolean(v)),
+    );
+    const linkedMsgIds = Array.from(
+      new Set(
+        linkedEvRows
+          .map((r) => r.message_id)
+          .filter((v): v is string => Boolean(v)),
+      ),
+    );
+    const linkedChunkIds = Array.from(
+      new Set(
+        linkedEvRows
+          .map((r) => r.chunk_id)
+          .filter((v): v is string => Boolean(v)),
+      ),
+    );
+
+    // 1-2. Versions & Evidence
+    this.db
+      .prepare(
+        "DELETE FROM memory_claim_versions WHERE user_id = ? AND claim_id = ?",
+      )
+      .run(userId, claimId);
+    this.db
+      .prepare("DELETE FROM memory_evidence WHERE user_id = ? AND claim_id = ?")
+      .run(userId, claimId);
+
+    // 3. Incident Synapses
+    this.db
+      .prepare(
+        `DELETE FROM memory_claim_synapses
+         WHERE user_id = ? AND (source_claim_id = ? OR target_claim_id = ?)`,
+      )
+      .run(userId, claimId, claimId);
+
+    // 4-6. FTS5, Embeddings & Index Outbox
+    this.topicClaimRepo.deleteFtsEntry(claimId);
+    this.db
+      .prepare(
+        "DELETE FROM memory_claim_embeddings WHERE user_id = ? AND claim_id = ?",
+      )
+      .run(userId, claimId);
+    this.db
+      .prepare(
+        "DELETE FROM memory_claim_index_outbox WHERE user_id = ? AND claim_id = ?",
+      )
+      .run(userId, claimId);
+
+    // 7. Working memory entries matching exact normalized hash, claim snippet, or linked conversation terms
+    this.wmRepo.deleteMatchingHash(userId, claim.normalizedHash);
+    const snippet = claim.statement.slice(0, 80);
+    if (snippet.length >= 4) {
+      this.db
+        .prepare(
+          "DELETE FROM working_memory_entries WHERE user_id = ? AND content LIKE ?",
+        )
+        .run(userId, `%${snippet}%`);
+    }
+    const claimTokens = claim.statement
+      .toLowerCase()
+      .split(/[^a-z0-9_\p{L}]+/u)
+      .filter((t) => t.length >= 5);
+    if (claimTokens.length > 0) {
+      const wmRows = this.db
+        .prepare(
+          "SELECT id, conversation_id, content FROM working_memory_entries WHERE user_id = ?",
+        )
+        .all(userId) as Array<{
+        id: string;
+        conversation_id: string | null;
+        content: string;
+      }>;
+      const delWm = this.db.prepare(
+        "DELETE FROM working_memory_entries WHERE user_id = ? AND id = ?",
+      );
+      for (const row of wmRows) {
+        const lower = row.content.toLowerCase();
+        const inLinkedConv =
+          Boolean(row.conversation_id) &&
+          linkedConvIds.has(row.conversation_id!);
+        const matched = claimTokens.some(
+          (tok) =>
+            (tok.length >= 10 && lower.includes(tok)) ||
+            (inLinkedConv && lower.includes(tok)),
+        );
+        if (matched) {
+          delWm.run(userId, row.id);
+        }
+      }
+    }
+
+    // 8. Redact learning event summaries referencing claim or snippet
+    this.jobRepo.redactEventsForClaim(userId, claimId);
+    if (snippet.length >= 4) {
+      this.db
+        .prepare(
+          `UPDATE memory_learning_events
+           SET summary = '[REDACTED_HARD_FORGET]', redacted_at = ?
+           WHERE user_id = ? AND summary LIKE ?`,
+        )
+        .run(new Date().toISOString(), userId, `%${snippet}%`);
+    }
+
+    // 9. Cancel/redact queued and completed learning jobs referencing statement/claimId/messageId/chunkId
+    const nowIso = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE memory_learning_jobs
+         SET status = CASE WHEN status IN ('pending', 'failed_retry') THEN 'cancelled' ELSE status END,
+             payload_json = '[REDACTED_HARD_FORGET]',
+             last_error = NULL,
+             updated_at = ?
+         WHERE user_id = ?
+           AND (payload_json LIKE ? OR payload_json LIKE ?)`,
+      )
+      .run(nowIso, userId, `%${claimId}%`, `%${snippet}%`);
+    for (const msgId of linkedMsgIds) {
+      this.db
+        .prepare(
+          `UPDATE memory_learning_jobs
+           SET status = CASE WHEN status IN ('pending', 'failed_retry') THEN 'cancelled' ELSE status END,
+               payload_json = '[REDACTED_HARD_FORGET]',
+               last_error = NULL,
+               updated_at = ?
+           WHERE user_id = ? AND message_id = ?`,
+        )
+        .run(nowIso, userId, msgId);
+    }
+    for (const chunkId of linkedChunkIds) {
+      this.db
+        .prepare(
+          `UPDATE memory_learning_jobs
+           SET status = CASE WHEN status IN ('pending', 'failed_retry') THEN 'cancelled' ELSE status END,
+               payload_json = '[REDACTED_HARD_FORGET]',
+               last_error = NULL,
+               updated_at = ?
+           WHERE user_id = ? AND chunk_id = ?`,
+        )
+        .run(nowIso, userId, chunkId);
+    }
+    if (snippet.length >= 4) {
+      this.db
+        .prepare(
+          `UPDATE memory_document_chunks
+           SET excerpt_preview = '[REDACTED_HARD_FORGET]', updated_at = ?
+           WHERE user_id = ? AND excerpt_preview LIKE ?`,
+        )
+        .run(nowIso, userId, `%${snippet}%`);
+    }
+
+    // Redact any audit_logs metadata mentioning claimId or snippet
+    if (snippet.length >= 4) {
+      this.db
+        .prepare(
+          `UPDATE audit_logs
+           SET metadata = '{"redacted":"HARD_FORGET"}'
+           WHERE user_id = ? AND (metadata LIKE ? OR metadata LIKE ?)`,
+        )
+        .run(userId, `%${claimId}%`, `%${snippet}%`);
+    } else {
+      this.db
+        .prepare(
+          `UPDATE audit_logs
+           SET metadata = '{"redacted":"HARD_FORGET"}'
+           WHERE user_id = ? AND metadata LIKE ?`,
+        )
+        .run(userId, `%${claimId}%`);
+    }
+
+    // 10. Delete authoritative Claim row
+    this.db
+      .prepare("DELETE FROM memory_claims WHERE user_id = ? AND id = ?")
+      .run(userId, claimId);
+
+    // 11. Prune orphan Topic if no remaining claims reference it
+    this.topicClaimRepo.pruneOrphanTopics(userId);
+
+    // 12. Insert zero-plaintext Claim Tombstone + redacted audit event
+    const tomb = this.tombRepo.recordTombstone({
+      userId,
+      claimId,
+      topicCanonicalKey: topic?.canonicalKey ?? null,
+      contentSha256: claim.normalizedHash,
+      reasonKind,
+    });
+
+    this.jobRepo.recordEvent({
+      userId,
+      eventType: "hard_forgot",
+      claimId,
+      actorKind:
+        reasonKind === "soft_forget_expired" ? "gc_worker" : "user_governance",
+      provenanceSource: "user_direct",
+      summary: "[REDACTED_HARD_FORGET]",
+    });
+
+    return tomb.id;
+  }
+
+  /**
+   * BR-MEM-22 & BR-MEM-23: Soft or Hard Forgets a Source Document while preserving
+   * any Claims that still have >= 1 independent active Evidence (e.g. user_direct or another document).
+   */
+  public forgetSourceDocument(
+    userId: string,
+    documentId: string,
+    input: {
+      mode: "soft" | "hard";
+      confirmIrreversible?: boolean;
+      nowIso?: string;
+    },
+  ): ForgetSourceResponseDTO {
+    if (!this.options.docRepo) {
+      throw new MemoryDomainError(
+        "doc_repo_unavailable",
+        "DocumentIngestionRepository is not configured.",
+        500,
+      );
+    }
+    if (input.mode === "hard" && !input.confirmIrreversible) {
+      throw new MemoryDomainError(
+        "hard_forget_confirmation_required",
+        "Hard Forget Source requires confirmIrreversible=true.",
+        400,
+      );
+    }
+
+    const doc = this.options.docRepo.getDocumentById(userId, documentId);
+    if (!doc || doc.status === "purged") {
+      throw new MemoryDomainError(
+        "source_document_not_found",
+        `Source document not found: ${documentId}`,
+        404,
+      );
+    }
+
+    const nowIso = input.nowIso ?? new Date().toISOString();
+    const linkedEv = this.evVerRepo.listEvidenceByDocument(userId, documentId);
+    const affectedClaimIds = Array.from(
+      new Set(linkedEv.map((e) => e.claimId)),
+    );
+
+    let preservedClaimsCount = 0;
+    let purgedClaimsCount = 0;
+    let sourceTombstoneId: string | undefined;
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.jobRepo.cancelAndRedactJobsForDocument(userId, documentId);
+
+      if (input.mode === "soft") {
+        const profile = this.policyService.getGlobalProfile(userId);
+        const purgeAfterAt = new Date(
+          Date.parse(nowIso) + profile.softForgetRetentionDays * 86_400_000,
+        ).toISOString();
+        this.options.docRepo.updateDocument(userId, documentId, {
+          status: "soft_forgotten",
+          purgeAfterAt,
+        });
+
+        // For each claim backed by this document, soft-forget only if no independent active evidence remains
+        for (const cid of affectedClaimIds) {
+          const claim = this.topicClaimRepo.getClaimById(userId, cid);
+          if (!claim || claim.lifecycleState === "purged") continue;
+          const remaining = this.countActiveIndependentEvidence(
+            userId,
+            cid,
+            documentId,
+          );
+          if (remaining > 0) {
+            preservedClaimsCount += 1;
+          } else {
+            this.softForgetInsideTx(userId, cid, nowIso);
+          }
+        }
+
+        this.jobRepo.recordEvent({
+          userId,
+          eventType: "source_forgot",
+          actorKind: "user_governance",
+          provenanceSource: "user_direct",
+          summary: `Soft-forgotten source document ${doc.displayName} (preserved=${preservedClaimsCount})`,
+        });
+      } else {
+        // Hard Forget Source: delete evidence from this doc, check remaining independent evidence per claim
+        this.evVerRepo.deleteEvidenceByDocument(userId, documentId);
+
+        for (const cid of affectedClaimIds) {
+          const claim = this.topicClaimRepo.getClaimById(userId, cid);
+          if (!claim || claim.lifecycleState === "purged") continue;
+          const remaining = this.evVerRepo.countRemainingEvidenceForClaim(
+            userId,
+            cid,
+            documentId,
+          );
+          if (remaining.total > 0) {
+            preservedClaimsCount += 1;
+          } else {
+            this.hardForgetInsideTx(userId, cid, {
+              reasonKind: "hard_forget",
+            });
+            purgedClaimsCount += 1;
+          }
+        }
+
+        // Delete chunks & authoritative source row so zero path/summary plaintext remains
+        this.db
+          .prepare(
+            "DELETE FROM memory_document_chunks WHERE user_id = ? AND document_id = ?",
+          )
+          .run(userId, documentId);
+        this.db
+          .prepare(
+            "DELETE FROM memory_learning_jobs WHERE user_id = ? AND document_id = ?",
+          )
+          .run(userId, documentId);
+        this.db
+          .prepare(
+            "DELETE FROM memory_source_documents WHERE user_id = ? AND id = ?",
+          )
+          .run(userId, documentId);
+
+        const st = this.options.docRepo.recordSourceTombstone({
+          userId,
+          documentId,
+          contentSha256: doc.contentSha256,
+          relativePath: doc.relativePath,
+          reasonKind: "hard_forget_source",
+        });
+        sourceTombstoneId = st.id;
+
+        this.jobRepo.recordEvent({
+          userId,
+          eventType: "source_forgot",
+          actorKind: "user_governance",
+          provenanceSource: "user_direct",
+          summary: "[REDACTED_HARD_FORGET_SOURCE]",
+        });
+      }
+
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+
+    if (input.mode === "hard" && this.shouldVacuumAndTruncateWal()) {
+      try {
+        this.db.exec("VACUUM;");
+        this.db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+      } catch {
+        // Ignore checkpoint contention
+      }
+    }
+
+    return {
+      documentId,
+      mode: input.mode,
+      preservedClaimsCount,
+      affectedClaimsCount: affectedClaimIds.length,
+      purgedClaimsCount,
+      ...(sourceTombstoneId ? { sourceTombstoneId } : {}),
+    };
+  }
+
+  private countActiveIndependentEvidence(
+    userId: string,
+    claimId: string,
+    excludedDocumentId: string,
+  ): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM memory_evidence e
+         LEFT JOIN memory_source_documents d ON d.id = e.document_id
+         WHERE e.user_id = ? AND e.claim_id = ?
+           AND (
+             e.document_id IS NULL
+             OR (e.document_id <> ? AND (d.status IS NULL OR d.status NOT IN ('soft_forgotten', 'purged')))
+           )`,
+      )
+      .get(userId, claimId, excludedDocumentId) as { cnt?: number } | undefined;
+    return Number(row?.cnt || 0);
   }
 
   private shouldVacuumAndTruncateWal(): boolean {

@@ -1,4 +1,5 @@
 import { app } from "electron";
+import type { IngestGrantReader } from "./ingest-grant-registry.js";
 
 let embeddedAuthServer: import("node:http").Server | null = null;
 let embeddedServerDispose: (() => Promise<void>) | null = null;
@@ -28,7 +29,9 @@ async function verifyRunningAuthServer(port: number): Promise<boolean> {
   }
 }
 
-export async function startEmbeddedAuthServer(): Promise<void> {
+export async function startEmbeddedAuthServer(options?: {
+  ingestGrantReader?: IngestGrantReader;
+}): Promise<void> {
   try {
     const { getDatabase, closeDatabase } =
       await import("../server/database.js");
@@ -53,6 +56,7 @@ export async function startEmbeddedAuthServer(): Promise<void> {
     const managed = createManagedServer({
       db,
       corsOrigins: desktopCorsOrigins,
+      ingestGrantReader: options?.ingestGrantReader,
     });
     const server = managed.server;
     const port = parseInt(process.env["AUTH_PORT"] || "3000", 10);
@@ -93,6 +97,7 @@ export async function startEmbeddedAuthServer(): Promise<void> {
           const fallbackManaged = createManagedServer({
             db,
             corsOrigins: desktopCorsOrigins,
+            ingestGrantReader: options?.ingestGrantReader,
           });
           const fallbackServer = fallbackManaged.server;
           fallbackServer.listen(0, "127.0.0.1", () => {

@@ -50,8 +50,9 @@ describe("AMEM-03: Local-First SQLite Migration 005 & Core Repositories", () => 
         "SELECT version, name FROM schema_migrations ORDER BY version ASC",
       )
       .all() as Array<{ version: number; name: string }>;
-    expect(applied.map((r) => r.version)).toEqual([1, 2, 3, 4, 5]);
+    expect(applied.map((r) => r.version)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(applied[4]!.name).toBe("005_autonomous_memory_engine");
+    expect(applied[5]!.name).toBe("006_document_ingestion");
 
     const tables = db
       .prepare(
@@ -98,6 +99,11 @@ describe("AMEM-03: Local-First SQLite Migration 005 & Core Repositories", () => 
     // Initialize schema up to v4 by rolling back v5 tables & ledger before seeding v4 data
     initSchema(db);
     db.exec(`
+      PRAGMA foreign_keys = OFF;
+      DROP TABLE IF EXISTS memory_document_chunks;
+      DROP TABLE IF EXISTS memory_source_tombstones;
+      DROP TABLE IF EXISTS memory_source_documents;
+      DROP TABLE IF EXISTS memory_ingestion_batches;
       DROP TABLE IF EXISTS memory_claims_fts;
       DROP TABLE IF EXISTS memory_claim_embeddings;
       DROP TABLE IF EXISTS memory_tombstones;
@@ -112,7 +118,8 @@ describe("AMEM-03: Local-First SQLite Migration 005 & Core Repositories", () => 
       DROP TABLE IF EXISTS memory_topics;
       DROP TABLE IF EXISTS agent_memory_policies;
       DROP TABLE IF EXISTS user_memory_profiles;
-      DELETE FROM schema_migrations WHERE version = 5;
+      DELETE FROM schema_migrations WHERE version >= 5;
+      PRAGMA foreign_keys = ON;
     `);
 
     const auth = new AuthService(db);
@@ -247,6 +254,11 @@ describe("AMEM-03: Local-First SQLite Migration 005 & Core Repositories", () => 
     const db = new DatabaseSync(":memory:");
     initSchema(db);
     db.exec(`
+      PRAGMA foreign_keys = OFF;
+      DROP TABLE IF EXISTS memory_document_chunks;
+      DROP TABLE IF EXISTS memory_source_tombstones;
+      DROP TABLE IF EXISTS memory_source_documents;
+      DROP TABLE IF EXISTS memory_ingestion_batches;
       DROP TABLE IF EXISTS memory_claims_fts;
       DROP TABLE IF EXISTS memory_claim_embeddings;
       DROP TABLE IF EXISTS memory_tombstones;
@@ -261,7 +273,8 @@ describe("AMEM-03: Local-First SQLite Migration 005 & Core Repositories", () => 
       DROP TABLE IF EXISTS memory_topics;
       DROP TABLE IF EXISTS agent_memory_policies;
       DROP TABLE IF EXISTS user_memory_profiles;
-      DELETE FROM schema_migrations WHERE version = 5;
+      DELETE FROM schema_migrations WHERE version >= 5;
+      PRAGMA foreign_keys = ON;
     `);
 
     const auth = new AuthService(db);

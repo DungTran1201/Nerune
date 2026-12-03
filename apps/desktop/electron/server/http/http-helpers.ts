@@ -1,5 +1,6 @@
 import type http from "node:http";
 import type { UserProfile } from "@vrm/platform-contracts";
+import { IngestSecurityError } from "../../main/ingest-grant-registry.js";
 import { MemoryDomainError } from "../memory/domain.js";
 import { globalRateLimiter } from "../rate-limiter.js";
 
@@ -279,7 +280,7 @@ export function mapDomainError(err: unknown): {
   code: string;
   message: string;
 } {
-  if (err instanceof MemoryDomainError) {
+  if (err instanceof MemoryDomainError || err instanceof IngestSecurityError) {
     return {
       status: err.httpStatus,
       code: err.code,

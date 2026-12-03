@@ -5,6 +5,7 @@ import type {
   LearningEventType,
   LearningJobStatus,
   MemoryIndexOutboxItemDTO,
+  MemoryJobKind,
   MemoryLearningEventDTO,
   MemoryLearningJobDTO,
   ProvenanceSource,
@@ -14,9 +15,14 @@ function mapJobRow(r: any): MemoryLearningJobDTO {
   return {
     id: r.id,
     userId: r.user_id,
-    conversationId: r.conversation_id,
-    messageId: r.message_id,
+    conversationId: r.conversation_id ?? null,
+    messageId: r.message_id ?? null,
     agentId: r.agent_id ?? null,
+    jobKind: (r.job_kind ?? "chat_turn") as MemoryJobKind,
+    priority: Number(r.priority ?? 10),
+    batchId: r.batch_id ?? null,
+    documentId: r.document_id ?? null,
+    chunkId: r.chunk_id ?? null,
     provenanceSource: r.provenance_source as ProvenanceSource,
     payloadJson: r.payload_json,
     idempotencyKey: r.idempotency_key,
@@ -65,9 +71,14 @@ export class LearningJobRepository {
 
   public enqueueJob(input: {
     userId: string;
-    conversationId: string;
-    messageId: string;
+    conversationId?: string | null;
+    messageId?: string | null;
     agentId?: string | null;
+    jobKind?: MemoryJobKind;
+    priority?: number;
+    batchId?: string | null;
+    documentId?: string | null;
+    chunkId?: string | null;
     provenanceSource: ProvenanceSource;
     payloadJson: string;
     idempotencyKey: string;
@@ -80,22 +91,33 @@ export class LearningJobRepository {
       return { job: mapJobRow(existing), created: false };
     }
 
+    const jobKind: MemoryJobKind = input.jobKind ?? "chat_turn";
+    const defaultPriority =
+      jobKind === "chat_turn" ? 10 : jobKind === "document_chunk" ? 50 : 80;
+    const priority = input.priority ?? defaultPriority;
+
     const id = `ljob_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     this.db
       .prepare(
         `INSERT INTO memory_learning_jobs (
-          id, user_id, conversation_id, message_id, agent_id, provenance_source,
-          payload_json, idempotency_key, status, attempts, max_attempts,
+          id, user_id, conversation_id, message_id, agent_id,
+          job_kind, priority, batch_id, document_id, chunk_id,
+          provenance_source, payload_json, idempotency_key, status, attempts, max_attempts,
           locked_until, next_retry_at, last_error, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, NULL, NULL, NULL, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, NULL, NULL, NULL, ?, ?)`,
       )
       .run(
         id,
         input.userId,
-        input.conversationId,
-        input.messageId,
+        input.conversationId ?? null,
+        input.messageId ?? null,
         input.agentId ?? null,
+        jobKind,
+        priority,
+        input.batchId ?? null,
+        input.documentId ?? null,
+        input.chunkId ?? null,
         input.provenanceSource,
         input.payloadJson,
         input.idempotencyKey,
@@ -108,6 +130,58 @@ export class LearningJobRepository {
       .prepare("SELECT * FROM memory_learning_jobs WHERE id = ?")
       .get(id) as any;
     return { job: mapJobRow(row), created: true };
+  }
+
+  public getJobById(jobId: string): MemoryLearningJobDTO | null {
+    const row = this.db
+      .prepare("SELECT * FROM memory_learning_jobs WHERE id = ?")
+      .get(jobId) as any;
+    return row ? mapJobRow(row) : null;
+  }
+
+  public redactJobPayload(
+    jobId: string,
+    marker: string = "[REDACTED_COMPLETED]",
+  ): void {
+    this.db
+      .prepare(
+        "UPDATE memory_learning_jobs SET payload_json = ?, updated_at = ? WHERE id = ?",
+      )
+      .run(marker, new Date().toISOString(), jobId);
+  }
+
+  public cancelJobsForBatch(userId: string, batchId: string): number {
+    const now = new Date().toISOString();
+    const info = this.db
+      .prepare(
+        `UPDATE memory_learning_jobs
+         SET status = 'cancelled',
+             locked_until = NULL,
+             payload_json = '[REDACTED_CANCELLED]',
+             updated_at = ?
+         WHERE user_id = ? AND batch_id = ? AND status IN ('pending', 'failed_retry')`,
+      )
+      .run(now, userId, batchId);
+    return Number(info.changes || 0);
+  }
+
+  public cancelAndRedactJobsForDocument(
+    userId: string,
+    documentId: string,
+  ): number {
+    const now = new Date().toISOString();
+    const info = this.db
+      .prepare(
+        `UPDATE memory_learning_jobs
+         SET status = CASE WHEN status IN ('pending', 'failed_retry') THEN 'cancelled' ELSE status END,
+             locked_until = NULL,
+             payload_json = '[REDACTED_HARD_FORGET]',
+             last_error = NULL,
+             updated_at = ?
+         WHERE user_id = ? AND document_id = ?`,
+      )
+      .run(now, userId, documentId);
+    return Number(info.changes || 0);
   }
 
   public reclaimExpiredLeases(
@@ -128,19 +202,29 @@ export class LearningJobRepository {
   public acquireNextJob(
     leaseSeconds: number = 60,
     nowIso: string = new Date().toISOString(),
+    options: { jobKinds?: MemoryJobKind[] } = {},
   ): MemoryLearningJobDTO | null {
     const leaseUntil = new Date(
       Date.parse(nowIso) + leaseSeconds * 1000,
     ).toISOString();
+
+    let kindClause = "";
+    const params: any[] = [nowIso];
+    if (options.jobKinds && options.jobKinds.length > 0) {
+      const placeholders = options.jobKinds.map(() => "?").join(", ");
+      kindClause = ` AND job_kind IN (${placeholders})`;
+      params.push(...options.jobKinds);
+    }
 
     const candidate = this.db
       .prepare(
         `SELECT * FROM memory_learning_jobs
          WHERE status IN ('pending', 'failed_retry')
            AND (next_retry_at IS NULL OR next_retry_at <= ?)
-         ORDER BY created_at ASC LIMIT 1`,
+           ${kindClause}
+         ORDER BY priority ASC, created_at ASC LIMIT 1`,
       )
-      .get(nowIso) as any;
+      .get(...params) as any;
 
     if (!candidate) return null;
 

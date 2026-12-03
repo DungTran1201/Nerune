@@ -36,10 +36,39 @@ const TEXT_EXTENSIONS = new Set([
   "sh",
   "ps1",
   "log",
-  "env",
   "ini",
   "toml",
 ]);
+
+const BLOCKED_CHAT_FILE_EXTENSIONS = new Set([
+  "env",
+  "pem",
+  "key",
+  "p12",
+  "pfx",
+  "db",
+  "sqlite",
+  "sqlite3",
+]);
+
+export function isBlockedChatAttachmentName(fileName: string): boolean {
+  const lower =
+    (fileName || "").split(/[\\/]/).pop()?.trim().toLowerCase() || "";
+  if (!lower) return true;
+  if (
+    lower === ".env" ||
+    lower.startsWith(".env.") ||
+    lower.endsWith(".env") ||
+    lower.startsWith("id_rsa") ||
+    lower.startsWith("id_ed25519") ||
+    lower === ".npmrc" ||
+    lower === ".netrc"
+  ) {
+    return true;
+  }
+  const ext = lower.includes(".") ? lower.split(".").pop() || "" : "";
+  return BLOCKED_CHAT_FILE_EXTENSIONS.has(ext);
+}
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp"]);
 const AUDIO_EXTENSIONS = new Set([
@@ -112,6 +141,11 @@ function readAsBase64(file: File): Promise<string> {
  * Strategy processor normalizing local dropped/picked Files into typed ChatAttachment payloads.
  */
 export async function processSelectedFile(file: File): Promise<ChatAttachment> {
+  if (isBlockedChatAttachmentName(file.name)) {
+    throw new Error(
+      `File "${file.name}" is blocked for security reasons (credentials, environment secrets, or local database files cannot be attached).`,
+    );
+  }
   const kind = classifyAttachmentKind(file);
   const id = `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 

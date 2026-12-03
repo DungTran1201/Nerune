@@ -180,6 +180,7 @@ export class ChangeSetValidator {
       defaultVisibilityScope?: Exclude<VisibilityScope, "user_private">;
       sensitiveMemoryPolicy?: SensitiveMemoryPolicy;
       sourceUtterance?: string | null;
+      extractedSummary?: string | null;
     } = {},
   ): ChangeSetCommitPlan {
     if (!changeSet || typeof changeSet !== "object") {
@@ -236,21 +237,50 @@ export class ChangeSetValidator {
         continue;
       }
 
-      const excerpt = normalizeMemoryContent(op.evidenceExcerpt);
-      if (!excerpt) {
+      const rawExcerpt = normalizeMemoryContent(op.evidenceExcerpt);
+      if (!rawExcerpt) {
         rejectedReasons.push("missing_evidence_excerpt");
         continue;
       }
 
+      const excerptInjCheck = sanitizeForMemoryCapsule(rawExcerpt);
+      if (excerptInjCheck.injectionDetected) {
+        rejectedReasons.push("prompt_injection_pattern_rejected");
+        this.jobRepo.recordEvent({
+          userId,
+          jobId: options.jobId ?? null,
+          eventType: "validation_rejected",
+          actorKind: "validator",
+          provenanceSource: op.provenanceSource,
+          summary:
+            "Rejected claim proposal with delimiter escape inside evidenceExcerpt.",
+        });
+        continue;
+      }
+
+      const groundingBasis = [
+        options.sourceUtterance || "",
+        options.extractedSummary || "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      const redactedBasis = redactSensitiveText(
+        normalizeMemoryContent(groundingBasis),
+      ).toLowerCase();
+      const redactedExcerptSample = redactSensitiveText(rawExcerpt)
+        .slice(0, 24)
+        .toLowerCase();
+      const rawExcerptSample = rawExcerpt.slice(0, 24).toLowerCase();
       if (
-        options.sourceUtterance &&
-        excerpt.length >= 6 &&
-        !normalizeMemoryContent(options.sourceUtterance)
+        groundingBasis &&
+        rawExcerpt.length >= 6 &&
+        !normalizeMemoryContent(groundingBasis)
           .toLowerCase()
-          .includes(excerpt.slice(0, 24).toLowerCase()) &&
+          .includes(rawExcerptSample) &&
+        !redactedBasis.includes(redactedExcerptSample) &&
         op.provenanceSource !== "user_direct"
       ) {
-        // Non-user sources must supply grounded excerpt present in input
+        // Non-user sources must supply grounded excerpt present in input or extracted summary
         rejectedReasons.push("ungrounded_evidence_excerpt");
         continue;
       }
@@ -265,7 +295,12 @@ export class ChangeSetValidator {
         : "standard";
 
       const sens = detectSensitiveContent(rawStatement);
-      if (sens.hasRawCredential || privacy === "restricted") {
+      const excerptSens = detectSensitiveContent(rawExcerpt);
+      if (
+        sens.hasRawCredential ||
+        excerptSens.hasRawCredential ||
+        privacy === "restricted"
+      ) {
         rejectedReasons.push("restricted_secret_blocked");
         this.jobRepo.recordEvent({
           userId,
@@ -280,18 +315,22 @@ export class ChangeSetValidator {
       }
 
       let finalStatement = rawStatement;
+      let finalExcerpt = rawExcerpt;
+      const hasSensitivePii =
+        sens.hasSensitivePii || excerptSens.hasSensitivePii;
       if (
-        (sens.hasSensitivePii || privacy === "sensitive") &&
+        (hasSensitivePii || privacy === "sensitive") &&
         sensitivePolicy === "block"
       ) {
         rejectedReasons.push("sensitive_policy_blocked");
         continue;
       }
       if (
-        (sens.hasSensitivePii || privacy === "sensitive") &&
+        (hasSensitivePii || privacy === "sensitive") &&
         sensitivePolicy === "redact"
       ) {
         finalStatement = redactSensitiveText(rawStatement);
+        finalExcerpt = redactSensitiveText(rawExcerpt);
       }
 
       const normalizedHash = computeContentHash(finalStatement);
@@ -342,7 +381,7 @@ export class ChangeSetValidator {
         confidence: clampUnitInterval(op.confidence, 0.72),
         importance: clampUnitInterval(op.importance, 0.65),
         salienceScore: clampUnitInterval(op.salienceScore, 0.7),
-        evidenceExcerpt: excerpt.slice(0, 500),
+        evidenceExcerpt: finalExcerpt.slice(0, 500),
       });
     }
 
@@ -376,6 +415,10 @@ export class ChangeSetValidator {
       messageId?: string | null;
       agentId?: string | null;
       jobId?: string | null;
+      documentId?: string | null;
+      chunkId?: string | null;
+      sourceLocator?: string | null;
+      sourceKind?: string | null;
     } = {},
   ): CommittedChangeSetResult {
     const existingEvidence = this.evVerRepo.findByIdempotencyKey(
@@ -444,8 +487,15 @@ export class ChangeSetValidator {
           conversationId: context.conversationId ?? null,
           messageId: context.messageId ?? null,
           agentId: context.agentId ?? null,
+          documentId: context.documentId ?? null,
+          chunkId: context.chunkId ?? null,
+          sourceLocator: context.sourceLocator ?? null,
           provenanceSource: item.provenanceSource,
-          sourceKind: "conversation",
+          sourceKind:
+            context.sourceKind ||
+            (item.provenanceSource === "tool_or_document"
+              ? "document"
+              : "conversation"),
           actor:
             item.provenanceSource === "user_direct" ? "user" : "ai_extractor",
           idempotencyKey: perOpIdem,

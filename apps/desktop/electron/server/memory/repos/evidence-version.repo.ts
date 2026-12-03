@@ -18,6 +18,9 @@ function mapEvidenceRow(r: any): MemoryEvidenceDTO {
     conversationId: r.conversation_id ?? null,
     messageId: r.message_id ?? null,
     agentId: r.agent_id ?? null,
+    documentId: r.document_id ?? null,
+    chunkId: r.chunk_id ?? null,
+    sourceLocator: r.source_locator ?? null,
     provenanceSource: r.provenance_source as ProvenanceSource,
     sourceKind: r.source_kind,
     actor: r.actor as EvidenceActor,
@@ -65,6 +68,9 @@ export class EvidenceVersionRepository {
     conversationId?: string | null;
     messageId?: string | null;
     agentId?: string | null;
+    documentId?: string | null;
+    chunkId?: string | null;
+    sourceLocator?: string | null;
     provenanceSource: ProvenanceSource;
     sourceKind?: string;
     actor: EvidenceActor;
@@ -80,9 +86,10 @@ export class EvidenceVersionRepository {
       .prepare(
         `INSERT INTO memory_evidence (
           id, user_id, claim_id, conversation_id, message_id, agent_id,
+          document_id, chunk_id, source_locator,
           provenance_source, source_kind, actor, idempotency_key, stance,
           excerpt, trust_delta, captured_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -91,6 +98,9 @@ export class EvidenceVersionRepository {
         input.conversationId ?? null,
         input.messageId ?? null,
         input.agentId ?? null,
+        input.documentId ?? null,
+        input.chunkId ?? null,
+        input.sourceLocator ? input.sourceLocator.slice(0, 240) : null,
         input.provenanceSource,
         input.sourceKind || "conversation",
         input.actor,
@@ -104,6 +114,57 @@ export class EvidenceVersionRepository {
       .prepare("SELECT * FROM memory_evidence WHERE id = ?")
       .get(id) as any;
     return mapEvidenceRow(row);
+  }
+
+  public listEvidenceByDocument(
+    userId: string,
+    documentId: string,
+  ): MemoryEvidenceDTO[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM memory_evidence
+         WHERE user_id = ? AND document_id = ?
+         ORDER BY captured_at DESC`,
+      )
+      .all(userId, documentId) as any[];
+    return rows.map(mapEvidenceRow);
+  }
+
+  public deleteEvidenceByDocument(userId: string, documentId: string): number {
+    const info = this.db
+      .prepare(
+        "DELETE FROM memory_evidence WHERE user_id = ? AND document_id = ?",
+      )
+      .run(userId, documentId);
+    return Number(info.changes || 0);
+  }
+
+  public countRemainingEvidenceForClaim(
+    userId: string,
+    claimId: string,
+    excludeDocumentId?: string,
+  ): { total: number; hasUserDirect: boolean } {
+    const rows = excludeDocumentId
+      ? (this.db
+          .prepare(
+            `SELECT provenance_source FROM memory_evidence
+             WHERE user_id = ? AND claim_id = ?
+               AND (document_id IS NULL OR document_id <> ?)`,
+          )
+          .all(userId, claimId, excludeDocumentId) as Array<{
+          provenance_source: string;
+        }>)
+      : (this.db
+          .prepare(
+            `SELECT provenance_source FROM memory_evidence
+             WHERE user_id = ? AND claim_id = ?`,
+          )
+          .all(userId, claimId) as Array<{ provenance_source: string }>);
+
+    return {
+      total: rows.length,
+      hasUserDirect: rows.some((r) => r.provenance_source === "user_direct"),
+    };
   }
 
   public listEvidenceByClaim(

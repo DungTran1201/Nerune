@@ -8,6 +8,8 @@ import {
   type AIRuntimeHealthStatus,
   type AIRuntimeMessageType,
   type ChatTurnDelta,
+  type MemoryIngestRequestPayload,
+  type MemoryIngestResultPayload,
   type MemoryRouteRequestPayload,
   type MemoryRouteResultPayload,
   type StructuredToolCall,
@@ -75,6 +77,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
 
   private readonly pendingChats = new Map<string, PendingChatHandler>();
   private readonly pendingRpc = new Map<string, PendingRpcHandler>();
+  private negotiatedCapabilities = new Set<string>();
 
   constructor(
     private readonly maxConcurrentRequests = 16,
@@ -227,7 +230,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
     });
 
     const hsId = `hs_${crypto.randomUUID()}`;
-    await this.rpcCall(
+    const hsAck = await this.rpcCall<{ capabilities?: string[] }>(
       "handshake",
       "handshake_ack",
       hsId,
@@ -239,8 +242,15 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
       },
       10000,
     );
+    this.negotiatedCapabilities = new Set(
+      Array.isArray(hsAck?.capabilities) ? hsAck.capabilities : [],
+    );
     logger.info("sidecar_handshake_ok", {
-      meta: { pythonVersion: spec.version, pid: proc.pid },
+      meta: {
+        pythonVersion: spec.version,
+        pid: proc.pid,
+        capabilities: Array.from(this.negotiatedCapabilities),
+      },
     });
   }
 
@@ -690,6 +700,52 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
         sensitiveMemoryPolicy: input.sensitiveMemoryPolicy,
         userUtterance: input.userUtterance,
         assistantReply: input.assistantReply ?? null,
+        activeTopicsSummary: input.activeTopicsSummary || [],
+        ...(input.llmConfig ? { llmConfig: input.llmConfig } : {}),
+      },
+      60000,
+      signal,
+    );
+  }
+
+  public async ingestMemoryAsset(
+    input: Omit<MemoryIngestRequestPayload, "type" | "requestId"> & {
+      requestId?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<MemoryIngestResultPayload> {
+    await this.ensureStarted();
+    const id = input.requestId || `mingest_${crypto.randomUUID()}`;
+    if (!this.negotiatedCapabilities.has("document_ingestion_v1")) {
+      return {
+        type: "memory_ingest_result",
+        requestId: id,
+        status: "unsupported_capability",
+        errorCode: "sidecar_missing_capability",
+        errorMessage:
+          "Python AI sidecar does not advertise 'document_ingestion_v1' capability.",
+      };
+    }
+    return this.rpcCall<MemoryIngestResultPayload>(
+      "memory_ingest_request",
+      "memory_ingest_result",
+      id,
+      id,
+      {
+        type: "memory_ingest_request",
+        requestId: id,
+        userId: input.userId,
+        agentId: input.agentId ?? null,
+        batchId: input.batchId,
+        documentId: input.documentId,
+        chunkId: input.chunkId ?? null,
+        provenanceSource: "tool_or_document",
+        sourceKind: input.sourceKind,
+        content: input.content ?? null,
+        mediaBase64: input.mediaBase64 ?? null,
+        mimeType: input.mimeType ?? null,
+        metadata: input.metadata,
+        capabilities: input.capabilities,
         activeTopicsSummary: input.activeTopicsSummary || [],
         ...(input.llmConfig ? { llmConfig: input.llmConfig } : {}),
       },

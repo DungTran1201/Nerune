@@ -1,7 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { IngestGrantReader } from "../../../main/ingest-grant-registry.js";
 import type { AIRuntimeGateway } from "../../runtime/ai-runtime-gateway.js";
 import {
   ClaimSynapseRepository,
+  DocumentIngestionRepository,
   EvidenceVersionRepository,
   LearningJobRepository,
   MemoryPolicyRepository,
@@ -11,6 +13,7 @@ import {
 } from "../repos/index.js";
 import { AutonomousRetrievalService } from "./autonomous-retrieval.service.js";
 import { ChangeSetValidator } from "./changeset-validator.service.js";
+import { DocumentIngestionService } from "./document-ingestion.service.js";
 import {
   LearningJobScheduler,
   type EphemeralLlmConfigResolver,
@@ -24,6 +27,7 @@ import { WorkingMemoryService } from "./working-memory.service.js";
 export * from "./autonomous-retrieval.service.js";
 export * from "./memory-policy.service.js";
 export * from "./changeset-validator.service.js";
+export * from "./document-ingestion.service.js";
 export * from "./memory-governance.service.js";
 export * from "./local-attention-router.js";
 export * from "./working-memory.service.js";
@@ -44,6 +48,7 @@ export class AutonomousMemoryEngine {
   public readonly wmRepo: WorkingMemoryRepository;
   public readonly jobRepo: LearningJobRepository;
   public readonly tombRepo: TombstoneRepository;
+  public readonly docRepo: DocumentIngestionRepository;
 
   public readonly policyService: MemoryPolicyService;
   public readonly validator: ChangeSetValidator;
@@ -53,12 +58,14 @@ export class AutonomousMemoryEngine {
   public readonly indexWorker: LocalIndexWorker;
   public readonly integration: MemoryIntegrationService;
   public readonly scheduler: LearningJobScheduler;
+  public readonly ingestion: DocumentIngestionService;
 
   constructor(
     public readonly db: DatabaseSync,
     options: {
       isFileBacked?: boolean;
       runtimeGateway?: AIRuntimeGateway;
+      ingestGrantReader?: IngestGrantReader;
     } = {},
   ) {
     this.policyRepo = new MemoryPolicyRepository(db);
@@ -68,6 +75,7 @@ export class AutonomousMemoryEngine {
     this.wmRepo = new WorkingMemoryRepository(db);
     this.jobRepo = new LearningJobRepository(db);
     this.tombRepo = new TombstoneRepository(db);
+    this.docRepo = new DocumentIngestionRepository(db);
 
     this.policyService = new MemoryPolicyService(this.policyRepo);
     this.validator = new ChangeSetValidator(
@@ -88,7 +96,7 @@ export class AutonomousMemoryEngine {
       this.jobRepo,
       this.tombRepo,
       this.policyService,
-      { isFileBacked: options.isFileBacked },
+      { isFileBacked: options.isFileBacked, docRepo: this.docRepo },
     );
     this.workingMemory = new WorkingMemoryService(
       db,
@@ -124,11 +132,24 @@ export class AutonomousMemoryEngine {
       this.integration,
       this.governance,
       options.runtimeGateway,
+      undefined,
+      this.docRepo,
+    );
+    this.ingestion = new DocumentIngestionService(
+      this.docRepo,
+      this.jobRepo,
+      this.policyService,
+      this.scheduler,
+      options.ingestGrantReader,
     );
   }
 
   public setRuntimeGateway(gateway?: AIRuntimeGateway): void {
     this.scheduler.setRuntimeGateway(gateway);
+  }
+
+  public setIngestGrantReader(reader?: IngestGrantReader): void {
+    this.ingestion.setGrantReader(reader);
   }
 
   public setLlmConfigResolver(resolver?: EphemeralLlmConfigResolver): void {

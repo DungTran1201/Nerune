@@ -13,6 +13,7 @@ from ..compute.backend import get_compute_backend
 from ..config import RuntimeConfig
 from ..logging_setup import log_stderr
 from ..memory.attention_router import MemoryAttentionRouter
+from ..memory.document_ingestor import DocumentIngestor
 from ..memory.extractor import MemoryExtractor
 from ..memory.retriever import MemoryRetriever
 from ..orchestration.agent_runner import AgentRunner
@@ -21,6 +22,7 @@ from ..protocol.models import (
     ChatRequestPayload,
     HandshakePayload,
     MemoryExtractRequestPayload,
+    MemoryIngestRequestPayload,
     MemoryRankRequestPayload,
     MemoryRouteRequestPayload,
     ProtocolEnvelope,
@@ -58,6 +60,7 @@ class RuntimeManager:
         self.memory_retriever = MemoryRetriever()
         self.memory_extractor = MemoryExtractor()
         self.attention_router = MemoryAttentionRouter(self.router)
+        self.document_ingestor = DocumentIngestor(self.router)
         self.agent_runner = AgentRunner(
             self.router,
             self.transport,
@@ -177,6 +180,7 @@ class RuntimeManager:
                         "hybrid_memory_rank",
                         "neural_memory_extract",
                         "autonomous_memory_router",
+                        "document_ingestion_v1",
                         "provider_test",
                         "langchain_models",
                         "langgraph_orchestration",
@@ -333,6 +337,12 @@ class RuntimeManager:
                 routed = await self.attention_router.route_turn(payload)
                 await self.transport.emit(
                     "memory_route_result", req_id, corr_id, routed
+                )
+            elif env.type == "memory_ingest_request":
+                payload = MemoryIngestRequestPayload.model_validate(env.payload)
+                ingested = await self.document_ingestor.ingest(payload)
+                await self.transport.emit(
+                    "memory_ingest_result", req_id, corr_id, ingested
                 )
             else:
                 await self.transport.emit(

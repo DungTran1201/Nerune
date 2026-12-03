@@ -104,13 +104,19 @@ export class MemoryIntegrationService {
       messageId?: string | null;
       agentId?: string | null;
       jobId?: string | null;
+      documentId?: string | null;
+      chunkId?: string | null;
+      sourceLocator?: string | null;
+      sourceKind?: string | null;
       sourceUtterance?: string | null;
+      extractedSummary?: string | null;
     } = {},
   ): IntegrationResult {
     const plan = this.validator.validate(userId, changeSet, {
       agentId: context.agentId,
       jobId: context.jobId,
       sourceUtterance: context.sourceUtterance,
+      extractedSummary: context.extractedSummary,
     });
 
     const firstIdem = `${plan.idempotencyKey}#0`;
@@ -197,8 +203,15 @@ export class MemoryIntegrationService {
               conversationId: context.conversationId ?? null,
               messageId: context.messageId ?? null,
               agentId: context.agentId ?? null,
+              documentId: context.documentId ?? null,
+              chunkId: context.chunkId ?? null,
+              sourceLocator: context.sourceLocator ?? null,
               provenanceSource: item.provenanceSource,
-              sourceKind: "conversation",
+              sourceKind:
+                context.sourceKind ||
+                (item.provenanceSource === "tool_or_document"
+                  ? "document"
+                  : "conversation"),
               actor:
                 item.provenanceSource === "user_direct"
                   ? "user"
@@ -275,8 +288,15 @@ export class MemoryIntegrationService {
             conversationId: context.conversationId ?? null,
             messageId: context.messageId ?? null,
             agentId: context.agentId ?? null,
+            documentId: context.documentId ?? null,
+            chunkId: context.chunkId ?? null,
+            sourceLocator: context.sourceLocator ?? null,
             provenanceSource: item.provenanceSource,
-            sourceKind: "conversation",
+            sourceKind:
+              context.sourceKind ||
+              (item.provenanceSource === "tool_or_document"
+                ? "document"
+                : "conversation"),
             actor:
               item.provenanceSource === "user_direct" ? "user" : "ai_extractor",
             idempotencyKey: perOpIdem,
@@ -329,6 +349,10 @@ export class MemoryIntegrationService {
           messageId: context.messageId,
           agentId: context.agentId,
           jobId: context.jobId,
+          documentId: context.documentId,
+          chunkId: context.chunkId,
+          sourceLocator: context.sourceLocator,
+          sourceKind: context.sourceKind,
         },
       );
 

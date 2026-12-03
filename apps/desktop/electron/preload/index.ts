@@ -170,6 +170,22 @@ const desktopAPI: DesktopAPI = {
       };
     },
   },
+  memory: {
+    pickIngestFiles: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.MEMORY_PICK_INGEST_FILES),
+    pickIngestDirectory: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.MEMORY_PICK_INGEST_DIRECTORY),
+    onIngestionProgress: (callback) => {
+      const handler = (_: any, progress: any) => callback(progress);
+      ipcRenderer.on(IPC_CHANNELS.MEMORY_INGESTION_PROGRESS, handler);
+      return () => {
+        ipcRenderer.removeListener(
+          IPC_CHANNELS.MEMORY_INGESTION_PROGRESS,
+          handler,
+        );
+      };
+    },
+  },
 };
 
 contextBridge.exposeInMainWorld("desktopAPI", desktopAPI);

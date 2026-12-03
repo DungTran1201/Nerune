@@ -63,7 +63,11 @@ export type LearningEventType =
   | "restored"
   | "blocked_untrusted_forget"
   | "blocked_by_tombstone"
-  | "validation_rejected";
+  | "validation_rejected"
+  | "source_forgot"
+  | "blocked_source_tombstone"
+  | "ingest_cancelled"
+  | "ingest_skipped_secret";
 
 export type LearningEventActorKind =
   "router" | "validator" | "user_governance" | "gc_worker" | "migration";
@@ -147,6 +151,9 @@ export interface MemoryEvidenceDTO {
   conversationId: string | null;
   messageId: string | null;
   agentId: string | null;
+  documentId?: string | null;
+  chunkId?: string | null;
+  sourceLocator?: string | null;
   provenanceSource: ProvenanceSource;
   sourceKind: string;
   actor: EvidenceActor;
@@ -197,12 +204,19 @@ export interface WorkingMemoryEntryDTO {
   updatedAt: string;
 }
 
+export type MemoryJobKind = "chat_turn" | "document_chunk" | "media_asset";
+
 export interface MemoryLearningJobDTO {
   id: string;
   userId: string;
-  conversationId: string;
-  messageId: string;
+  conversationId: string | null;
+  messageId: string | null;
   agentId: string | null;
+  jobKind?: MemoryJobKind;
+  priority?: number;
+  batchId?: string | null;
+  documentId?: string | null;
+  chunkId?: string | null;
   provenanceSource: ProvenanceSource;
   payloadJson: string;
   idempotencyKey: string;
@@ -427,4 +441,190 @@ export interface MemoryGraphViewResponseDTO {
   partitionBy?: MemoryGraphPartitionMode;
   regions?: SpatialGraphRegionDTO[];
   shortLabels?: Record<string, string>;
+}
+
+export type IngestionMediaKind =
+  "text" | "markdown" | "code" | "image" | "audio";
+
+export type IngestionSourceKind =
+  "markdown" | "text" | "code_py" | "image" | "audio";
+
+export type IngestionSourceMode =
+  "single_file" | "directory" | "chat_attachment";
+
+export type IngestionBatchStatus =
+  "queued" | "running" | "completed" | "completed_with_errors" | "cancelled";
+
+export type SourceDocumentStatus =
+  | "pending"
+  | "processing"
+  | "indexed"
+  | "skipped_duplicate"
+  | "skipped_secret"
+  | "skipped_unsupported"
+  | "skipped_tombstoned"
+  | "failed"
+  | "soft_forgotten"
+  | "purged";
+
+export interface IngestScannedFileSummaryDTO {
+  relativePath: string;
+  displayName: string;
+  mediaKind: IngestionMediaKind;
+  mimeType: string;
+  byteSize: number;
+  contentSha256: string;
+  status: "ready" | "skipped_secret" | "skipped_size" | "skipped_unsupported";
+  reason?: string;
+}
+
+export interface IngestSelectionGrantDTO {
+  canceled: boolean;
+  grantId?: string;
+  sourceMode?: "single_file" | "directory";
+  rootLabel?: string;
+  expiresAt?: string;
+  files: IngestScannedFileSummaryDTO[];
+  skippedCount: number;
+  skippedReasons: Record<string, number>;
+}
+
+export interface IngestionPreviewItemDTO {
+  relativePath: string;
+  displayName: string;
+  mediaKind: IngestionMediaKind;
+  mimeType: string;
+  byteSize: number;
+  contentSha256: string;
+  disposition:
+    "new" | "duplicate" | "updated" | "renamed" | "tombstoned" | "skipped";
+  estimatedChunks: number;
+  reason?: string;
+}
+
+export interface IngestionPreviewResponseDTO {
+  grantId: string;
+  rootLabel: string;
+  totalScanned: number;
+  readyCount: number;
+  duplicateCount: number;
+  updatedCount: number;
+  tombstonedCount: number;
+  skippedCount: number;
+  estimatedJobs: number;
+  requiresExternalConsent: boolean;
+  items: IngestionPreviewItemDTO[];
+}
+
+export interface IngestionBatchDTO {
+  id: string;
+  userId: string;
+  agentId: string | null;
+  sourceMode: IngestionSourceMode;
+  rootLabel: string;
+  defaultVisibilityScope: Exclude<VisibilityScope, "user_private">;
+  status: IngestionBatchStatus;
+  totalFiles: number;
+  processedFiles: number;
+  skippedFiles: number;
+  failedFiles: number;
+  claimsCreated: number;
+  claimsReinforced: number;
+  errorSummary: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+
+export interface SourceDocumentDTO {
+  id: string;
+  userId: string;
+  batchId: string;
+  supersedesDocumentId: string | null;
+  relativePath: string;
+  displayName: string;
+  mediaKind: IngestionMediaKind;
+  mimeType: string;
+  byteSize: number;
+  contentSha256: string;
+  status: SourceDocumentStatus;
+  extractedSummary: string | null;
+  errorMessage: string | null;
+  purgeAfterAt: string | null;
+  lastIngestedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentChunkDTO {
+  id: string;
+  userId: string;
+  documentId: string;
+  chunkIndex: number;
+  chunkSha256: string;
+  sourceLocator: string;
+  excerptPreview: string;
+  status: "pending" | "completed" | "failed" | "cancelled";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SourceTombstoneDTO {
+  id: string;
+  userId: string;
+  documentId: string;
+  contentSha256: string;
+  relativePathHash: string;
+  reasonKind: "hard_forget_source" | "soft_forget_source_expired";
+  hardDeletedAt: string;
+}
+
+export interface MemoryIngestRequestPayload {
+  type: "memory_ingest_request";
+  requestId: string;
+  userId: string;
+  agentId: string | null;
+  batchId: string;
+  documentId: string;
+  chunkId: string | null;
+  provenanceSource: "tool_or_document";
+  sourceKind: IngestionSourceKind;
+  content: string | null;
+  mediaBase64: string | null;
+  mimeType: string | null;
+  metadata: {
+    displayName: string;
+    relativePath: string;
+    locator: string;
+    headingPath?: string | null;
+    totalChunks?: number;
+    chunkIndex?: number;
+  };
+  capabilities: {
+    allowExternalProvider: boolean;
+    sensitiveMemoryPolicy: SensitiveMemoryPolicy;
+  };
+  activeTopicsSummary: TopicHintDTO[];
+  llmConfig?: MemoryRouteLlmConfigDTO | null;
+}
+
+export interface MemoryIngestResultPayload {
+  type: "memory_ingest_result";
+  requestId: string;
+  status: "extracted" | "discarded" | "unsupported_capability" | "failed";
+  discardReason?: string | null;
+  extractedSummary?: string | null;
+  changeSet?: MemoryChangeSetDTO | null;
+  blockedUntrustedForget?: boolean;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+}
+
+export interface ForgetSourceResponseDTO {
+  documentId: string;
+  mode: "soft" | "hard";
+  preservedClaimsCount: number;
+  affectedClaimsCount: number;
+  purgedClaimsCount: number;
+  sourceTombstoneId?: string;
 }

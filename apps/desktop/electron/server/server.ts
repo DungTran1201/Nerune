@@ -19,6 +19,7 @@ import {
   type HttpRequestContext,
 } from "./http/http-helpers.js";
 import type { AIProviderId } from "@vrm/platform-contracts";
+import type { IngestGrantReader } from "../main/ingest-grant-registry.js";
 import type { AIRuntimeGateway } from "./runtime/ai-runtime-gateway.js";
 import { LocalTSRuntimeGateway } from "./runtime/local-ts-runtime-gateway.js";
 import { resolvePythonRuntimeSpec } from "./runtime/python-interpreter.js";
@@ -53,6 +54,7 @@ export interface ServerOptions {
   providerBaseUrls?: Partial<Record<AIProviderId, string>>;
   adminToken?: string;
   enableMemoryScheduler?: boolean;
+  ingestGrantReader?: IngestGrantReader;
 }
 
 class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
@@ -135,6 +137,18 @@ class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
       : this.fallbackLocal.routeMemoryTurn(input);
   }
 
+  public async ingestMemoryAsset(
+    input: NonNullable<
+      Parameters<NonNullable<AIRuntimeGateway["ingestMemoryAsset"]>>[0]
+    >,
+    signal?: AbortSignal,
+  ) {
+    const gw = await this.pick();
+    return gw.ingestMemoryAsset
+      ? gw.ingestMemoryAsset(input, signal)
+      : this.fallbackLocal.ingestMemoryAsset(input);
+  }
+
   public async dispose() {
     await this.sidecar.dispose();
     await this.fallbackLocal.dispose();
@@ -210,6 +224,9 @@ export function createManagedServer(
 
   const autonomousMemory = companionRepo.autonomousMemory;
   autonomousMemory.setRuntimeGateway(gateway);
+  if (options.ingestGrantReader) {
+    autonomousMemory.setIngestGrantReader(options.ingestGrantReader);
+  }
   autonomousMemory.setLlmConfigResolver((userId, agentId) => {
     const agent = agentId
       ? companionRepo.getAgentById(userId, agentId)

@@ -70,6 +70,9 @@ import {
   startEmbeddedAuthServer,
   disposeEmbeddedAuthServer,
 } from "./embedded-server.js";
+import { IngestGrantRegistry } from "./ingest-grant-registry.js";
+
+const ingestGrantRegistry = new IngestGrantRegistry();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -2038,6 +2041,75 @@ function registerIpcHandlers(): void {
     return { canceled: false, filePath, fileName };
   });
 
+  ipcMain.handle(IPC_CHANNELS.MEMORY_PICK_INGEST_FILES, async (event) => {
+    if (!validateIpcSender(event.sender, allowedWindows())) {
+      throw new Error("Unauthorized IPC sender");
+    }
+    const parent = mainWindow || stageWindow || undefined;
+    const res = await dialog.showOpenDialog(parent!, {
+      title: "Select Companion Knowledge Files",
+      filters: [
+        {
+          name: "Supported Knowledge Files",
+          extensions: [
+            "md",
+            "markdown",
+            "txt",
+            "json",
+            "csv",
+            "yaml",
+            "yml",
+            "log",
+            "py",
+            "png",
+            "jpg",
+            "jpeg",
+            "webp",
+            "gif",
+            "bmp",
+            "mp3",
+            "wav",
+            "ogg",
+            "m4a",
+            "webm",
+            "flac",
+            "aac",
+          ],
+        },
+      ],
+      properties: ["openFile", "multiSelections"],
+    });
+    if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
+      return {
+        canceled: true,
+        files: [],
+        skippedCount: 0,
+        skippedReasons: {},
+      };
+    }
+    return ingestGrantRegistry.createGrantFromFiles(res.filePaths);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.MEMORY_PICK_INGEST_DIRECTORY, async (event) => {
+    if (!validateIpcSender(event.sender, allowedWindows())) {
+      throw new Error("Unauthorized IPC sender");
+    }
+    const parent = mainWindow || stageWindow || undefined;
+    const res = await dialog.showOpenDialog(parent!, {
+      title: "Select Companion Knowledge Folder",
+      properties: ["openDirectory"],
+    });
+    if (res.canceled || !res.filePaths[0]) {
+      return {
+        canceled: true,
+        files: [],
+        skippedCount: 0,
+        skippedReasons: {},
+      };
+    }
+    return ingestGrantRegistry.createGrantFromDirectory(res.filePaths[0]);
+  });
+
   ipcMain.handle(
     IPC_CHANNELS.STAGE_REPORT_MODEL_STATUS,
     async (
@@ -2481,7 +2553,9 @@ if (!gotSingleInstanceLock) {
   app.whenReady().then(async () => {
     configureSessionSecurity();
     await loadPersistedConfig();
-    await startEmbeddedAuthServer();
+    await startEmbeddedAuthServer({
+      ingestGrantReader: ingestGrantRegistry,
+    });
     registerIpcHandlers();
     createSystemTray();
     registerGlobalShortcuts();
