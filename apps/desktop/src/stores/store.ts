@@ -401,6 +401,9 @@ const state = reactive<AppState>({
     labelDensity: "focused",
     showSynapses: true,
     showRegionHalos: true,
+    showDocumentRoots: false,
+    maxVisibleNodes: 600,
+    hiddenSynapseTypes: [],
   },
 });
 
@@ -2608,9 +2611,13 @@ export function useAppStore() {
     partitionBy?: MemoryGraphPartitionMode,
   ): Promise<MemoryGraphViewResponseDTO | null> {
     const mode = partitionBy ?? state.memoryGraphPreferences.partitionBy;
+    const limit = Math.max(
+      100,
+      Math.min(2000, state.memoryGraphPreferences.maxVisibleNodes ?? 600),
+    );
     try {
       const graph = (await apiRequest(
-        `/api/v1/memory/graph?partitionBy=${encodeURIComponent(mode)}`,
+        `/api/v1/memory/graph?partitionBy=${encodeURIComponent(mode)}&limit=${limit}`,
       )) as MemoryGraphViewResponseDTO;
       if (graph && Array.isArray(graph.claims)) {
         state.memoryObservatoryGraph = graph;
@@ -2631,8 +2638,12 @@ export function useAppStore() {
     state.memoryGraphPreferences = nextPrefs;
     try {
       await updateGlobalMemoryPolicy({ graphPreferences: nextPrefs });
-      if (patch.partitionBy && patch.partitionBy !== prevPrefs.partitionBy) {
-        await fetchObservatoryGraph(patch.partitionBy);
+      if (
+        (patch.partitionBy && patch.partitionBy !== prevPrefs.partitionBy) ||
+        (patch.maxVisibleNodes !== undefined &&
+          patch.maxVisibleNodes !== prevPrefs.maxVisibleNodes)
+      ) {
+        await fetchObservatoryGraph(nextPrefs.partitionBy);
       }
     } catch (err) {
       state.memoryGraphPreferences = prevPrefs;

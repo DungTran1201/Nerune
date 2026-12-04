@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type {
   AgentMemoryPolicyDTO,
+  ClaimSynapseRelType,
   MemoryGraphLabelDensity,
   MemoryGraphPartitionMode,
   MemoryGraphPreferencesDTO,
@@ -15,6 +16,9 @@ export const DEFAULT_GRAPH_PREFERENCES: MemoryGraphPreferencesDTO = {
   labelDensity: "focused",
   showSynapses: true,
   showRegionHalos: true,
+  showDocumentRoots: false,
+  maxVisibleNodes: 600,
+  hiddenSynapseTypes: [],
 };
 
 const VALID_PARTITION_MODES = new Set<MemoryGraphPartitionMode>([
@@ -29,6 +33,14 @@ const VALID_LABEL_DENSITIES = new Set<MemoryGraphLabelDensity>([
   "focused",
   "balanced",
   "all",
+]);
+const VALID_SYNAPSE_REL_TYPES = new Set<ClaimSynapseRelType>([
+  "supports",
+  "contradicts",
+  "refines",
+  "temporal_next",
+  "co_occurs",
+  "depends_on",
 ]);
 
 function normalizeGraphPreferences(raw: unknown): MemoryGraphPreferencesDTO {
@@ -45,6 +57,21 @@ function normalizeGraphPreferences(raw: unknown): MemoryGraphPreferencesDTO {
   } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     obj = raw as Record<string, unknown>;
   }
+
+  const rawMaxNodes = Number(obj.maxVisibleNodes);
+  const maxVisibleNodes = Number.isFinite(rawMaxNodes)
+    ? Math.max(100, Math.min(2000, Math.round(rawMaxNodes)))
+    : DEFAULT_GRAPH_PREFERENCES.maxVisibleNodes;
+
+  const hiddenSynapseTypes = Array.isArray(obj.hiddenSynapseTypes)
+    ? Array.from(
+        new Set(
+          obj.hiddenSynapseTypes.filter((t): t is ClaimSynapseRelType =>
+            VALID_SYNAPSE_REL_TYPES.has(t as ClaimSynapseRelType),
+          ),
+        ),
+      )
+    : [];
 
   return {
     partitionBy: VALID_PARTITION_MODES.has(
@@ -65,6 +92,12 @@ function normalizeGraphPreferences(raw: unknown): MemoryGraphPreferencesDTO {
       typeof obj.showRegionHalos === "boolean"
         ? obj.showRegionHalos
         : DEFAULT_GRAPH_PREFERENCES.showRegionHalos,
+    showDocumentRoots:
+      typeof obj.showDocumentRoots === "boolean"
+        ? obj.showDocumentRoots
+        : DEFAULT_GRAPH_PREFERENCES.showDocumentRoots,
+    maxVisibleNodes,
+    hiddenSynapseTypes,
   };
 }
 

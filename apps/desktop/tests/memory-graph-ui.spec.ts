@@ -171,6 +171,20 @@ describe("MEM3D-05 & MEM3D-06: Spatial 3D Memory Observatory, Liquid Glass Rail 
         },
       ],
       partitionBy: "topic",
+      documents: [
+        {
+          id: "doc_1",
+          displayName: "StyleGuide.md",
+          relativePath: "docs/StyleGuide.md",
+          mediaKind: "markdown",
+          claimIds: ["clm_1"],
+        },
+      ],
+      claimEvidenceCounts: {
+        clm_1: 4,
+        clm_2: 1,
+      },
+      totalActiveClaims: 2,
       shortLabels: {
         clm_1: "Concise TypeScript…",
         clm_2: "WebGPU shader experi…",
@@ -233,6 +247,9 @@ describe("MEM3D-05 & MEM3D-06: Spatial 3D Memory Observatory, Liquid Glass Rail 
       labelDensity: "focused",
       showSynapses: true,
       showRegionHalos: true,
+      showDocumentRoots: false,
+      maxVisibleNodes: 600,
+      hiddenSynapseTypes: [],
     };
     store.state.selectedClaimDetail = null;
     store.state.memoryObservatoryLoading = false;
@@ -328,15 +345,46 @@ describe("MEM3D-05 & MEM3D-06: Spatial 3D Memory Observatory, Liquid Glass Rail 
     expect(wrapper.find("#visibility-filter-select").exists()).toBe(true);
     expect(wrapper.find("#domain-filter-select").exists()).toBe(true);
 
-    // Spatial node click -> scrolls right list card into view AND opens Left Claim Flyout
+    // Spatial node click -> scrolls right list card into view, isolates ego-network, AND opens Left Claim Flyout
     const canvas = wrapper.find('[data-testid="neural-graph-canvas"]');
     expect(canvas.exists()).toBe(true);
+    // Synapse Legend HUD & Source Docs Toggle HUD rendered in Observatory (source docs default OFF)
+    expect(canvas.find("#synapse-legend-supports").exists()).toBe(true);
+    expect(canvas.find("#synapse-legend-co_occurs").exists()).toBe(true);
+    expect(canvas.find("#toggle-document-roots-hud-btn").exists()).toBe(true);
+    expect(
+      canvas.find("#toggle-document-roots-hud-btn").attributes("aria-pressed"),
+    ).toBe("false");
+    expect(canvas.find('[data-document-id="doc_1"]').exists()).toBe(false);
+    expect(canvas.find("#exit-focus-mode-btn").exists()).toBe(false);
+
+    // Toggle Source Documents ON via HUD button -> renders document node in Global View
+    await canvas.find("#toggle-document-roots-hud-btn").trigger("click");
+    await wrapper.vm.$nextTick();
+    expect(store.state.memoryGraphPreferences.showDocumentRoots).toBe(true);
+    expect(
+      canvas.find("#toggle-document-roots-hud-btn").attributes("aria-pressed"),
+    ).toBe("true");
+    expect(canvas.find('[data-document-id="doc_1"]').exists()).toBe(true);
+
+    await canvas.find("#synapse-legend-co_occurs").trigger("click");
+    expect(store.state.memoryGraphPreferences.hiddenSynapseTypes).toContain(
+      "co_occurs",
+    );
+    await canvas.find("#synapse-legend-co_occurs").trigger("click");
+
     const nodeBtn = canvas.find('[data-claim-id="clm_2"]');
     expect(nodeBtn.exists()).toBe(true);
     expect(nodeBtn.text().length).toBeLessThanOrEqual(24);
     await nodeBtn.trigger("click");
     await new Promise((r) => setTimeout(r, 10));
     await wrapper.vm.$nextTick();
+
+    // Focus mode exit pill appears with connected neighbor count and hides document roots
+    expect(canvas.find("#exit-focus-mode-btn").exists()).toBe(true);
+    expect(canvas.find("#exit-focus-mode-btn").text()).toContain("1 linked");
+    expect(canvas.find("#toggle-document-roots-hud-btn").exists()).toBe(false);
+    expect(canvas.find('[data-document-id="doc_1"]').exists()).toBe(false);
 
     expect(scrollSpy).toHaveBeenCalled();
     const flyout = wrapper.find("#left-flyout-drawer");
@@ -359,6 +407,13 @@ describe("MEM3D-05 & MEM3D-06: Spatial 3D Memory Observatory, Liquid Glass Rail 
     await inspector.find(".hard-forget-btn").trigger("click");
     expect(inspector.find(".btn-confirm-forget").exists()).toBe(true);
 
+    // Clicking Exit Focus pill returns cleanly to Global Graph (and restores toggled Source Docs)
+    await canvas.find("#exit-focus-mode-btn").trigger("click");
+    await wrapper.vm.$nextTick();
+    expect(canvas.find("#exit-focus-mode-btn").exists()).toBe(false);
+    expect(wrapper.find("#claim-inspector-panel").exists()).toBe(false);
+    expect(canvas.find('[data-document-id="doc_1"]').exists()).toBe(true);
+
     // Bottom Settings button opens Settings Flyout (Partitioning + Matrix + Activity + Trash)
     await rightRail.find("#open-graph-settings-btn").trigger("click");
     const settingsFlyout = wrapper.find("#settings-flyout-panel");
@@ -366,6 +421,15 @@ describe("MEM3D-05 & MEM3D-06: Spatial 3D Memory Observatory, Liquid Glass Rail 
     expect(settingsFlyout.find("#partition-mode-grid").exists()).toBe(true);
     expect(settingsFlyout.find("#partition-opt-content").exists()).toBe(true);
     expect(settingsFlyout.find("#partition-opt-type").exists()).toBe(true);
+    expect(settingsFlyout.find("#select-max-visible-nodes").exists()).toBe(
+      true,
+    );
+    const docCheckbox = settingsFlyout.find("#toggle-show-doc-roots");
+    expect(docCheckbox.exists()).toBe(true);
+    await docCheckbox.setValue(false);
+    await wrapper.vm.$nextTick();
+    expect(store.state.memoryGraphPreferences.showDocumentRoots).toBe(false);
+    expect(canvas.find('[data-document-id="doc_1"]').exists()).toBe(false);
 
     // Switch to Policies subtab -> verify 5-setting controls
     await settingsFlyout.find("#settings-tab-policy").trigger("click");

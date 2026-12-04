@@ -489,15 +489,17 @@ export function routeMemoryTurnLocal(
 
   const synapseOps: SynapseProposalDTO[] = [];
   if (claimOps.length >= 2) {
-    const h0 = computeContentHash(claimOps[0]!.statement);
+    const head = claimOps[0]!;
+    const h0 = computeContentHash(head.statement);
     for (const other of claimOps.slice(1, 4)) {
       const hOther = computeContentHash(other.statement);
       if (h0 !== hOther) {
+        const inferred = inferClaimPairRelType(head, other);
         synapseOps.push({
           sourceStatementHash: h0,
           targetStatementHash: hOther,
-          relType: "co_occurs",
-          weight: 0.68,
+          relType: inferred.relType,
+          weight: inferred.weight,
         });
       }
     }
@@ -515,6 +517,43 @@ export function routeMemoryTurnLocal(
       synapseOps,
     },
   };
+}
+
+function inferClaimPairRelType(
+  source: Pick<
+    ClaimChangeOpDTO,
+    "topicCanonicalKey" | "domainKind" | "statement"
+  >,
+  target: Pick<
+    ClaimChangeOpDTO,
+    "topicCanonicalKey" | "domainKind" | "statement"
+  >,
+): {
+  relType: "depends_on" | "supports" | "refines" | "co_occurs";
+  weight: number;
+} {
+  const combined = `${source.statement} ${target.statement}`;
+  if (
+    target.domainKind === "constraint" ||
+    source.domainKind === "constraint" ||
+    /\b(?:depends?\s+on|requires?|prerequisite|must|forbidden|invariant|bắt\s+buộc|phụ\s+thuộc|điều\s+kiện)\b/iu.test(
+      combined,
+    )
+  ) {
+    return { relType: "depends_on", weight: 0.78 };
+  }
+  if (
+    target.domainKind === "goal" ||
+    /\b(?:supports?|enables?|improves?|helps?|hỗ\s+trợ|bổ\s+sung|giúp)\b/iu.test(
+      combined,
+    )
+  ) {
+    return { relType: "supports", weight: 0.76 };
+  }
+  if (source.topicCanonicalKey === target.topicCanonicalKey) {
+    return { relType: "refines", weight: 0.75 };
+  }
+  return { relType: "co_occurs", weight: 0.68 };
 }
 
 function classifyDocumentDomainKind(text: string): TopicDomainKind {
@@ -730,15 +769,17 @@ export function extractDocumentAssetLocal(input: {
   }
 
   const synapseOps: SynapseProposalDTO[] = [];
-  const headHash = computeContentHash(combinedOps[0]!.statement);
+  const headOp = combinedOps[0]!;
+  const headHash = computeContentHash(headOp.statement);
   for (const peer of combinedOps.slice(1, 6)) {
     const peerHash = computeContentHash(peer.statement);
     if (peerHash !== headHash) {
+      const inferred = inferClaimPairRelType(headOp, peer);
       synapseOps.push({
         sourceStatementHash: headHash,
         targetStatementHash: peerHash,
-        relType: "co_occurs",
-        weight: 0.68,
+        relType: inferred.relType,
+        weight: inferred.weight,
       });
     }
   }

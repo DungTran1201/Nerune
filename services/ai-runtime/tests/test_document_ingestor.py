@@ -269,7 +269,9 @@ def test_document_ingestor_extracts_technical_markdown_sections_offline() -> Non
         assert "Python AI Sidecar" in stmts
         assert "def fake()" not in stmts
         assert any(op["domainKind"] == "constraint" for op in ops)
-        assert len(res["changeSet"]["synapseOps"]) >= 1
+        synapses = res["changeSet"]["synapseOps"]
+        assert len(synapses) >= 1
+        assert any(s["relType"] in ("depends_on", "refines", "supports") for s in synapses)
 
     asyncio.run(_run())
 

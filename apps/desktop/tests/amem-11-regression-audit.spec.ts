@@ -815,9 +815,15 @@ describe("AMEM-11: WAL Purge Audit, Python Sidecar Recovery & Cross-Provider Par
         partitionBy: string;
         regions: Array<{ label: string; claimIds: string[] }>;
         shortLabels: Record<string, string>;
+        documents?: unknown[];
+        claimEvidenceCounts?: Record<string, number>;
+        totalActiveClaims?: number;
       };
       expect(graphData.partitionBy).toBe("content");
       expect(graphData.regions.length).toBeGreaterThanOrEqual(2);
+      expect(graphData.totalActiveClaims).toBe(2);
+      expect(Object.keys(graphData.claimEvidenceCounts || {}).length).toBe(2);
+      expect(Array.isArray(graphData.documents)).toBe(true);
       for (const lbl of Object.values(graphData.shortLabels)) {
         expect(lbl.length).toBeLessThanOrEqual(24);
       }

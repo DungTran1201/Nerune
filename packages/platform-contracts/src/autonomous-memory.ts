@@ -88,6 +88,9 @@ export interface MemoryGraphPreferencesDTO {
   labelDensity: MemoryGraphLabelDensity;
   showSynapses: boolean;
   showRegionHalos: boolean;
+  showDocumentRoots?: boolean;
+  maxVisibleNodes?: number;
+  hiddenSynapseTypes?: ClaimSynapseRelType[];
 }
 
 export interface UserMemoryProfileDTO {
@@ -430,6 +433,15 @@ export interface LearningLogResponseDTO {
   };
 }
 
+export interface GraphSourceDocumentNodeDTO {
+  id: string;
+  displayName: string;
+  relativePath: string;
+  mediaKind: IngestionMediaKind;
+  extractedSummary?: string | null;
+  claimIds: string[];
+}
+
 export interface SpatialGraphRegionDTO {
   key: string;
   label: string;
@@ -445,6 +457,9 @@ export interface MemoryGraphViewResponseDTO {
   partitionBy?: MemoryGraphPartitionMode;
   regions?: SpatialGraphRegionDTO[];
   shortLabels?: Record<string, string>;
+  documents?: GraphSourceDocumentNodeDTO[];
+  claimEvidenceCounts?: Record<string, number>;
+  totalActiveClaims?: number;
 }
 
 export type IngestionMediaKind =

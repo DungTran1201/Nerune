@@ -60,6 +60,7 @@ export interface ClaimListFilter {
   visibilityScope?: VisibilityScope;
   includeUserPrivate?: boolean;
   query?: string;
+  orderBy?: "recent" | "importance";
   limit?: number;
   offset?: number;
 }
@@ -262,9 +263,14 @@ export class TopicClaimRepository {
       params.push(like, like);
     }
 
-    sql += " ORDER BY updated_at DESC";
+    if (filter.orderBy === "importance") {
+      sql +=
+        " ORDER BY (importance * 0.4 + salience_score * 0.3 + confidence * 0.2 + MIN(access_count, 10) * 0.015 + CASE WHEN provenance_source = 'user_direct' THEN 0.15 ELSE 0 END) DESC, updated_at DESC";
+    } else {
+      sql += " ORDER BY updated_at DESC";
+    }
     const limit =
-      filter.limit && filter.limit > 0 ? Math.min(1000, filter.limit) : 120;
+      filter.limit && filter.limit > 0 ? Math.min(2000, filter.limit) : 120;
     const offset =
       filter.offset && filter.offset >= 0 ? Math.floor(filter.offset) : 0;
     sql += " LIMIT ? OFFSET ?";

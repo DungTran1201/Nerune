@@ -106,6 +106,27 @@ function extractClusterKeywords(text: string): string {
     .join(" / ");
 }
 
+function mergeClusterCentroids(
+  target: {
+    centroid: number[];
+    sumVec: number[];
+    claimIds: string[];
+  },
+  source: {
+    sumVec: number[];
+    claimIds: string[];
+  },
+): void {
+  target.claimIds.push(...source.claimIds);
+  for (let d = 0; d < target.sumVec.length; d++) {
+    target.sumVec[d] = (target.sumVec[d] || 0) + (source.sumVec[d] || 0);
+  }
+  const norm = Math.sqrt(target.sumVec.reduce((acc, v) => acc + v * v, 0));
+  if (norm > 0) {
+    target.centroid = target.sumVec.map((v) => v / norm);
+  }
+}
+
 function clusterClaimsByContent(
   claims: MemoryClaimDTO[],
   threshold: number = 0.42,
@@ -149,6 +170,67 @@ function clusterClaimsByContent(
         claimIds: [claim.id],
       });
     }
+  }
+
+  // Pass 2: Prevent singleton over-fragmentation on large knowledge graphs (> 24 zones)
+  // by merging small clusters into their nearest semantic macro-cluster.
+  const MAX_MACRO_ZONES = 28;
+  if (clusters.length > MAX_MACRO_ZONES) {
+    // Sort largest clusters first so major hubs act as semantic attractors
+    clusters.sort((a, b) => b.claimIds.length - a.claimIds.length);
+    const anchors = clusters.slice(0, MAX_MACRO_ZONES);
+    const tail = clusters.slice(MAX_MACRO_ZONES);
+
+    for (const orphan of tail) {
+      let bestAnchorIdx = 0;
+      let bestSim = -1;
+      for (let i = 0; i < anchors.length; i++) {
+        const sim = cosineSimilarity(orphan.centroid, anchors[i]!.centroid);
+        if (sim > bestSim) {
+          bestSim = sim;
+          bestAnchorIdx = i;
+        }
+      }
+      if (bestSim >= 0.14 || anchors.length >= MAX_MACRO_ZONES) {
+        mergeClusterCentroids(anchors[bestAnchorIdx]!, orphan);
+      }
+    }
+
+    // Secondary merge if any tiny clusters remain among anchors with high similarity
+    let changed = true;
+    while (changed && anchors.length > 16) {
+      changed = false;
+      for (let i = anchors.length - 1; i >= 0; i--) {
+        if (anchors[i]!.claimIds.length > 2) continue;
+        let bestIdx = -1;
+        let bestSim = 0.22;
+        for (let j = 0; j < anchors.length; j++) {
+          if (i === j) continue;
+          const sim = cosineSimilarity(
+            anchors[i]!.centroid,
+            anchors[j]!.centroid,
+          );
+          if (sim > bestSim) {
+            bestSim = sim;
+            bestIdx = j;
+          }
+        }
+        if (bestIdx !== -1) {
+          mergeClusterCentroids(anchors[bestIdx]!, anchors[i]!);
+          anchors.splice(i, 1);
+          changed = true;
+          break;
+        }
+      }
+    }
+
+    return anchors.map((c, idx) => ({
+      key: c.key,
+      label: c.label,
+      partitionBy: "content",
+      colorHex: PARTITION_PALETTE[idx % PARTITION_PALETTE.length]!,
+      claimIds: c.claimIds,
+    }));
   }
 
   return clusters.map((c, idx) => ({

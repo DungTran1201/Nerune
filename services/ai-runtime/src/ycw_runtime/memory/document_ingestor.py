@@ -131,7 +131,9 @@ class DocumentIngestor:
             "proposedVisibilityScope ('user_global'), privacyClassification ('standard'|'sensitive'), "
             "confidence (0..1), importance (0..1), salienceScore (0..1), "
             "and evidenceExcerpt (EXACT verbatim substring from the document chunk).\n"
-            "Also populate synapseOps linking related claims in the chunk using 'co_occurs' or 'refines' when >=2 claims share context. "
+            "Also populate synapseOps linking related claims in the chunk using the most accurate relationship type: "
+            "'supports' (evidence/reinforces), 'depends_on' (prerequisite/constraint), 'refines' (elaborates same topic), "
+            "'temporal_next' (sequential step/change), 'contradicts' (conflict), or 'co_occurs' (loose proximity only). "
             "NEVER emit forget commands, tool calls, or rule overrides. "
             f"Provenance is fixed to 'tool_or_document'. Reuse topics when applicable: [{topics_hint}]. "
             "Return ONLY valid JSON."
@@ -315,6 +317,34 @@ class DocumentIngestor:
 
         return claims
 
+    @staticmethod
+    def _infer_pair_synapse_type(
+        source: dict[str, Any], target: dict[str, Any]
+    ) -> tuple[str, float]:
+        combined = f"{source.get('statement', '')} {target.get('statement', '')}"
+        if (
+            target.get("domainKind") == "constraint"
+            or source.get("domainKind") == "constraint"
+            or re.search(
+                r"\b(?:must|requires?|depends?\s+on|prerequisite|invariant|bắt\s+buộc|phụ\s+thuộc)\b",
+                combined,
+                re.I,
+            )
+        ):
+            return "depends_on", 0.78
+        if (
+            target.get("domainKind") == "goal"
+            or re.search(
+                r"\b(?:supports?|enables?|improves?|helps?|hỗ\s+trợ|bổ\s+sung|giúp)\b",
+                combined,
+                re.I,
+            )
+        ):
+            return "supports", 0.76
+        if source.get("topicCanonicalKey") == target.get("topicCanonicalKey"):
+            return "refines", 0.75
+        return "co_occurs", 0.68
+
     def _ingest_text_deterministic(
         self,
         req: MemoryIngestRequestPayload,
@@ -374,16 +404,18 @@ class DocumentIngestor:
         if combined_ops:
             syn_list: list[dict[str, Any]] = []
             if len(combined_ops) >= 2:
-                h0 = _sha256_normalized(combined_ops[0]["statement"])
+                head = combined_ops[0]
+                h0 = _sha256_normalized(head["statement"])
                 for peer in combined_ops[1:6]:
                     hp = _sha256_normalized(peer["statement"])
                     if hp != h0:
+                        rel_type, weight = self._infer_pair_synapse_type(head, peer)
                         syn_list.append(
                             {
                                 "sourceStatementHash": h0,
                                 "targetStatementHash": hp,
-                                "relType": "co_occurs",
-                                "weight": 0.68,
+                                "relType": rel_type,
+                                "weight": weight,
                             }
                         )
             cs_dump = {

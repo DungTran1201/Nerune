@@ -2,6 +2,9 @@ import crypto from "node:crypto";
 import type {
   ClaimDetailResponseDTO,
   ClaimLifecycleState,
+  ClaimSynapseRelType,
+  GraphSourceDocumentNodeDTO,
+  IngestionMediaKind,
   LearningLogResponseDTO,
   MemoryClaimDTO,
   MemoryGraphLabelDensity,
@@ -57,6 +60,14 @@ const VALID_LABEL_DENSITY = new Set<MemoryGraphLabelDensity>([
   "focused",
   "balanced",
   "all",
+]);
+const VALID_SYNAPSE_REL = new Set<ClaimSynapseRelType>([
+  "supports",
+  "contradicts",
+  "refines",
+  "temporal_next",
+  "co_occurs",
+  "depends_on",
 ]);
 
 function constantTimeTokenMatch(a?: string | null, b?: string | null): boolean {
@@ -367,6 +378,54 @@ export async function handleMemoryObservatoryRoutes(
         }
         gpPatch.showRegionHalos = gp.showRegionHalos;
       }
+      if (gp.showDocumentRoots !== undefined) {
+        if (typeof gp.showDocumentRoots !== "boolean") {
+          sendError(
+            400,
+            "validation_error",
+            "graphPreferences.showDocumentRoots must be boolean",
+            rateHeaders,
+          );
+          return true;
+        }
+        gpPatch.showDocumentRoots = gp.showDocumentRoots;
+      }
+      if (gp.maxVisibleNodes !== undefined) {
+        if (
+          typeof gp.maxVisibleNodes !== "number" ||
+          !Number.isFinite(gp.maxVisibleNodes)
+        ) {
+          sendError(
+            400,
+            "validation_error",
+            "graphPreferences.maxVisibleNodes must be a finite number",
+            rateHeaders,
+          );
+          return true;
+        }
+        gpPatch.maxVisibleNodes = Math.max(
+          100,
+          Math.min(2000, Math.round(gp.maxVisibleNodes)),
+        );
+      }
+      if (gp.hiddenSynapseTypes !== undefined) {
+        if (!Array.isArray(gp.hiddenSynapseTypes)) {
+          sendError(
+            400,
+            "validation_error",
+            "graphPreferences.hiddenSynapseTypes must be an array",
+            rateHeaders,
+          );
+          return true;
+        }
+        gpPatch.hiddenSynapseTypes = Array.from(
+          new Set(
+            gp.hiddenSynapseTypes.filter((t): t is ClaimSynapseRelType =>
+              VALID_SYNAPSE_REL.has(t as ClaimSynapseRelType),
+            ),
+          ),
+        );
+      }
       patch.graphPreferences = gpPatch;
     }
 
@@ -588,22 +647,94 @@ export async function handleMemoryObservatoryRoutes(
       profile.graphPreferences?.partitionBy ||
       "topic";
 
+    const reqLimitRaw = Number(url.searchParams.get("limit") || "800");
+    const claimLimit = Number.isFinite(reqLimitRaw)
+      ? Math.max(50, Math.min(2000, Math.round(reqLimitRaw)))
+      : 800;
+
+    const totalActiveClaims = Number(
+      (
+        db
+          .prepare(
+            "SELECT COUNT(*) AS cnt FROM memory_claims WHERE user_id = ? AND lifecycle_state = 'active'",
+          )
+          .get(userId) as { cnt?: number } | undefined
+      )?.cnt || 0,
+    );
+
     const claims = engine.topicClaimRepo.listClaims(userId, {
       lifecycleState: "active",
       includeUserPrivate: true,
-      limit: 500,
+      orderBy: "importance",
+      limit: claimLimit,
     });
     const claimIdSet = new Set(claims.map((c) => c.id));
     const topicIds = new Set(claims.map((c) => c.topicId));
     const topics = engine.topicClaimRepo
-      .listTopics(userId, 500)
+      .listTopics(userId, 1000)
       .filter((t) => topicIds.has(t.id));
     const synapses = engine.synRepo
-      .listByUser(userId, 1000)
+      .listByUser(userId, 3000)
       .filter(
         (s) =>
           claimIdSet.has(s.sourceClaimId) && claimIdSet.has(s.targetClaimId),
       );
+
+    // Aggregate per-claim evidence count & source document anchors (strictly user-scoped)
+    const claimEvidenceCounts: Record<string, number> = {};
+    const evidenceCountRows = db
+      .prepare(
+        `SELECT claim_id, COUNT(*) AS cnt
+         FROM memory_evidence
+         WHERE user_id = ?
+         GROUP BY claim_id`,
+      )
+      .all(userId) as Array<{ claim_id: string; cnt: number }>;
+    for (const row of evidenceCountRows) {
+      if (claimIdSet.has(row.claim_id)) {
+        claimEvidenceCounts[row.claim_id] = Number(row.cnt || 0);
+      }
+    }
+
+    const docMap = new Map<string, GraphSourceDocumentNodeDTO>();
+    try {
+      const docRows = db
+        .prepare(
+          `SELECT d.id, d.display_name, d.relative_path, d.media_kind, d.extracted_summary, e.claim_id
+           FROM memory_source_documents d
+           JOIN memory_evidence e ON e.document_id = d.id AND e.user_id = d.user_id
+           WHERE d.user_id = ? AND d.status = 'indexed'`,
+        )
+        .all(userId) as Array<{
+        id: string;
+        display_name: string;
+        relative_path: string;
+        media_kind: string;
+        extracted_summary: string | null;
+        claim_id: string;
+      }>;
+      for (const r of docRows) {
+        if (!claimIdSet.has(r.claim_id)) continue;
+        let doc = docMap.get(r.id);
+        if (!doc) {
+          doc = {
+            id: r.id,
+            displayName: r.display_name,
+            relativePath: r.relative_path,
+            mediaKind: r.media_kind as IngestionMediaKind,
+            extractedSummary: r.extracted_summary ?? null,
+            claimIds: [],
+          };
+          docMap.set(r.id, doc);
+        }
+        if (!doc.claimIds.includes(r.claim_id)) {
+          doc.claimIds.push(r.claim_id);
+        }
+      }
+    } catch {
+      // Graceful fallback if an isolated test DB skipped migration-006 document tables
+    }
+
     const agentNames = new Map(
       deps.companionRepo.listAgents(userId).map((a) => [a.id, a.name]),
     );
@@ -620,6 +751,9 @@ export async function handleMemoryObservatoryRoutes(
       partitionBy,
       regions,
       shortLabels,
+      documents: Array.from(docMap.values()),
+      claimEvidenceCounts,
+      totalActiveClaims,
     };
     sendJson(200, payload, rateHeaders);
     return true;

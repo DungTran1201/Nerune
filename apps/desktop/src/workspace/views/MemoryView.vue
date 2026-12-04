@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useAppStore } from "@vrm/app-core";
 import type {
+  ClaimSynapseRelType,
+  GraphSourceDocumentNodeDTO,
   MemoryClaimDTO,
   MemoryGraphLabelDensity,
   MemoryGraphPartitionMode,
@@ -28,6 +30,7 @@ const flyoutMode = ref<FlyoutMode>(null);
 const activeSettingsTab = ref<SettingsTab>("layout");
 const filterDrawerOpen = ref(false);
 const collapsedRegions = ref<Record<string, boolean>>({});
+const selectedDocumentId = ref<string | null>(null);
 
 const searchQuery = ref("");
 const trustFilter = ref<TrustState | "all">("all");
@@ -88,6 +91,18 @@ const allActiveClaims = computed<MemoryClaimDTO[]>(() => {
 
 const allSynapses = computed<MemorySynapseDTO[]>(
   () => graphView.value?.synapses || [],
+);
+const allDocuments = computed<GraphSourceDocumentNodeDTO[]>(
+  () => graphView.value?.documents || [],
+);
+const claimEvidenceCounts = computed<Record<string, number>>(
+  () => graphView.value?.claimEvidenceCounts || {},
+);
+const totalActiveClaims = computed<number>(
+  () =>
+    graphView.value?.totalActiveClaims ??
+    overview.value?.counts.activeClaims ??
+    filteredClaims.value.length,
 );
 
 const topicLookup = computed(() => {
@@ -184,13 +199,27 @@ const PARTITION_OPTIONS: Array<{
   },
 ];
 
+function handleGlobalKeydown(e: KeyboardEvent) {
+  if (e.key !== "Escape") return;
+  if (store.state.selectedClaimDetail || flyoutMode.value === "claim") {
+    exitFocusMode();
+  } else if (flyoutMode.value !== null) {
+    closeFlyout();
+  }
+}
+
 onMounted(() => {
+  window.addEventListener("keydown", handleGlobalKeydown);
   if (store.state.isAuthenticated) {
     store.initIngestProgressSync();
     void store.loadObservatoryData();
     void store.loadIngestedSources(includeForgottenSources.value);
     void store.loadIngestBatches();
   }
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", handleGlobalKeydown);
 });
 
 function showNotice(msg: string) {
@@ -230,6 +259,7 @@ function toggleRegionCollapse(key: string) {
 async function selectClaimAndSync(claimId: string) {
   localError.value = null;
   confirmingHardForgetId.value = null;
+  selectedDocumentId.value = null;
 
   // Ensure the group holding this claim is expanded in the Right Liquid Glass list
   for (const reg of partitionRegions.value) {
@@ -272,8 +302,49 @@ function openIngestFlyout() {
   flyoutMode.value = flyoutMode.value === "ingest" ? null : "ingest";
 }
 
+function exitFocusMode() {
+  store.state.selectedClaimDetail = null;
+  selectedDocumentId.value = null;
+  confirmingHardForgetId.value = null;
+  if (flyoutMode.value === "claim") {
+    flyoutMode.value = null;
+  }
+}
+
 function closeFlyout() {
+  if (flyoutMode.value === "claim") {
+    exitFocusMode();
+    return;
+  }
   flyoutMode.value = null;
+}
+
+function handleSelectDocument(docId: string) {
+  selectedDocumentId.value = selectedDocumentId.value === docId ? null : docId;
+  store.state.selectedClaimDetail = null;
+  confirmingHardForgetId.value = null;
+  if (selectedDocumentId.value) {
+    activeSettingsTab.value = "sources";
+    flyoutMode.value = "settings";
+    void store.loadIngestedSources(includeForgottenSources.value);
+  }
+}
+
+async function handleToggleDocumentRoots() {
+  const next = !(graphPrefs.value.showDocumentRoots ?? false);
+  if (!next) {
+    selectedDocumentId.value = null;
+  }
+  try {
+    await store.updateMemoryGraphPreferences({ showDocumentRoots: next });
+    showNotice(
+      next
+        ? "Source document nodes shown in 3D Graph."
+        : "Source document nodes hidden from 3D Graph.",
+    );
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to toggle source document nodes";
+  }
 }
 
 function handleSelectSynapse(syn: MemorySynapseDTO) {
@@ -285,8 +356,36 @@ function handleSelectSynapse(syn: MemorySynapseDTO) {
   }
 }
 
+async function handleToggleSynapseType(relType: ClaimSynapseRelType) {
+  const current = new Set(graphPrefs.value.hiddenSynapseTypes ?? []);
+  if (current.has(relType)) {
+    current.delete(relType);
+  } else {
+    current.add(relType);
+  }
+  try {
+    await store.updateMemoryGraphPreferences({
+      hiddenSynapseTypes: Array.from(current),
+    });
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to update synapse filter";
+  }
+}
+
+async function handleMaxVisibleNodesChange(ev: Event) {
+  const nextLimit = Number((ev.target as HTMLSelectElement).value);
+  if (!Number.isFinite(nextLimit)) return;
+  try {
+    await store.updateMemoryGraphPreferences({ maxVisibleNodes: nextLimit });
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to update node budget";
+  }
+}
+
 async function handlePartitionChange(mode: MemoryGraphPartitionMode) {
   localError.value = null;
+  store.state.selectedClaimDetail = null;
+  selectedDocumentId.value = null;
   try {
     await store.updateMemoryGraphPreferences({ partitionBy: mode });
     showNotice(`3D space partitioned by ${mode}.`);
@@ -306,10 +405,13 @@ async function handleLabelDensityChange(ev: Event) {
 }
 
 async function handleToggleGraphFlag(
-  field: "showSynapses" | "showRegionHalos",
+  field: "showSynapses" | "showRegionHalos" | "showDocumentRoots",
   ev: Event,
 ) {
   const checked = (ev.target as HTMLInputElement).checked;
+  if (field === "showDocumentRoots" && !checked) {
+    selectedDocumentId.value = null;
+  }
   try {
     await store.updateMemoryGraphPreferences({ [field]: checked });
   } catch (err: any) {
@@ -531,15 +633,25 @@ async function handleForgetSource(
         :topics="allActiveTopics"
         :claims="filteredClaims"
         :synapses="allSynapses"
+        :documents="allDocuments"
         :regions="graphView?.regions"
         :short-labels="graphView?.shortLabels"
+        :claim-evidence-counts="claimEvidenceCounts"
         :partition-by="graphPrefs.partitionBy"
         :label-density="graphPrefs.labelDensity"
         :show-synapses="graphPrefs.showSynapses"
         :show-region-halos="graphPrefs.showRegionHalos"
+        :show-document-roots="graphPrefs.showDocumentRoots ?? false"
+        :hidden-synapse-types="graphPrefs.hiddenSynapseTypes ?? []"
+        :max-visible-nodes="graphPrefs.maxVisibleNodes ?? 600"
         :selected-claim-id="selectedDetail?.claim.id || null"
+        :selected-document-id="selectedDocumentId"
         @select-claim="selectClaimAndSync"
+        @select-document="handleSelectDocument"
         @select-synapse="handleSelectSynapse"
+        @toggle-synapse-type="handleToggleSynapseType"
+        @toggle-document-roots="handleToggleDocumentRoots"
+        @exit-focus="exitFocusMode"
       />
     </div>
 
@@ -554,12 +666,13 @@ async function handleForgetSource(
           >{{ overview?.counts.topics ?? allActiveTopics.length }} Topics</span
         >
         <span>·</span>
-        <span
-          >{{
-            overview?.counts.activeClaims ?? filteredClaims.length
+        <span>
+          {{
+            totalActiveClaims > filteredClaims.length
+              ? `${filteredClaims.length} / ${totalActiveClaims} Claims`
+              : `${totalActiveClaims} Claims`
           }}
-          Claims</span
-        >
+        </span>
         <span>·</span>
         <span>Partition: {{ graphPrefs.partitionBy }}</span>
       </div>
@@ -943,6 +1056,20 @@ async function handleForgetSource(
                   <option value="all">Show All Concise Labels</option>
                 </select>
               </label>
+              <label class="policy-select-wrap">
+                <span>Visible Node Budget:</span>
+                <select
+                  id="select-max-visible-nodes"
+                  class="filter-select"
+                  :value="graphPrefs.maxVisibleNodes ?? 600"
+                  @change="handleMaxVisibleNodesChange"
+                >
+                  <option :value="250">250 nodes (Compact)</option>
+                  <option :value="600">600 nodes (Balanced)</option>
+                  <option :value="1000">1,000 nodes (Dense)</option>
+                  <option :value="1500">1,500 nodes (Full Space)</option>
+                </select>
+              </label>
               <label class="policy-toggle">
                 <input
                   id="toggle-show-synapses"
@@ -960,6 +1087,15 @@ async function handleForgetSource(
                   @change="handleToggleGraphFlag('showRegionHalos', $event)"
                 />
                 <span>Render Partition Zone Halos</span>
+              </label>
+              <label class="policy-toggle">
+                <input
+                  id="toggle-show-doc-roots"
+                  type="checkbox"
+                  :checked="graphPrefs.showDocumentRoots ?? false"
+                  @change="handleToggleGraphFlag('showDocumentRoots', $event)"
+                />
+                <span>Render Source Document Nodes</span>
               </label>
             </div>
           </div>
