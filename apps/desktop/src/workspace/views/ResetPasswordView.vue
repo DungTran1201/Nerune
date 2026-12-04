@@ -10,6 +10,7 @@ const authEnv = inject(AUTH_ENVIRONMENT_KEY, null);
 
 const token = ref(store.state.resetToken || "");
 const newPassword = ref("");
+const confirmPassword = ref("");
 const showPassword = ref(false);
 const isSubmitting = ref(false);
 const formError = ref<string | null>(null);
@@ -18,6 +19,12 @@ const isPasswordLongEnough = computed(
   () =>
     newPassword.value.length >= PASSWORD_POLICY.minLength &&
     newPassword.value.length <= PASSWORD_POLICY.maxLength,
+);
+
+const doPasswordsMatch = computed(
+  () =>
+    confirmPassword.value.length === 0 ||
+    confirmPassword.value === newPassword.value,
 );
 
 async function handleSubmit() {
@@ -31,6 +38,10 @@ async function handleSubmit() {
   }
   if (newPassword.value.length > PASSWORD_POLICY.maxLength) {
     formError.value = `New password must not exceed ${PASSWORD_POLICY.maxLength} characters`;
+    return;
+  }
+  if (confirmPassword.value && confirmPassword.value !== newPassword.value) {
+    formError.value = "New password confirmation does not match";
     return;
   }
 
@@ -117,11 +128,38 @@ async function handleSubmit() {
           </div>
         </div>
 
+        <div class="form-group">
+          <label for="reset-confirm-password" class="form-label"
+            >Confirm New Password</label
+          >
+          <div class="input-wrapper">
+            <input
+              id="reset-confirm-password"
+              v-model="confirmPassword"
+              :type="showPassword ? 'text' : 'password'"
+              autocomplete="new-password"
+              class="form-input"
+              placeholder="Re-enter new password"
+              :disabled="isSubmitting"
+              @focus="authEnv?.notifyInputFocus()"
+              @blur="authEnv?.notifyInputBlur()"
+              @input="authEnv?.notifyUserTyping()"
+            />
+          </div>
+          <div
+            v-if="confirmPassword.length > 0 && !doPasswordsMatch"
+            class="input-hint"
+            style="color: var(--accent-danger)"
+          >
+            Passwords do not match
+          </div>
+        </div>
+
         <button
           id="reset-submit-btn"
           type="submit"
           class="btn btn-primary"
-          :disabled="isSubmitting || !isPasswordLongEnough"
+          :disabled="isSubmitting || !isPasswordLongEnough || !doPasswordsMatch"
         >
           <span v-if="isSubmitting" class="spinner"></span>
           <span>{{ isSubmitting ? "Updating..." : "Update Password" }}</span>

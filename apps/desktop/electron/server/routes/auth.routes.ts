@@ -144,7 +144,11 @@ export async function handleAuthRoutes(
   }
 
   if (method === "POST" && pathname === "/api/v1/auth/forgot-password") {
-    const result = authService.forgotPassword(body.email || "", ipSubnet);
+    const result = authService.forgotPassword(
+      body.email || "",
+      ipSubnet,
+      typeof body.phoneNumber === "string" ? body.phoneNumber : undefined,
+    );
     sendJson(200, result, rateHeaders);
     return true;
   }
@@ -158,12 +162,38 @@ export async function handleAuthRoutes(
       );
       return true;
     }
-    authService.resetPassword(body.token, body.newPassword);
+    authService.resetPassword(body.token, body.newPassword, ipSubnet);
     sendJson(
       200,
       {
         message:
           "Password updated successfully. Please log in with your new password.",
+      },
+      rateHeaders,
+    );
+    return true;
+  }
+
+  if (method === "POST" && pathname === "/api/v1/auth/recover-with-key") {
+    if (!body.email || !body.recoveryKey || !body.newPassword) {
+      sendError(
+        400,
+        "missing_required_fields",
+        "Email, recoveryKey, and newPassword are required",
+      );
+      return true;
+    }
+    authService.recoverWithKey(
+      body.email,
+      body.recoveryKey,
+      body.newPassword,
+      ipSubnet,
+    );
+    sendJson(
+      200,
+      {
+        message:
+          "Password recovered successfully. All prior sessions were revoked and your single-use Recovery Key has been consumed.",
       },
       rateHeaders,
     );

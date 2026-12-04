@@ -47,7 +47,7 @@ describe("Phase 1: Companion Domain Durable Storage & Migrations", () => {
       )
       .all() as { version: number; name: string }[];
 
-    expect(migrations.length).toBe(7);
+    expect(migrations.length).toBe(8);
     expect(migrations[0]?.version).toBe(1);
     expect(migrations[0]?.name).toBe("001_base_auth");
     expect(migrations[1]?.version).toBe(2);
@@ -62,6 +62,8 @@ describe("Phase 1: Companion Domain Durable Storage & Migrations", () => {
     expect(migrations[5]?.name).toBe("006_document_ingestion");
     expect(migrations[6]?.version).toBe(7);
     expect(migrations[6]?.name).toBe("007_ingest_pause_and_quota_cooldown");
+    expect(migrations[7]?.version).toBe(8);
+    expect(migrations[7]?.name).toBe("008_user_profile_and_account_security");
 
     // Verify key tables exist
     const tables = db
@@ -179,11 +181,11 @@ describe("Phase 1: Companion Domain Durable Storage & Migrations", () => {
     // 2. Run additive upgrade migration
     initSchema(legacyDb);
 
-    // 3. Verify Migrations 2..7 are recorded and existing data is intact
+    // 3. Verify Migrations 2..8 are recorded and existing data is intact
     const migrations = legacyDb
       .prepare("SELECT version FROM schema_migrations ORDER BY version ASC")
       .all() as { version: number }[];
-    expect(migrations.map((m) => m.version)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(migrations.map((m) => m.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
 
     const user = legacyDb
       .prepare("SELECT email FROM users WHERE id = ?")

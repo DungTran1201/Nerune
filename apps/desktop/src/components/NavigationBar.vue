@@ -207,8 +207,8 @@ const tabGroups = computed<TabGroup[]>(() => {
         tabs: [
           { id: "connections", label: "AI Connections", icon: "connections" },
           { id: "secrets", label: "AI Keys", icon: "secrets" },
-          { id: "profile", label: "Profile", icon: "profile" },
-          { id: "security", label: "Security", icon: "security" },
+          { id: "profile", label: "Personal Profile", icon: "profile" },
+          { id: "security", label: "Account & Security", icon: "security" },
           { id: "settings", label: "Settings", icon: "settings" },
           { id: "diagnostics", label: "Diagnostics", icon: "diagnostics" },
         ],
@@ -242,7 +242,7 @@ const compactNotchTabs = computed<TabDef[]>(() => {
     "avatar",
     "agents",
     "memory",
-    "connections",
+    "profile",
     "settings",
   ];
   const prioritized = priorityOrder
@@ -751,11 +751,22 @@ onUnmounted(() => {
           aria-label="Account Profile"
           @click="store.setTab('profile')"
         >
-          <span class="account-avatar" aria-hidden="true">{{
-            userInitial
-          }}</span>
+          <span class="account-avatar" aria-hidden="true">
+            <img
+              v-if="store.state.user?.avatarUrl"
+              :src="store.state.user.avatarUrl"
+              alt=""
+              class="account-avatar-img"
+            />
+            <template v-else>{{ userInitial }}</template>
+          </span>
           <span v-if="!isEffectivelyCollapsed" class="account-meta">
-            <span class="account-name">{{ userDisplayName }}</span>
+            <span class="account-name">
+              {{ userDisplayName }}
+              <span v-if="store.state.user?.nickname" class="account-nick"
+                >(@{{ store.state.user.nickname }})</span
+              >
+            </span>
             <span v-if="store.state.user?.email" class="account-email">
               {{ store.state.user.email }}
             </span>
@@ -1408,6 +1419,7 @@ onUnmounted(() => {
   width: 28px;
   height: 28px;
   border-radius: 50%;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1416,6 +1428,19 @@ onUnmounted(() => {
   font-size: 0.76rem;
   font-weight: 700;
   flex-shrink: 0;
+}
+
+.account-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.account-nick {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-size: 0.7rem;
 }
 
 .account-meta {

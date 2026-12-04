@@ -663,4 +663,74 @@ export function initSchema(
   if (!appliedVersions.has(7)) {
     runMigration007(db);
   }
+
+  // Migration 008: Extended Personal Profile (Role 1) & Account Credentials/Recovery Security (Role 2)
+  if (!appliedVersions.has(8)) {
+    runMigration008(db);
+  }
+}
+
+function runMigration008(db: DatabaseSync): void {
+  const ensureColumn = (table: string, column: string, ddl: string) => {
+    const exists = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(table);
+    if (!exists) return;
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{
+      name: string;
+    }>;
+    if (!cols.some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl};`);
+    }
+  };
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    // Role 1: Non-sensitive Personal Profile attributes
+    ensureColumn("user_profiles", "nickname", "nickname TEXT");
+    ensureColumn("user_profiles", "date_of_birth", "date_of_birth TEXT");
+    ensureColumn("user_profiles", "pronouns", "pronouns TEXT");
+    ensureColumn("user_profiles", "bio", "bio TEXT");
+    ensureColumn("user_profiles", "location", "location TEXT");
+    ensureColumn("user_profiles", "website", "website TEXT");
+
+    // Role 2: Sensitive Account Credentials, Recovery Key, and Security Timestamps
+    ensureColumn("users", "phone_number", "phone_number TEXT");
+    ensureColumn("users", "recovery_key_hash", "recovery_key_hash TEXT");
+    ensureColumn("users", "recovery_key_hint", "recovery_key_hint TEXT");
+    ensureColumn(
+      "users",
+      "recovery_key_updated_at",
+      "recovery_key_updated_at TEXT",
+    );
+    ensureColumn("users", "email_updated_at", "email_updated_at TEXT");
+    ensureColumn("users", "phone_updated_at", "phone_updated_at TEXT");
+    ensureColumn("users", "password_changed_at", "password_changed_at TEXT");
+
+    db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_number
+      ON users(phone_number)
+      WHERE phone_number IS NOT NULL AND phone_number != '';
+    `);
+
+    ensureColumn(
+      "password_reset_tokens",
+      "challenge_method",
+      "challenge_method TEXT NOT NULL DEFAULT 'email'",
+    );
+    ensureColumn(
+      "password_reset_tokens",
+      "failed_attempts",
+      "failed_attempts INTEGER NOT NULL DEFAULT 0",
+    );
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(8, "008_user_profile_and_account_security", new Date().toISOString());
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }

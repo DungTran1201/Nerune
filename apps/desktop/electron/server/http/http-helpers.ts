@@ -126,7 +126,10 @@ export function enforceRateLimit(
   ) {
     limit = 10;
     windowSec = 3600;
-  } else if (pathname === "/api/v1/auth/forgot-password") {
+  } else if (
+    pathname === "/api/v1/auth/forgot-password" ||
+    pathname === "/api/v1/auth/recover-with-key"
+  ) {
     limit = 5;
     windowSec = 900;
   }
@@ -275,6 +278,79 @@ const DOMAIN_ERROR_MAP: Record<
     status: 403,
     code: "account_suspended",
     message: "Account is suspended. Please contact support.",
+  },
+  account_locked: {
+    status: 429,
+    code: "account_locked",
+    message:
+      "Account is temporarily locked due to too many failed attempts. Please wait 15 minutes or recover your password.",
+  },
+  invalid_display_name: {
+    status: 422,
+    code: "invalid_display_name",
+    message: "Display name must be between 1 and 64 characters",
+  },
+  invalid_nickname: {
+    status: 422,
+    code: "invalid_nickname",
+    message: "Nickname must not exceed 40 characters",
+  },
+  invalid_avatar_format: {
+    status: 422,
+    code: "invalid_avatar_format",
+    message:
+      "Avatar must be a PNG, JPEG, WebP, or GIF image or a valid HTTP(S) URL",
+  },
+  avatar_too_large: {
+    status: 422,
+    code: "avatar_too_large",
+    message: "Avatar image exceeds maximum allowed size (512 KB)",
+  },
+  invalid_date_of_birth: {
+    status: 422,
+    code: "invalid_date_of_birth",
+    message: "Date of birth must be a valid past date in YYYY-MM-DD format",
+  },
+  invalid_pronouns: {
+    status: 422,
+    code: "invalid_pronouns",
+    message: "Pronouns must not exceed 32 characters",
+  },
+  bio_too_long: {
+    status: 422,
+    code: "bio_too_long",
+    message: "Bio must not exceed 500 characters",
+  },
+  location_too_long: {
+    status: 422,
+    code: "location_too_long",
+    message: "Location must not exceed 100 characters",
+  },
+  invalid_website_url: {
+    status: 422,
+    code: "invalid_website_url",
+    message: "Website must be a valid http(s) URL up to 200 characters",
+  },
+  invalid_phone_format: {
+    status: 422,
+    code: "invalid_phone_format",
+    message:
+      "Phone number must contain 8 to 15 digits (optional leading + country code)",
+  },
+  phone_already_in_use: {
+    status: 409,
+    code: "phone_already_in_use",
+    message: "This phone number cannot be assigned to your account",
+  },
+  password_must_differ: {
+    status: 422,
+    code: "password_must_differ",
+    message: "New password must be different from your current password",
+  },
+  invalid_recovery_credentials: {
+    status: 401,
+    code: "invalid_recovery_credentials",
+    message: "Invalid email or recovery key",
   },
 };
 

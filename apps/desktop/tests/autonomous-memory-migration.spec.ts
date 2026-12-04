@@ -50,10 +50,11 @@ describe("AMEM-03: Local-First SQLite Migration 005 & Core Repositories", () => 
         "SELECT version, name FROM schema_migrations ORDER BY version ASC",
       )
       .all() as Array<{ version: number; name: string }>;
-    expect(applied.map((r) => r.version)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(applied.map((r) => r.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(applied[4]!.name).toBe("005_autonomous_memory_engine");
     expect(applied[5]!.name).toBe("006_document_ingestion");
     expect(applied[6]!.name).toBe("007_ingest_pause_and_quota_cooldown");
+    expect(applied[7]!.name).toBe("008_user_profile_and_account_security");
 
     const tables = db
       .prepare(

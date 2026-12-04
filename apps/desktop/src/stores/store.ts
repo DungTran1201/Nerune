@@ -6,6 +6,9 @@ import type {
   UserProfile,
   UserSession,
   ProviderSecretItem,
+  UpdatePersonalProfileRequest,
+  SecurityAuditEventItem,
+  RecoveryKeyIssueResponse,
   AvatarConfig,
   StageStatus,
   AgentProfile,
@@ -88,6 +91,7 @@ export interface AppState {
   authError: string | null;
   authNotice: string | null;
   sessions: UserSession[];
+  securityEvents: SecurityAuditEventItem[];
   secrets: ProviderSecretItem[];
   sessionToken: string | null;
   csrfToken: string | null;
@@ -176,6 +180,7 @@ const state = reactive<AppState>({
   authError: null,
   authNotice: null,
   sessions: [],
+  securityEvents: [],
   secrets: [],
   sessionToken: null,
   csrfToken: null,
@@ -924,6 +929,7 @@ export function useAppStore() {
       state.isAuthenticated = false;
       state.isGuest = false;
       state.sessions = [];
+      state.securityEvents = [];
       state.secrets = [];
       state.memoryOverview = null;
       state.memoryTopics = [];
@@ -958,6 +964,7 @@ export function useAppStore() {
       state.isAuthenticated = false;
       state.isGuest = false;
       state.sessions = [];
+      state.securityEvents = [];
       state.secrets = [];
       state.memoryOverview = null;
       state.memoryTopics = [];
@@ -985,26 +992,112 @@ export function useAppStore() {
     }
   }
 
-  async function updateProfile(partial: {
-    displayName?: string;
-    timezone?: string;
-    locale?: string;
-  }) {
+  async function updateProfile(partial: UpdatePersonalProfileRequest) {
     state.authLoading = true;
     state.authError = null;
+    state.authNotice = null;
     try {
       const updated = await apiRequest("/api/v1/users/me", {
         method: "PATCH",
         body: JSON.stringify(partial),
       });
       state.user = updated;
-      state.authNotice = "Profile updated successfully";
+      state.authNotice = "Personal profile updated successfully";
       pushWorkspaceStateToMain({ user: state.user });
+      return updated as UserProfile;
     } catch (err: any) {
       state.authError = err.message;
       throw err;
     } finally {
       state.authLoading = false;
+    }
+  }
+
+  async function changeEmail(currentPassword: string, newEmail: string) {
+    state.authLoading = true;
+    state.authError = null;
+    state.authNotice = null;
+    try {
+      const updated = await apiRequest("/api/v1/users/me/change-email", {
+        method: "POST",
+        body: JSON.stringify({ currentPassword, newEmail }),
+      });
+      state.user = updated;
+      pushWorkspaceStateToMain({ user: state.user });
+      await fetchSecurityEvents().catch(() => {});
+      return updated as UserProfile;
+    } finally {
+      state.authLoading = false;
+    }
+  }
+
+  async function updatePhoneNumber(
+    currentPassword: string,
+    phoneNumber: string | null,
+  ) {
+    state.authLoading = true;
+    state.authError = null;
+    state.authNotice = null;
+    try {
+      const updated = await apiRequest("/api/v1/users/me/phone", {
+        method: "POST",
+        body: JSON.stringify({ currentPassword, phoneNumber }),
+      });
+      state.user = updated;
+      pushWorkspaceStateToMain({ user: state.user });
+      await fetchSecurityEvents().catch(() => {});
+      return updated as UserProfile;
+    } finally {
+      state.authLoading = false;
+    }
+  }
+
+  async function issueRecoveryKey(
+    currentPassword: string,
+  ): Promise<RecoveryKeyIssueResponse> {
+    state.authLoading = true;
+    try {
+      const res = (await apiRequest("/api/v1/users/me/recovery-key", {
+        method: "POST",
+        body: JSON.stringify({ currentPassword }),
+      })) as RecoveryKeyIssueResponse;
+      if (state.user) {
+        state.user = {
+          ...state.user,
+          hasRecoveryKey: true,
+          recoveryKeyHint: res.recoveryKeyHint,
+        };
+        pushWorkspaceStateToMain({ user: state.user });
+      }
+      await fetchSecurityEvents().catch(() => {});
+      return res;
+    } finally {
+      state.authLoading = false;
+    }
+  }
+
+  async function revokeRecoveryKey(currentPassword: string) {
+    state.authLoading = true;
+    try {
+      const updated = await apiRequest("/api/v1/users/me/recovery-key/revoke", {
+        method: "POST",
+        body: JSON.stringify({ currentPassword }),
+      });
+      state.user = updated;
+      pushWorkspaceStateToMain({ user: state.user });
+      await fetchSecurityEvents().catch(() => {});
+      return updated as UserProfile;
+    } finally {
+      state.authLoading = false;
+    }
+  }
+
+  async function fetchSecurityEvents() {
+    try {
+      const res = await apiRequest("/api/v1/users/me/security-events");
+      state.securityEvents = res.events || [];
+    } catch {
+      // Keep existing events if offline or unavailable
     }
   }
 
@@ -1037,6 +1130,8 @@ export function useAppStore() {
         }),
       });
       state.authNotice = "Password changed successfully";
+      await fetchProfile().catch(() => {});
+      await fetchSecurityEvents().catch(() => {});
     } catch (err: any) {
       state.authError = err.message;
       throw err;
@@ -1065,13 +1160,19 @@ export function useAppStore() {
     }
   }
 
-  async function forgotPassword(email: string): Promise<string> {
+  async function forgotPassword(
+    email: string,
+    phoneNumber?: string,
+  ): Promise<string> {
     state.authLoading = true;
     state.authError = null;
     try {
       const res = await apiRequest("/api/v1/auth/forgot-password", {
         method: "POST",
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({
+          email,
+          ...(phoneNumber?.trim() ? { phoneNumber: phoneNumber.trim() } : {}),
+        }),
       });
       state.authNotice = res.message;
       return res.message;
@@ -1093,6 +1194,29 @@ export function useAppStore() {
       });
       setTab("signin");
       state.authNotice = res.message;
+    } catch (err: any) {
+      state.authError = err.message;
+      throw err;
+    } finally {
+      state.authLoading = false;
+    }
+  }
+
+  async function recoverWithKey(
+    email: string,
+    recoveryKey: string,
+    newPassword: string,
+  ): Promise<string> {
+    state.authLoading = true;
+    state.authError = null;
+    try {
+      const res = await apiRequest("/api/v1/auth/recover-with-key", {
+        method: "POST",
+        body: JSON.stringify({ email, recoveryKey, newPassword }),
+      });
+      setTab("signin");
+      state.authNotice = res.message;
+      return res.message;
     } catch (err: any) {
       state.authError = err.message;
       throw err;
@@ -3076,12 +3200,18 @@ export function useAppStore() {
     logoutAll,
     fetchProfile,
     updateProfile,
+    changeEmail,
+    updatePhoneNumber,
+    issueRecoveryKey,
+    revokeRecoveryKey,
+    fetchSecurityEvents,
     changePassword,
     deleteAccount,
     fetchSessions,
     revokeSession,
     forgotPassword,
     resetPassword,
+    recoverWithKey,
     fetchSecrets,
     saveSecret,
     deleteSecret,
