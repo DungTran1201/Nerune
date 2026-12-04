@@ -232,4 +232,21 @@ describe("Account & Personal Profile Dual-Role UI", () => {
       "Account & Security",
     );
   });
+
+  it("shows Personal Profile instead of AI Connections in the compact Edge Notch", () => {
+    const store = useAppStore();
+    store.state.menubarDock = "top";
+
+    const wrapper = mount(NavigationBar, {
+      props: { detached: true },
+    });
+
+    const notch = wrapper.find(".edge-notch-bar");
+    expect(notch.exists()).toBe(true);
+    expect(notch.find("#nav-tab-profile").exists()).toBe(true);
+    expect(notch.find("#nav-tab-profile").attributes("aria-label")).toBe(
+      "Personal Profile",
+    );
+    expect(notch.find("#nav-tab-connections").exists()).toBe(false);
+  });
 });

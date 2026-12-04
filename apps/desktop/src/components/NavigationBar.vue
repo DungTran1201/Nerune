@@ -242,7 +242,7 @@ const compactNotchTabs = computed<TabDef[]>(() => {
     "avatar",
     "agents",
     "memory",
-    "connections",
+    "profile",
     "settings",
   ];
   const prioritized = priorityOrder
