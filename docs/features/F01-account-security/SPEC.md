@@ -10,12 +10,15 @@ last_updated: 2026-11-29
 # F01 — Account and Security
 
 ## 1. Functional Scope & Purpose
-F01 provides user registration, local authentication, session lifecycle, brute-force rate limiting, password reset flows, and session isolation. In the desktop architecture, authentication guards access to the personal companion, private memory vaults, and provider API keys.
+F01 provides user registration, local authentication, session lifecycle, brute-force rate limiting, two-role account/profile management, password recovery flows, and session isolation. In the desktop architecture, authentication guards access to the personal companion, private memory vaults, and provider API keys:
+- **Role 1 — Personal Profile (`ProfileView.vue`)**: Manages non-sensitive personal attributes (`displayName`, `nickname`, `avatarUrl`, `dateOfBirth`, `pronouns`, `bio`, `location`, `website`, `locale`, `timezone`) via `PATCH /api/v1/users/me`.
+- **Role 2 — Account & Security (`SecurityView.vue`, `ForgotPasswordView.vue`, `ResetPasswordView.vue`)**: Manages sensitive credentials (`email`, `phoneNumber`, `password`), step-up password verification, password reuse prevention, 5-attempt account lockout, single-use Recovery Keys (`scrypt`-hashed), session revocation, and security audit trail (`audit_logs`).
 
 ## 2. Current Implementation
-- **Password Hashing:** `apps/desktop/electron/server/crypto.ts:13` using `scryptSync` with unique 16-byte random salt, $N=16384, r=8, p=1$, 64MB memory hard.
+- **Password & Recovery Key Hashing:** `apps/desktop/electron/server/crypto.ts` using `scryptSync` with unique 16-byte random salt, $N=16384, r=8, p=1$, 64MB memory hard.
 - **Session Tokens:** Cryptographically secure 32-byte hex tokens, indexed in SQLite via SHA-256 hash (`hashToken`).
-- **Brute Force Protection:** Sliding-window rate limiter in `rate-limiter.ts` restricting failed attempts per IP subnet and email. Account lockouts triggered on excessive failed authentications.
+- **Brute Force Protection & Lockout:** Sliding-window rate limiter in `rate-limiter.ts` plus 5-attempt account lockout (`lockout_until` for 15 minutes) in `auth-service.ts`.
+- **Two-Role Profile & Credential Separation:** Migration `008_user_profile_and_account_security` extends `user_profiles` (Role 1) and `users` / `password_reset_tokens` (Role 2). Sensitive endpoints (`/users/me/change-email`, `/users/me/phone`, `/users/me/change-password`, `/users/me/recovery-key`) enforce current-password verification.
 - **IPC & Session Restoration:** `AUTH_LOGIN`, `AUTH_REGISTER`, and `AUTH_GET_STORED_SESSION` handlers in `main/index.ts`. Stored session refresh tokens are persisted in `userData/session.enc` protected via Electron `safeStorage`.
 
 ## 3. Requirements & Acceptance Criteria

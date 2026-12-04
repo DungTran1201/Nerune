@@ -165,6 +165,8 @@ paths:
                 email:
                   type: string
                   format: email
+                phoneNumber:
+                  type: string
       responses:
         "200":
           description: Generic anti-enumeration response.
@@ -172,6 +174,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MessageResponse"
+
+  /auth/recover-with-key:
+    post:
+      summary: Recover Account Password Using Single-Use Personal Recovery Key
+      operationId: recoverWithKey
+      tags: [Authentication]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, recoveryKey, newPassword]
+              properties:
+                email:
+                  type: string
+                  format: email
+                recoveryKey:
+                  type: string
+                newPassword:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+      responses:
+        "200":
+          description: Password recovered, sessions revoked, recovery key consumed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse401"
 
   /auth/reset-password:
     post:
@@ -237,6 +271,160 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UserProfileResponse"
+
+  /users/me/change-email:
+    post:
+      summary: Change Primary Login Email (Requires Current Password)
+      operationId: changeEmail
+      tags: [Account Management]
+      security:
+        - CookieAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newEmail]
+              properties:
+                currentPassword:
+                  type: string
+                newEmail:
+                  type: string
+                  format: email
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfileResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse401"
+        "409":
+          $ref: "#/components/responses/ErrorResponse409"
+
+  /users/me/phone:
+    post:
+      summary: Set, Update, or Remove Recovery Phone Number (Requires Current Password)
+      operationId: updatePhoneNumber
+      tags: [Account Management]
+      security:
+        - CookieAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword]
+              properties:
+                currentPassword:
+                  type: string
+                phoneNumber:
+                  type: string
+                  nullable: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfileResponse"
+        "401":
+          $ref: "#/components/responses/ErrorResponse401"
+
+  /users/me/recovery-key:
+    post:
+      summary: Generate or Rotate Single-Use Personal Recovery Key
+      operationId: issueRecoveryKey
+      tags: [Account Management]
+      security:
+        - CookieAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword]
+              properties:
+                currentPassword:
+                  type: string
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recoveryKey:
+                    type: string
+                  recoveryKeyHint:
+                    type: string
+                  issuedAt:
+                    type: string
+                    format: date-time
+
+  /users/me/recovery-key/revoke:
+    post:
+      summary: Revoke Active Personal Recovery Key
+      operationId: revokeRecoveryKey
+      tags: [Account Management]
+      security:
+        - CookieAuth: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword]
+              properties:
+                currentPassword:
+                  type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfileResponse"
+
+  /users/me/security-events:
+    get:
+      summary: List Recent Account Security Audit Events
+      operationId: listSecurityEvents
+      tags: [Account Management]
+      security:
+        - CookieAuth: []
+        - BearerAuth: []
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        eventType:
+                          type: string
+                        status:
+                          type: string
+                        ipSubnet:
+                          type: string
+                        summary:
+                          type: string
+                        createdAt:
+                          type: string
+                          format: date-time
 
   /users/me/change-password:
     post:
@@ -529,7 +717,25 @@ components:
       properties:
         displayName:
           type: string
+        nickname:
+          type: string
+          nullable: true
         avatarUrl:
+          type: string
+          nullable: true
+        dateOfBirth:
+          type: string
+          nullable: true
+        pronouns:
+          type: string
+          nullable: true
+        bio:
+          type: string
+          nullable: true
+        location:
+          type: string
+          nullable: true
+        website:
           type: string
           nullable: true
         locale:
@@ -542,6 +748,18 @@ components:
         - $ref: "#/components/schemas/UserRecord"
         - type: object
           properties:
+            phoneNumber:
+              type: string
+              nullable: true
+            hasRecoveryKey:
+              type: boolean
+            recoveryKeyHint:
+              type: string
+              nullable: true
+            passwordChangedAt:
+              type: string
+              format: date-time
+              nullable: true
             profile:
               $ref: "#/components/schemas/ProfileRecord"
 
@@ -551,8 +769,32 @@ components:
         displayName:
           type: string
           maxLength: 64
+        nickname:
+          type: string
+          maxLength: 40
+          nullable: true
         avatarUrl:
           type: string
+          nullable: true
+        dateOfBirth:
+          type: string
+          nullable: true
+        pronouns:
+          type: string
+          maxLength: 32
+          nullable: true
+        bio:
+          type: string
+          maxLength: 500
+          nullable: true
+        location:
+          type: string
+          maxLength: 100
+          nullable: true
+        website:
+          type: string
+          maxLength: 200
+          nullable: true
         locale:
           type: string
         timezone:

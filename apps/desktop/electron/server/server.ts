@@ -387,9 +387,15 @@ export function createManagedServer(
           pathname === "/api/v1/chat/completions" ||
           pathname === "/api/v1/chat/stream" ||
           pathname === "/api/v1/memory/restore";
+        const isAvatarProfileRoute =
+          method === "PATCH" && pathname === "/api/v1/users/me";
         baseCtx.body = await readJsonBody(
           req,
-          isLargePayloadRoute ? 8 * 1024 * 1024 : undefined,
+          isLargePayloadRoute
+            ? 8 * 1024 * 1024
+            : isAvatarProfileRoute
+              ? 1024 * 1024
+              : undefined,
         );
       } catch (bodyErr: any) {
         if (bodyErr?.message === "payload_too_large") {

@@ -36,11 +36,53 @@ export interface UserProfile {
   status: "active" | "suspended" | "deactivated";
   emailVerified: boolean;
   emailStatusNotice: string;
+  // Role 1 — Personal Profile (non-sensitive identity & preferences)
   displayName: string;
+  nickname?: string | null;
   avatarUrl: string | null;
+  dateOfBirth?: string | null;
+  pronouns?: string | null;
+  bio?: string | null;
+  location?: string | null;
+  website?: string | null;
   locale: string;
   timezone: string;
+  // Role 2 — Account Security & Credentials metadata (non-secret indicators)
+  phoneNumber?: string | null;
+  hasRecoveryKey?: boolean;
+  recoveryKeyHint?: string | null;
+  passwordChangedAt?: string | null;
+  emailUpdatedAt?: string | null;
+  phoneUpdatedAt?: string | null;
   createdAt: string;
+}
+
+export interface UpdatePersonalProfileRequest {
+  displayName?: string;
+  nickname?: string | null;
+  avatarUrl?: string | null;
+  dateOfBirth?: string | null;
+  pronouns?: string | null;
+  bio?: string | null;
+  location?: string | null;
+  website?: string | null;
+  locale?: string;
+  timezone?: string;
+}
+
+export interface SecurityAuditEventItem {
+  id: string;
+  eventType: string;
+  status: string;
+  ipSubnet: string;
+  summary: string;
+  createdAt: string;
+}
+
+export interface RecoveryKeyIssueResponse {
+  recoveryKey: string;
+  recoveryKeyHint: string;
+  issuedAt: string;
 }
 
 export interface UserSession {
