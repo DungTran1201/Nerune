@@ -137,44 +137,18 @@ export function handleCompanionCrudRoutes(
     }
   }
 
-  // Memories
-  if (method === "GET" && pathname === "/api/v1/memories") {
-    const memories = companionRepo.listMemories(userId, {
-      query: url.searchParams.get("q") || undefined,
-      category: url.searchParams.get("category") || undefined,
-      agentId: url.searchParams.get("agentId") || undefined,
-    });
-    sendJson(200, { memories }, rateHeaders);
+  // Legacy Direct Memory CRUD Routes — permanently frozen (AMEM-09 cutover -> 410 Gone)
+  if (
+    pathname === "/api/v1/memories" ||
+    pathname.startsWith("/api/v1/memories/")
+  ) {
+    sendError(
+      410,
+      "MEM_DIRECT_CRUD_DISABLED",
+      "Direct memory CRUD endpoints are permanently frozen. Memories are learned autonomously; use /api/v1/memory/* Observatory & Governance APIs.",
+      rateHeaders,
+    );
     return true;
-  }
-
-  if (method === "POST" && pathname === "/api/v1/memories") {
-    sendJson(201, companionRepo.createMemory(userId, body), rateHeaders);
-    return true;
-  }
-
-  if (method === "POST" && pathname === "/api/v1/memories/clear") {
-    companionRepo.clearAllMemories(userId, body.agentId);
-    sendJson(200, { message: "All memories cleared" }, rateHeaders);
-    return true;
-  }
-
-  const memoryMatch = pathname.match(/^\/api\/v1\/memories\/([^/]+)$/);
-  if (memoryMatch && memoryMatch[1]) {
-    const memoryId = memoryMatch[1];
-    if (method === "PATCH") {
-      sendJson(
-        200,
-        companionRepo.updateMemory(userId, memoryId, body),
-        rateHeaders,
-      );
-      return true;
-    }
-    if (method === "DELETE") {
-      companionRepo.deleteMemory(userId, memoryId);
-      sendJson(200, { message: "Memory deleted" }, rateHeaders);
-      return true;
-    }
   }
 
   return false;

@@ -11,14 +11,22 @@ import { RequestOverloadedError } from "../runtime/request-registry.js";
 import type { RuntimeLifecycleManager } from "../runtime/runtime-lifecycle.js";
 import type { ContextComposerService } from "../services/context-composer.service.js";
 import type { ConversationService } from "../services/conversation.service.js";
+import type { AutonomousMemoryEngine } from "../memory/engine/index.js";
 import { fetchWebsiteAttachment } from "../services/url-context.service.js";
 import { createLogger } from "../services/logger.js";
 
 const logger = createLogger("ChatRoutes");
 
+const DEFAULT_CHAT_TIMEOUT_MS = Math.max(
+  1000,
+  Math.min(600000, Number(process.env.YCW_CHAT_TIMEOUT_MS) || 180000),
+);
+const MAX_CHAT_TIMEOUT_MS = 600000;
+
 function mapProviderFailure(
   err: any,
   timedOut: boolean,
+  timeoutMs: number = DEFAULT_CHAT_TIMEOUT_MS,
 ): { status: number; code: string; message: string } {
   if (err?.code === "runtime_overloaded") {
     return {
@@ -47,10 +55,11 @@ function mapProviderFailure(
     err?.message === "PROVIDER_REQUEST_TIMEOUT" ||
     (err?.name === "AbortError" && timedOut)
   ) {
+    const secs = Math.max(1, Math.round(timeoutMs / 1000));
     return {
       status: 504,
       code: "provider_timeout",
-      message: "The AI model provider request timed out after 30 seconds",
+      message: `The AI model provider request timed out after ${secs} seconds`,
     };
   }
 
@@ -173,6 +182,7 @@ export async function handleChatRoutes(
     contextComposer: ContextComposerService;
     conversationService: ConversationService;
     runtime: RuntimeLifecycleManager;
+    autonomousMemory?: AutonomousMemoryEngine;
   },
 ): Promise<boolean> {
   const {
@@ -292,12 +302,20 @@ export async function handleChatRoutes(
       rawContent,
       attachments,
     );
+    // Snapshot history synchronously right after recording userMsg so concurrent requests on the same conversation never interleave history!
+    const chatHistory = conversationService.getHistoryWindow(
+      userId,
+      conversationId,
+      12,
+    );
     const updatedConversation = companionRepo.getConversationById(
       userId,
       conversationId,
     );
 
     const prepared = contextComposer.prepareContext(userId, agent, rawContent, {
+      conversationId,
+      incognito: Boolean(body.incognito),
       requestedModel: body.model,
       requestedProvider: body.provider,
     });
@@ -315,15 +333,15 @@ export async function handleChatRoutes(
       return true;
     }
 
-    const chatHistory = conversationService.getHistoryWindow(
-      userId,
-      conversationId,
-      12,
-    );
     const requestId =
       typeof body.requestId === "string" && body.requestId.trim()
         ? body.requestId.trim()
         : `chat_${crypto.randomUUID()}`;
+
+    const requestTimeoutMs =
+      typeof body.timeoutMs === "number" && body.timeoutMs > 0
+        ? Math.min(MAX_CHAT_TIMEOUT_MS, Math.max(1000, body.timeoutMs))
+        : DEFAULT_CHAT_TIMEOUT_MS;
 
     let tracked;
     try {
@@ -332,10 +350,7 @@ export async function handleChatRoutes(
         userId,
         correlationId,
         kind: "chat",
-        timeoutMs:
-          typeof body.timeoutMs === "number" && body.timeoutMs > 0
-            ? Math.min(300000, body.timeoutMs)
-            : 30000,
+        timeoutMs: requestTimeoutMs,
       });
     } catch (err) {
       if (err instanceof RequestOverloadedError) {
@@ -411,6 +426,7 @@ export async function handleChatRoutes(
             typeof body.temperature === "number" ? body.temperature : undefined,
           maxTokens:
             typeof body.maxTokens === "number" ? body.maxTokens : undefined,
+          timeoutMs: requestTimeoutMs,
           confirmedToolCallIds: Array.isArray(body.confirmedToolCallIds)
             ? body.confirmedToolCallIds.map(String)
             : undefined,
@@ -430,7 +446,7 @@ export async function handleChatRoutes(
                 args: call.arguments,
                 confirmed,
               },
-              { timeoutMs: 5000 },
+              { timeoutMs: 15000 },
             );
           },
         },
@@ -454,6 +470,40 @@ export async function handleChatRoutes(
         prepared.model,
         prepared.provider,
       );
+
+      // Non-blocking post-turn Autonomous Memory learning enqueue (AMEM-09 cutover)
+      if (deps.autonomousMemory && !body.incognito) {
+        try {
+          const isPureUrlPrompt = /^https?:\/\/\S+$/i.test(rawText);
+          if (rawText && !isPureUrlPrompt) {
+            deps.autonomousMemory.scheduler.enqueueTurn({
+              userId,
+              conversationId,
+              messageId: userMsg.id,
+              agentId: agent.id,
+              provenanceSource: "user_direct",
+              userUtterance: rawText,
+              assistantReply: result.content,
+              incognito: Boolean(body.incognito),
+            });
+          }
+
+          if (attachments.length > 0) {
+            deps.autonomousMemory.ingestion.ingestChatAttachments(userId, {
+              agentId: agent.id,
+              conversationId,
+              messageId: userMsg.id,
+              attachments,
+              incognito: Boolean(body.incognito),
+            });
+          }
+        } catch (enqueueErr: any) {
+          logger.warn("chat_memory_enqueue_failed", {
+            correlationId,
+            meta: { error: enqueueErr?.message || "Memory enqueue warning" },
+          });
+        }
+      }
 
       logger.info("chat_turn_completed", {
         system: "TS-ControlPlane",
@@ -511,7 +561,7 @@ export async function handleChatRoutes(
       tracked.cleanup(true);
       res.off("close", onClose);
 
-      const mapped = mapProviderFailure(err, timedOut);
+      const mapped = mapProviderFailure(err, timedOut, requestTimeoutMs);
       logger.warn("chat_turn_failed", {
         system: "TS-ControlPlane",
         service: `AIRuntimeGateway(${runtime.gateway.name}).executeChatTurn`,

@@ -1,0 +1,691 @@
+openapi: 3.1.0
+info:
+  title: YourCustomWaifu Autonomous Memory Observatory & Governance API
+  version: 1.1.0
+  description: >-
+    Canonical OpenAPI 3.1 specification for the Read-Only Memory Observatory,
+    5-Setting Privacy & Learning Matrix, Hide/Soft/Hard Forget Governance,
+    Verified Backup/Restore, and Admin Index Maintenance. Direct Neuron/Claim/Synapse
+    CRUD endpoints are permanently frozen (410 Gone).
+servers:
+  - url: http://127.0.0.1:43120/api/v1
+    description: Desktop Local Control Plane Loopback
+paths:
+  /memory/overview:
+    get:
+      summary: Area 1 — Memory Observatory Overview & Active Policy Matrix
+      operationId: getMemoryOverview
+      tags: [Observatory]
+      responses:
+        "200":
+          description: Graph summary, sync state, and 5-setting matrix.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemoryOverviewResponse"
+        "401":
+          $ref: "#/components/responses/Error401"
+
+  /memory/policies/global:
+    patch:
+      summary: Update User-Level Learning, Usage & Sensitive Memory Policies
+      operationId: updateGlobalMemoryPolicy
+      tags: [Policies]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateGlobalPolicyRequest"
+      responses:
+        "200":
+          description: Global profile updated cleanly.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserMemoryProfile"
+        "400":
+          $ref: "#/components/responses/Error400"
+
+  /memory/policies/agents/{agentId}:
+    patch:
+      summary: Update Agent-Level Memory Context & Learning Policies
+      operationId: updateAgentMemoryPolicy
+      tags: [Policies]
+      parameters:
+        - $ref: "#/components/parameters/AgentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAgentPolicyRequest"
+      responses:
+        "200":
+          description: Agent memory policy updated cleanly.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentMemoryPolicy"
+        "404":
+          $ref: "#/components/responses/Error404"
+
+  /memory/topics:
+    get:
+      summary: Area 2 — Browse Read-Only Normalized Topics & Claims
+      operationId: listMemoryTopics
+      tags: [Observatory]
+      parameters:
+        - name: query
+          in: query
+          schema:
+            type: string
+        - name: trustState
+          in: query
+          schema:
+            $ref: "#/components/schemas/TrustState"
+        - name: visibilityScope
+          in: query
+          schema:
+            $ref: "#/components/schemas/VisibilityScope"
+      responses:
+        "200":
+          description: Grouped Topics with Claim cards and trust metadata.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [topics]
+                properties:
+                  topics:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TopicWithClaims"
+
+  /memory/claims/{claimId}:
+    get:
+      summary: Area 3 — Inspect Claim Provenance, Evidence & Version Timeline
+      operationId: getClaimDetail
+      tags: [Observatory]
+      parameters:
+        - $ref: "#/components/parameters/ClaimId"
+      responses:
+        "200":
+          description: Full claim record with evidence and version history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClaimDetailResponse"
+        "404":
+          $ref: "#/components/responses/Error404"
+
+  /memory/learning-log:
+    get:
+      summary: Area 4 — View Autonomous Learning Events, Conflicts & Working Memory
+      operationId: listLearningLog
+      tags: [Observatory]
+      responses:
+        "200":
+          description: Recent learning log events and transient TTL working memory entries.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, workingMemory]
+                properties:
+                  events:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/LearningEventItem"
+                  workingMemory:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WorkingMemoryItem"
+
+  /memory/graph:
+    get:
+      summary: Area 5 — Read-Only Interactive Neural Graph Snapshot
+      operationId: getReadOnlyMemoryGraph
+      tags: [Observatory]
+      responses:
+        "200":
+          description: Topic/Claim nodes and typed Synapses projection.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [topics, claims, synapses]
+                properties:
+                  topics:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TopicSummary"
+                  claims:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ClaimSummary"
+                  synapses:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SynapseEdge"
+
+  /memory/trash:
+    get:
+      summary: Area 6 — List Soft-Forgotten Claims Pending 30-Day Purge
+      operationId: listMemoryTrash
+      tags: [Governance]
+      responses:
+        "200":
+          description: Soft-forgotten claims with purge countdowns.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ClaimSummary"
+
+  /memory/claims/{claimId}/feedback:
+    post:
+      summary: Submit Non-Destructive User Corroboration or Contestation Feedback
+      operationId: submitClaimFeedback
+      tags: [Governance]
+      parameters:
+        - $ref: "#/components/parameters/ClaimId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [corroborate, contest]
+                note:
+                  type: string
+                  maxLength: 500
+      responses:
+        "200":
+          description: Feedback recorded and Claim trust state updated.
+
+  /memory/claims/{claimId}/visibility:
+    patch:
+      summary: Toggle Hide / Exclude (user_private) vs Active Visibility Scope
+      operationId: updateClaimVisibility
+      tags: [Governance]
+      parameters:
+        - $ref: "#/components/parameters/ClaimId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [visibilityScope]
+              properties:
+                visibilityScope:
+                  $ref: "#/components/schemas/VisibilityScope"
+      responses:
+        "200":
+          description: Visibility scope updated without deleting claim.
+
+  /memory/claims/{claimId}/forget:
+    post:
+      summary: Execute Soft Forget (30d Grace) or Hard Forget (12-Target Purge + Tombstone)
+      operationId: forgetClaim
+      tags: [Governance]
+      parameters:
+        - $ref: "#/components/parameters/ClaimId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode:
+                  type: string
+                  enum: [soft, hard]
+                confirmIrreversible:
+                  type: boolean
+                  description: Must be true when mode is hard.
+      responses:
+        "200":
+          description: Forget completed cleanly.
+        "400":
+          $ref: "#/components/responses/Error400"
+
+  /memory/claims/{claimId}/restore:
+    post:
+      summary: Restore a Soft-Forgotten Claim Within Grace Window
+      operationId: restoreSoftForgottenClaim
+      tags: [Governance]
+      parameters:
+        - $ref: "#/components/parameters/ClaimId"
+      responses:
+        "200":
+          description: Claim restored to active recall and queued for FTS/Vector re-indexing.
+        "409":
+          description: Claim already permanently purged or tombstoned.
+
+  /memory/export:
+    get:
+      summary: Export Verified User Memory Snapshot (Excludes Hard/Soft-Forgotten Secrets)
+      operationId: exportVerifiedMemoryBundle
+      tags: [Backup]
+      responses:
+        "200":
+          description: Versioned JSON archive with SHA-256 checksum.
+
+  /memory/restore:
+    post:
+      summary: Verified Backup Restore with SHA-256 Check & Tombstone Suppression Filter
+      operationId: restoreVerifiedMemoryBundle
+      tags: [Backup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bundleVersion, checksumSha256, payload]
+              properties:
+                bundleVersion:
+                  type: string
+                checksumSha256:
+                  type: string
+                payload:
+                  type: object
+      responses:
+        "200":
+          description: Restore finished with counts of restored claims and tombstoned skips.
+        "422":
+          description: Integrity checksum failed or user mismatch.
+
+  /admin/memory/reconcile:
+    post:
+      summary: Admin Maintenance — Rebuild Local FTS5 & Embedding Caches
+      operationId: adminReconcileMemoryIndexes
+      tags: [Admin]
+      responses:
+        "202":
+          description: Rebuild accepted and logged cleanly.
+        "403":
+          description: Admin/Operator privilege required.
+
+  /memory/ingest/preview:
+    post:
+      summary: Preview a granted file/directory selection before ingestion
+      operationId: previewMemoryIngest
+      tags: [Ingestion]
+      responses:
+        "200":
+          description: Preview summary with duplicate/updated/tombstoned classification.
+        "400":
+          $ref: "#/components/responses/Error400"
+
+  /memory/ingest/start:
+    post:
+      summary: Start an asynchronous document ingestion batch from a granted selection
+      operationId: startMemoryIngest
+      tags: [Ingestion]
+      responses:
+        "202":
+          description: Batch accepted and enqueued cleanly.
+        "400":
+          $ref: "#/components/responses/Error400"
+
+  /memory/ingest/batches:
+    get:
+      summary: List document ingestion batches for the authenticated user
+      operationId: listMemoryIngestBatches
+      tags: [Ingestion]
+      responses:
+        "200":
+          description: Batch list returned.
+
+  /memory/ingest/batches/{batchId}:
+    get:
+      summary: Inspect status and documents of an ingestion batch
+      operationId: getMemoryIngestBatch
+      tags: [Ingestion]
+      parameters:
+        - $ref: "#/components/parameters/BatchId"
+      responses:
+        "200":
+          description: Batch and source documents returned.
+        "404":
+          $ref: "#/components/responses/Error404"
+
+  /memory/ingest/batches/{batchId}/pause:
+    post:
+      summary: Pause pending jobs of an active ingestion batch while keeping progress resumable
+      operationId: pauseMemoryIngestBatch
+      tags: [Ingestion]
+      parameters:
+        - $ref: "#/components/parameters/BatchId"
+      responses:
+        "200":
+          description: Batch paused cleanly.
+
+  /memory/ingest/batches/{batchId}/resume:
+    post:
+      summary: Resume a paused ingestion batch from its remaining pending jobs
+      operationId: resumeMemoryIngestBatch
+      tags: [Ingestion]
+      parameters:
+        - $ref: "#/components/parameters/BatchId"
+      responses:
+        "200":
+          description: Batch resumed and queued for processing.
+
+  /memory/ingest/batches/{batchId}/cancel:
+    post:
+      summary: Cancel pending and running jobs of an ingestion batch
+      operationId: cancelMemoryIngestBatch
+      tags: [Ingestion]
+      parameters:
+        - $ref: "#/components/parameters/BatchId"
+      responses:
+        "200":
+          description: Cancellation applied cleanly.
+
+  /memory/sources:
+    get:
+      summary: List ingested source documents for the authenticated user
+      operationId: listMemorySources
+      tags: [Ingestion]
+      responses:
+        "200":
+          description: Source documents returned.
+
+  /memory/sources/{documentId}/forget:
+    post:
+      summary: Soft or Hard Forget an ingested source document while preserving independent evidence
+      operationId: forgetMemorySource
+      tags: [Governance]
+      parameters:
+        - $ref: "#/components/parameters/DocumentId"
+      responses:
+        "200":
+          description: Source forget executed cleanly.
+
+  /memories:
+    post:
+      summary: DEPRECATED & FROZEN — Legacy Direct Memory Creation Disabled
+      operationId: legacyCreateMemoryGone
+      tags: [Deprecated]
+      responses:
+        "410":
+          description: Gone (MEM_DIRECT_CRUD_DISABLED — autonomous learning only).
+
+components:
+  parameters:
+    AgentId:
+      name: agentId
+      in: path
+      required: true
+      schema:
+        type: string
+    ClaimId:
+      name: claimId
+      in: path
+      required: true
+      schema:
+        type: string
+    BatchId:
+      name: batchId
+      in: path
+      required: true
+      schema:
+        type: string
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      schema:
+        type: string
+
+  responses:
+    Error400:
+      description: Validation failure
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Error401:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Error404:
+      description: Resource not found or owned by another user
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+  schemas:
+    TrustState:
+      type: string
+      enum: [unverified, corroborated, contested, retracted]
+    ProvenanceSource:
+      type: string
+      enum: [user_direct, tool_or_document, model_generated, inferred_unverified]
+    LifecycleState:
+      type: string
+      enum: [active, superseded, archived, soft_forgotten, purged]
+    VisibilityScope:
+      type: string
+      enum: [user_global, agent_scoped, user_private]
+    PrivacyClassification:
+      type: string
+      enum: [public_profile, standard, sensitive, restricted]
+    SensitiveMemoryPolicy:
+      type: string
+      enum: [block, redact, allow_with_consent]
+    UserMemoryProfile:
+      type: object
+      required: [userId, globalLearningEnabled, globalMemoryUsageEnabled, sensitiveMemoryPolicy, softForgetRetentionDays]
+      properties:
+        userId:
+          type: string
+        globalLearningEnabled:
+          type: boolean
+        globalMemoryUsageEnabled:
+          type: boolean
+        sensitiveMemoryPolicy:
+          $ref: "#/components/schemas/SensitiveMemoryPolicy"
+        softForgetRetentionDays:
+          type: integer
+    AgentMemoryPolicy:
+      type: object
+      required: [agentId, memoryContextEnabled, memoryLearningEnabled, defaultVisibilityScope]
+      properties:
+        agentId:
+          type: string
+        memoryContextEnabled:
+          type: boolean
+        memoryLearningEnabled:
+          type: boolean
+        defaultVisibilityScope:
+          type: string
+          enum: [user_global, agent_scoped]
+    UpdateGlobalPolicyRequest:
+      type: object
+      properties:
+        globalLearningEnabled:
+          type: boolean
+        globalMemoryUsageEnabled:
+          type: boolean
+        sensitiveMemoryPolicy:
+          $ref: "#/components/schemas/SensitiveMemoryPolicy"
+    UpdateAgentPolicyRequest:
+      type: object
+      properties:
+        memoryContextEnabled:
+          type: boolean
+        memoryLearningEnabled:
+          type: boolean
+        defaultVisibilityScope:
+          type: string
+          enum: [user_global, agent_scoped]
+    MemoryOverviewResponse:
+      type: object
+      required: [profile, agentPolicies, counts, storageMode]
+      properties:
+        profile:
+          $ref: "#/components/schemas/UserMemoryProfile"
+        agentPolicies:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentMemoryPolicy"
+        counts:
+          type: object
+          properties:
+            topics:
+              type: integer
+            activeClaims:
+              type: integer
+            contestedClaims:
+              type: integer
+            softForgottenClaims:
+              type: integer
+            workingMemoryCount:
+              type: integer
+        storageMode:
+          type: string
+          enum: [local_sqlite_wal]
+    TopicSummary:
+      type: object
+      required: [id, canonicalKey, label, domainKind]
+      properties:
+        id:
+          type: string
+        canonicalKey:
+          type: string
+        label:
+          type: string
+        domainKind:
+          type: string
+    ClaimSummary:
+      type: object
+      required: [id, topicId, statement, provenanceSource, trustState, lifecycleState, visibilityScope, privacyClassification, confidence]
+      properties:
+        id:
+          type: string
+        topicId:
+          type: string
+        learnedByAgentId:
+          type: [string, "null"]
+        statement:
+          type: string
+        provenanceSource:
+          $ref: "#/components/schemas/ProvenanceSource"
+        trustState:
+          $ref: "#/components/schemas/TrustState"
+        lifecycleState:
+          $ref: "#/components/schemas/LifecycleState"
+        visibilityScope:
+          $ref: "#/components/schemas/VisibilityScope"
+        privacyClassification:
+          $ref: "#/components/schemas/PrivacyClassification"
+        confidence:
+          type: number
+        purgeAfterAt:
+          type: [string, "null"]
+    TopicWithClaims:
+      allOf:
+        - $ref: "#/components/schemas/TopicSummary"
+        - type: object
+          required: [claims]
+          properties:
+            claims:
+              type: array
+              items:
+                $ref: "#/components/schemas/ClaimSummary"
+    ClaimDetailResponse:
+      type: object
+      required: [claim, evidence, versions]
+      properties:
+        claim:
+          $ref: "#/components/schemas/ClaimSummary"
+        evidence:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              provenanceSource:
+                $ref: "#/components/schemas/ProvenanceSource"
+              excerpt:
+                type: string
+              capturedAt:
+                type: string
+        versions:
+          type: array
+          items:
+            type: object
+            properties:
+              versionNumber:
+                type: integer
+              statementSnapshot:
+                type: string
+              changeReason:
+                type: string
+              createdAt:
+                type: string
+    SynapseEdge:
+      type: object
+      required: [id, sourceClaimId, targetClaimId, relType, weight]
+      properties:
+        id:
+          type: string
+        sourceClaimId:
+          type: string
+        targetClaimId:
+          type: string
+        relType:
+          type: string
+        weight:
+          type: number
+    LearningEventItem:
+      type: object
+      required: [id, eventType, summary, createdAt]
+      properties:
+        id:
+          type: string
+        eventType:
+          type: string
+        summary:
+          type: string
+        createdAt:
+          type: string
+    WorkingMemoryItem:
+      type: object
+      required: [id, conversationId, content, ttlExpiresAt]
+      properties:
+        id:
+          type: string
+        conversationId:
+          type: string
+        content:
+          type: string
+        ttlExpiresAt:
+          type: string
+    ErrorEnvelope:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string

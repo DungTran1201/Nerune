@@ -16,10 +16,26 @@ import type {
   ToolExecutionResponse,
   ToolExecutionSummary,
   ModelConnection,
-  MemoryItem,
+  UserMemoryProfileDTO,
+  AgentMemoryPolicyDTO,
+  MemoryOverviewResponseDTO,
+  TopicWithClaimsDTO,
+  ClaimDetailResponseDTO,
+  LearningLogResponseDTO,
+  MemoryGraphViewResponseDTO,
+  MemoryGraphPartitionMode,
+  MemoryGraphPreferencesDTO,
+  MemoryClaimDTO,
+  SensitiveMemoryPolicy,
+  VisibilityScope,
+  TrustState,
   ChatAttachment,
   ChatMessage,
   ConversationSummary,
+  ForgetSourceResponseDTO,
+  IngestionBatchDTO,
+  IngestionPreviewResponseDTO,
+  SourceDocumentDTO,
   WindowBounds,
   WorkspaceWindowMode,
   WorkspaceWindowState,
@@ -88,7 +104,23 @@ export interface AppState {
   rules: RuleItem[];
   tools: ToolItem[];
   modelConnections: ModelConnection[];
-  memories: MemoryItem[];
+  // Read-Only Autonomous Memory Observatory state (AMEM-10)
+  memoryOverview: MemoryOverviewResponseDTO | null;
+  memoryTopics: TopicWithClaimsDTO[];
+  selectedClaimDetail: ClaimDetailResponseDTO | null;
+  memoryLearningLog: LearningLogResponseDTO | null;
+  memoryObservatoryGraph: MemoryGraphViewResponseDTO | null;
+  memoryGraphPreferences: MemoryGraphPreferencesDTO;
+  memoryTrash: MemoryClaimDTO[];
+  memoryObservatoryLoading: boolean;
+  memoryObservatoryError: string | null;
+  ingestPreview: IngestionPreviewResponseDTO | null;
+  ingestBatches: IngestionBatchDTO[];
+  activeIngestBatch: IngestionBatchDTO | null;
+  activeIngestDocuments: SourceDocumentDTO[];
+  ingestedSources: SourceDocumentDTO[];
+  ingestLoading: boolean;
+  ingestError: string | null;
   conversations: ConversationSummary[];
   activeConversationId: string | null;
   conversationSidebarOpen: boolean;
@@ -98,6 +130,7 @@ export interface AppState {
   chatSending: boolean;
   chatError: string | null;
   activeChatRequestId: string | null;
+  activeToolStatus: string | null;
   lastChatPrompt: string | null;
   pendingToolConfirmations: ToolConfirmationPending[];
   // UI Layout state
@@ -326,23 +359,21 @@ const state = reactive<AppState>({
   activeConversationId: "conv_default",
   conversationSidebarOpen: true,
   pendingAttachments: [],
-  memories: [
-    {
-      id: "mem_1",
-      category: "preference",
-      content:
-        "Prefers dark, refined desktop aesthetics without bright neon overload",
-      createdAt: new Date().toISOString(),
-      confidence: 0.98,
-    },
-    {
-      id: "mem_2",
-      category: "fact",
-      content: "Developing TypeScript and Vue 3 desktop architectures",
-      createdAt: new Date().toISOString(),
-      confidence: 0.94,
-    },
-  ],
+  memoryOverview: null,
+  memoryTopics: [],
+  selectedClaimDetail: null,
+  memoryLearningLog: null,
+  memoryObservatoryGraph: null,
+  memoryTrash: [],
+  memoryObservatoryLoading: false,
+  memoryObservatoryError: null,
+  ingestPreview: null,
+  ingestBatches: [],
+  activeIngestBatch: null,
+  activeIngestDocuments: [],
+  ingestedSources: [],
+  ingestLoading: false,
+  ingestError: null,
   messages: [
     {
       id: "msg_welcome",
@@ -357,8 +388,15 @@ const state = reactive<AppState>({
   chatSending: false,
   chatError: null,
   activeChatRequestId: null,
+  activeToolStatus: null,
   lastChatPrompt: null,
   pendingToolConfirmations: [],
+  memoryGraphPreferences: {
+    partitionBy: "topic",
+    labelDensity: "focused",
+    showSynapses: true,
+    showRegionHalos: true,
+  },
 });
 
 let cachedApiBaseUrl: string | null = null;
@@ -673,6 +711,14 @@ export function useAppStore() {
     try {
       const api = getPlatformAPI();
       state.diagnostics = await api.getDiagnostics();
+      if (state.isAuthenticated) {
+        const overviewRes = (await apiRequest("/api/v1/memory/overview").catch(
+          () => null,
+        )) as MemoryOverviewResponseDTO | null;
+        if (overviewRes?.profile) {
+          state.memoryOverview = overviewRes;
+        }
+      }
     } catch (err: unknown) {
       state.errorMessage =
         err instanceof Error ? err.message : "Failed to fetch diagnostics";
@@ -879,6 +925,12 @@ export function useAppStore() {
       state.isGuest = false;
       state.sessions = [];
       state.secrets = [];
+      state.memoryOverview = null;
+      state.memoryTopics = [];
+      state.selectedClaimDetail = null;
+      state.memoryLearningLog = null;
+      state.memoryObservatoryGraph = null;
+      state.memoryTrash = [];
       state.authLoading = false;
       setTab("signin");
       pushWorkspaceStateToMain({
@@ -907,6 +959,12 @@ export function useAppStore() {
       state.isGuest = false;
       state.sessions = [];
       state.secrets = [];
+      state.memoryOverview = null;
+      state.memoryTopics = [];
+      state.selectedClaimDetail = null;
+      state.memoryLearningLog = null;
+      state.memoryObservatoryGraph = null;
+      state.memoryTrash = [];
       state.authLoading = false;
       setTab("signin");
       pushWorkspaceStateToMain({
@@ -1345,23 +1403,15 @@ export function useAppStore() {
     try {
       await fetchSecrets();
 
-      const [
-        agentsRes,
-        skillsRes,
-        rulesRes,
-        toolsRes,
-        connsRes,
-        memsRes,
-        convsRes,
-      ] = await Promise.all([
-        apiRequest("/api/v1/agents").catch(() => null),
-        apiRequest("/api/v1/skills").catch(() => null),
-        apiRequest("/api/v1/rules").catch(() => null),
-        apiRequest("/api/v1/tools").catch(() => null),
-        apiRequest("/api/v1/providers/settings").catch(() => null),
-        apiRequest("/api/v1/memories").catch(() => null),
-        apiRequest("/api/v1/conversations").catch(() => null),
-      ]);
+      const [agentsRes, skillsRes, rulesRes, toolsRes, connsRes, convsRes] =
+        await Promise.all([
+          apiRequest("/api/v1/agents").catch(() => null),
+          apiRequest("/api/v1/skills").catch(() => null),
+          apiRequest("/api/v1/rules").catch(() => null),
+          apiRequest("/api/v1/tools").catch(() => null),
+          apiRequest("/api/v1/providers/settings").catch(() => null),
+          apiRequest("/api/v1/conversations").catch(() => null),
+        ]);
 
       if (agentsRes?.agents && agentsRes.agents.length > 0) {
         state.agents = agentsRes.agents;
@@ -1381,9 +1431,7 @@ export function useAppStore() {
       if (connsRes?.connections && connsRes.connections.length > 0) {
         state.modelConnections = connsRes.connections;
       }
-      if (memsRes?.memories) {
-        state.memories = memsRes.memories;
-      }
+      fetchMemoryOverview().catch(() => {});
 
       if (convsRes?.conversations && Array.isArray(convsRes.conversations)) {
         state.conversations = convsRes.conversations;
@@ -1766,6 +1814,7 @@ export function useAppStore() {
     state.lastChatPrompt = content;
     state.chatSending = true;
     state.chatError = null;
+    state.activeToolStatus = null;
 
     const requestId = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     state.activeChatRequestId = requestId;
@@ -1837,7 +1886,23 @@ export function useAppStore() {
                 data?.kind === "text_delta" &&
                 data.text
               ) {
+                state.activeToolStatus = null;
                 assistantBubble.content += String(data.text);
+              } else if (ev === "delta" && data?.kind === "tool_status") {
+                const toolName = String(data?.toolName || "");
+                const isRecall =
+                  toolName === "memory_recall" ||
+                  toolName === "tool_memory_recall";
+                if (data?.toolStatus === "executing") {
+                  state.activeToolStatus = isRecall
+                    ? "Recalling from neural memory"
+                    : `Running ${toolName || "tool"}`;
+                } else if (
+                  data?.toolStatus === "completed" ||
+                  data?.toolStatus === "failed"
+                ) {
+                  state.activeToolStatus = null;
+                }
               } else if (ev === "tool_confirmation_required") {
                 state.pendingToolConfirmations =
                   data?.pendingConfirmations || [];
@@ -1912,6 +1977,7 @@ export function useAppStore() {
       localConversationMessages.set(currentConvId, [...state.messages]);
       activeChatAbortController = null;
       state.activeChatRequestId = null;
+      state.activeToolStatus = null;
       state.chatSending = false;
     }
   }
@@ -2238,58 +2304,651 @@ export function useAppStore() {
     }
   }
 
-  // --- Memory Actions ---
-  async function addMemory(
-    content: string,
-    category: MemoryItem["category"] = "fact",
-    agentId?: string,
-  ) {
-    const prevMemories = [...state.memories];
-    const newMemory: MemoryItem = {
-      id: `mem_${Date.now()}`,
-      category,
-      content,
-      agentId,
-      createdAt: new Date().toISOString(),
-      confidence: 1.0,
-    };
-    state.memories.unshift(newMemory);
+  // --- Read-Only Memory Observatory & Governance Actions (AMEM-10) ---
+  async function fetchMemoryOverview(): Promise<MemoryOverviewResponseDTO | null> {
+    state.memoryObservatoryError = null;
     try {
-      const res = await apiRequest("/api/v1/memories", {
+      const overview = (await apiRequest(
+        "/api/v1/memory/overview",
+      )) as MemoryOverviewResponseDTO;
+      if (overview?.profile) {
+        state.memoryOverview = overview;
+        if (overview.profile.graphPreferences) {
+          state.memoryGraphPreferences = {
+            ...state.memoryGraphPreferences,
+            ...overview.profile.graphPreferences,
+          };
+        }
+      }
+      return overview;
+    } catch (err: any) {
+      state.memoryObservatoryError =
+        err?.message || "Failed to load memory observatory overview";
+      return null;
+    }
+  }
+
+  async function updateGlobalMemoryPolicy(
+    patch: Partial<{
+      globalLearningEnabled: boolean;
+      globalMemoryUsageEnabled: boolean;
+      sensitiveMemoryPolicy: SensitiveMemoryPolicy;
+      softForgetRetentionDays: number;
+      graphPreferences: Partial<MemoryGraphPreferencesDTO>;
+    }>,
+  ): Promise<UserMemoryProfileDTO> {
+    const prevOverview = state.memoryOverview
+      ? {
+          ...state.memoryOverview,
+          profile: { ...state.memoryOverview.profile },
+        }
+      : null;
+    if (state.memoryOverview) {
+      Object.assign(state.memoryOverview.profile, patch);
+    }
+    try {
+      const updated = (await apiRequest("/api/v1/memory/policies/global", {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      })) as UserMemoryProfileDTO;
+      if (state.memoryOverview && updated) {
+        state.memoryOverview.profile = updated;
+      }
+      return updated;
+    } catch (err: any) {
+      if (prevOverview) {
+        state.memoryOverview = prevOverview;
+      }
+      state.errorMessage =
+        err?.message || "Failed to update global memory policy";
+      state.memoryObservatoryError = state.errorMessage;
+      throw err;
+    }
+  }
+
+  async function updateAgentMemoryPolicy(
+    agentId: string,
+    patch: Partial<{
+      memoryContextEnabled: boolean;
+      memoryLearningEnabled: boolean;
+      defaultVisibilityScope: Exclude<VisibilityScope, "user_private">;
+    }>,
+  ): Promise<AgentMemoryPolicyDTO> {
+    const prevPolicies = state.memoryOverview
+      ? state.memoryOverview.agentPolicies.map((p) => ({ ...p }))
+      : null;
+    if (state.memoryOverview) {
+      const target = state.memoryOverview.agentPolicies.find(
+        (p) => p.agentId === agentId,
+      );
+      if (target) Object.assign(target, patch);
+    }
+    try {
+      const updated = (await apiRequest(
+        `/api/v1/memory/policies/agents/${encodeURIComponent(agentId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(patch),
+        },
+      )) as AgentMemoryPolicyDTO;
+      if (state.memoryOverview && updated) {
+        const idx = state.memoryOverview.agentPolicies.findIndex(
+          (p) => p.agentId === agentId,
+        );
+        if (idx >= 0) {
+          state.memoryOverview.agentPolicies[idx] = updated;
+        } else {
+          state.memoryOverview.agentPolicies.push(updated);
+        }
+      }
+      return updated;
+    } catch (err: any) {
+      if (state.memoryOverview && prevPolicies) {
+        state.memoryOverview.agentPolicies = prevPolicies;
+      }
+      state.errorMessage =
+        err?.message || "Failed to update agent memory policy";
+      state.memoryObservatoryError = state.errorMessage;
+      throw err;
+    }
+  }
+
+  async function fetchMemoryTopics(filters?: {
+    query?: string;
+    trustState?: TrustState | "all";
+    visibilityScope?: VisibilityScope | "all";
+  }): Promise<TopicWithClaimsDTO[]> {
+    state.memoryObservatoryLoading = true;
+    state.memoryObservatoryError = null;
+    try {
+      const params = new URLSearchParams();
+      if (filters?.query?.trim()) params.set("query", filters.query.trim());
+      if (filters?.trustState && filters.trustState !== "all") {
+        params.set("trustState", filters.trustState);
+      }
+      if (filters?.visibilityScope && filters.visibilityScope !== "all") {
+        params.set("visibilityScope", filters.visibilityScope);
+      }
+      const qs = params.toString();
+      const res = (await apiRequest(
+        `/api/v1/memory/topics${qs ? `?${qs}` : ""}`,
+      )) as { topics?: TopicWithClaimsDTO[] };
+      const topics = Array.isArray(res?.topics) ? res.topics : [];
+      state.memoryTopics = topics;
+      return topics;
+    } catch (err: any) {
+      state.memoryObservatoryError =
+        err?.message || "Failed to load memory topics";
+      return [];
+    } finally {
+      state.memoryObservatoryLoading = false;
+    }
+  }
+
+  async function fetchClaimDetail(
+    claimId: string,
+  ): Promise<ClaimDetailResponseDTO | null> {
+    state.memoryObservatoryError = null;
+    try {
+      const detail = (await apiRequest(
+        `/api/v1/memory/claims/${encodeURIComponent(claimId)}`,
+      )) as ClaimDetailResponseDTO;
+      state.selectedClaimDetail = detail;
+      return detail;
+    } catch (err: any) {
+      state.memoryObservatoryError =
+        err?.message || "Failed to load claim detail";
+      return null;
+    }
+  }
+
+  async function fetchLearningLog(
+    limit: number = 80,
+  ): Promise<LearningLogResponseDTO | null> {
+    try {
+      const log = (await apiRequest(
+        `/api/v1/memory/learning-log?limit=${limit}`,
+      )) as LearningLogResponseDTO;
+      if (log) {
+        state.memoryLearningLog = log;
+      }
+      return log;
+    } catch (err: any) {
+      state.memoryObservatoryError =
+        err?.message || "Failed to load learning activity";
+      return null;
+    }
+  }
+
+  async function fetchObservatoryGraph(
+    partitionBy?: MemoryGraphPartitionMode,
+  ): Promise<MemoryGraphViewResponseDTO | null> {
+    const mode = partitionBy ?? state.memoryGraphPreferences.partitionBy;
+    try {
+      const graph = (await apiRequest(
+        `/api/v1/memory/graph?partitionBy=${encodeURIComponent(mode)}`,
+      )) as MemoryGraphViewResponseDTO;
+      if (graph && Array.isArray(graph.claims)) {
+        state.memoryObservatoryGraph = graph;
+      }
+      return graph;
+    } catch (err: any) {
+      state.memoryObservatoryError =
+        err?.message || "Failed to load memory graph";
+      return null;
+    }
+  }
+
+  async function updateMemoryGraphPreferences(
+    patch: Partial<MemoryGraphPreferencesDTO>,
+  ): Promise<void> {
+    const prevPrefs = { ...state.memoryGraphPreferences };
+    const nextPrefs = { ...prevPrefs, ...patch };
+    state.memoryGraphPreferences = nextPrefs;
+    try {
+      await updateGlobalMemoryPolicy({ graphPreferences: nextPrefs });
+      if (patch.partitionBy && patch.partitionBy !== prevPrefs.partitionBy) {
+        await fetchObservatoryGraph(patch.partitionBy);
+      }
+    } catch (err) {
+      state.memoryGraphPreferences = prevPrefs;
+      throw err;
+    }
+  }
+
+  async function fetchMemoryTrash(): Promise<MemoryClaimDTO[]> {
+    try {
+      const res = (await apiRequest("/api/v1/memory/trash")) as {
+        items?: MemoryClaimDTO[];
+      };
+      const items = Array.isArray(res?.items) ? res.items : [];
+      state.memoryTrash = items;
+      return items;
+    } catch (err: any) {
+      state.memoryObservatoryError =
+        err?.message || "Failed to load memory trash";
+      return [];
+    }
+  }
+
+  async function loadObservatoryData(filters?: {
+    query?: string;
+    trustState?: TrustState | "all";
+    visibilityScope?: VisibilityScope | "all";
+  }): Promise<void> {
+    state.memoryObservatoryLoading = true;
+    state.memoryObservatoryError = null;
+    try {
+      await Promise.all([
+        fetchMemoryOverview(),
+        fetchMemoryTopics(filters),
+        fetchLearningLog(),
+        fetchObservatoryGraph(),
+        fetchMemoryTrash(),
+      ]);
+    } finally {
+      state.memoryObservatoryLoading = false;
+    }
+  }
+
+  async function submitClaimFeedback(
+    claimId: string,
+    action: "corroborate" | "contest",
+    note?: string,
+  ): Promise<MemoryClaimDTO | null> {
+    const res = (await apiRequest(
+      `/api/v1/memory/claims/${encodeURIComponent(claimId)}/feedback`,
+      {
         method: "POST",
-        body: JSON.stringify({ content, category, agentId }),
-      });
-      if (res?.id) newMemory.id = res.id;
+        body: JSON.stringify({ action, note }),
+      },
+    )) as { claim?: MemoryClaimDTO };
+    await Promise.all([
+      fetchMemoryOverview(),
+      fetchMemoryTopics(),
+      fetchObservatoryGraph(),
+      state.selectedClaimDetail?.claim.id === claimId
+        ? fetchClaimDetail(claimId)
+        : Promise.resolve(null),
+    ]);
+    return res?.claim ?? null;
+  }
+
+  async function updateClaimVisibility(
+    claimId: string,
+    visibilityScope: VisibilityScope,
+  ): Promise<MemoryClaimDTO | null> {
+    const prevTopics = state.memoryTopics.map((t) => ({
+      ...t,
+      claims: t.claims.map((c) => ({ ...c })),
+    }));
+    for (const topic of state.memoryTopics) {
+      const c = topic.claims.find((item) => item.id === claimId);
+      if (c) c.visibilityScope = visibilityScope;
+    }
+    try {
+      const res = (await apiRequest(
+        `/api/v1/memory/claims/${encodeURIComponent(claimId)}/visibility`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ visibilityScope }),
+        },
+      )) as { claim?: MemoryClaimDTO };
+      await Promise.all([
+        fetchMemoryTopics(),
+        fetchObservatoryGraph(),
+        state.selectedClaimDetail?.claim.id === claimId
+          ? fetchClaimDetail(claimId)
+          : Promise.resolve(null),
+      ]);
+      return res?.claim ?? null;
     } catch (err: any) {
-      state.memories = prevMemories;
-      state.errorMessage = err?.message || "Failed to save memory";
+      state.memoryTopics = prevTopics;
+      state.errorMessage =
+        err?.message || "Failed to update claim visibility scope";
+      state.memoryObservatoryError = state.errorMessage;
       throw err;
     }
   }
 
-  async function deleteMemory(id: string) {
-    const prevMemories = [...state.memories];
-    state.memories = state.memories.filter((m) => m.id !== id);
-    try {
-      await apiRequest(`/api/v1/memories/${id}`, { method: "DELETE" });
-    } catch (err: any) {
-      state.memories = prevMemories;
-      state.errorMessage = err?.message || "Failed to delete memory";
-      throw err;
+  async function forgetClaim(
+    claimId: string,
+    mode: "soft" | "hard",
+    confirmIrreversible: boolean = false,
+  ): Promise<void> {
+    await apiRequest(
+      `/api/v1/memory/claims/${encodeURIComponent(claimId)}/forget`,
+      {
+        method: "POST",
+        body: JSON.stringify({ mode, confirmIrreversible }),
+      },
+    );
+    if (state.selectedClaimDetail?.claim.id === claimId) {
+      state.selectedClaimDetail = null;
     }
+    await loadObservatoryData();
   }
 
-  async function clearAllMemories() {
-    const prevMemories = [...state.memories];
-    state.memories = [];
-    try {
-      await apiRequest("/api/v1/memories/clear", {
+  async function restoreSoftForgottenClaim(claimId: string): Promise<void> {
+    await apiRequest(
+      `/api/v1/memory/claims/${encodeURIComponent(claimId)}/restore`,
+      {
         method: "POST",
         body: "{}",
-      });
+      },
+    );
+    await loadObservatoryData();
+  }
+
+  async function forgetAllClaims(confirmIrreversible: boolean): Promise<void> {
+    await apiRequest("/api/v1/memory/forget-all", {
+      method: "POST",
+      body: JSON.stringify({ confirmIrreversible }),
+    });
+    state.selectedClaimDetail = null;
+    await loadObservatoryData();
+  }
+
+  async function exportVerifiedMemory(): Promise<Record<string, unknown>> {
+    return (await apiRequest("/api/v1/memory/export")) as Record<
+      string,
+      unknown
+    >;
+  }
+
+  async function restoreVerifiedMemory(
+    bundle: unknown,
+  ): Promise<{ restoredClaims: number; tombstonedSkipped: number }> {
+    const res = (await apiRequest("/api/v1/memory/restore", {
+      method: "POST",
+      body: JSON.stringify(bundle),
+    })) as { restoredClaims: number; tombstonedSkipped: number };
+    await loadObservatoryData();
+    return res;
+  }
+
+  let ingestProgressUnsub: (() => void) | null = null;
+  let ingestPollTimer: ReturnType<typeof setInterval> | null = null;
+
+  function stopIngestPoll() {
+    if (ingestPollTimer) {
+      clearInterval(ingestPollTimer);
+      ingestPollTimer = null;
+    }
+  }
+
+  function upsertBatchInList(batch: IngestionBatchDTO) {
+    const idx = state.ingestBatches.findIndex((b) => b.id === batch.id);
+    if (idx >= 0) {
+      state.ingestBatches[idx] = batch;
+    } else {
+      state.ingestBatches = [batch, ...state.ingestBatches].slice(0, 30);
+    }
+    if (state.activeIngestBatch?.id === batch.id) {
+      state.activeIngestBatch = batch;
+    }
+  }
+
+  function isTerminalBatchStatus(status: IngestionBatchDTO["status"]): boolean {
+    return (
+      status === "completed" ||
+      status === "completed_with_errors" ||
+      status === "cancelled"
+    );
+  }
+
+  function handleBatchUpdate(batch: IngestionBatchDTO) {
+    upsertBatchInList(batch);
+    if (isTerminalBatchStatus(batch.status)) {
+      stopIngestPoll();
+      void refreshIngestBatch(batch.id);
+      void loadIngestedSources();
+      void loadObservatoryData();
+    }
+  }
+
+  function initIngestProgressSync() {
+    if (
+      !ingestProgressUnsub &&
+      typeof window !== "undefined" &&
+      typeof window.desktopAPI?.memory?.onIngestionProgress === "function"
+    ) {
+      ingestProgressUnsub = window.desktopAPI.memory.onIngestionProgress(
+        (batch) => {
+          handleBatchUpdate(batch);
+        },
+      );
+    }
+  }
+
+  function clearIngestPreview() {
+    state.ingestPreview = null;
+    state.ingestError = null;
+  }
+
+  async function pickAndPreviewIngest(
+    mode: "files" | "directory",
+  ): Promise<IngestionPreviewResponseDTO | null> {
+    state.ingestError = null;
+    const memApi =
+      typeof window !== "undefined" ? window.desktopAPI?.memory : undefined;
+    if (!memApi) {
+      state.ingestError =
+        "Native file and folder selection requires the Electron desktop runtime.";
+      return null;
+    }
+    state.ingestLoading = true;
+    try {
+      const grant =
+        mode === "directory"
+          ? await memApi.pickIngestDirectory()
+          : await memApi.pickIngestFiles();
+      if (!grant || grant.canceled || !grant.grantId) {
+        return null;
+      }
+      const preview = (await apiRequest("/api/v1/memory/ingest/preview", {
+        method: "POST",
+        body: JSON.stringify({ grantId: grant.grantId }),
+      })) as IngestionPreviewResponseDTO;
+      state.ingestPreview = preview;
+      return preview;
     } catch (err: any) {
-      state.memories = prevMemories;
-      state.errorMessage = err?.message || "Failed to clear memories";
+      state.ingestError =
+        err?.message || "Failed to scan and preview selection";
+      return null;
+    } finally {
+      state.ingestLoading = false;
+    }
+  }
+
+  async function startIngestBatch(
+    options: {
+      agentId?: string | null;
+      visibilityScope?: "user_global" | "agent_scoped";
+      overrideSourceTombstone?: boolean;
+      externalProviderConsentConfirmed?: boolean;
+    } = {},
+  ): Promise<{
+    batch: IngestionBatchDTO;
+    documents: SourceDocumentDTO[];
+  } | null> {
+    if (!state.ingestPreview?.grantId) {
+      state.ingestError = "Select files or a folder before starting ingestion.";
+      return null;
+    }
+    initIngestProgressSync();
+    state.ingestError = null;
+    state.ingestLoading = true;
+    try {
+      const started = (await apiRequest("/api/v1/memory/ingest/start", {
+        method: "POST",
+        body: JSON.stringify({
+          grantId: state.ingestPreview.grantId,
+          agentId: options.agentId ?? null,
+          visibilityScope: options.visibilityScope ?? "user_global",
+          overrideSourceTombstone: Boolean(options.overrideSourceTombstone),
+          externalProviderConsentConfirmed:
+            options.externalProviderConsentConfirmed,
+        }),
+      })) as { batch: IngestionBatchDTO; documents: SourceDocumentDTO[] };
+
+      state.activeIngestBatch = started.batch;
+      state.activeIngestDocuments = started.documents || [];
+      upsertBatchInList(started.batch);
+      state.ingestPreview = null;
+
+      if (isTerminalBatchStatus(started.batch.status)) {
+        await Promise.all([loadIngestedSources(), loadObservatoryData()]);
+      } else {
+        stopIngestPoll();
+        const trackedId = started.batch.id;
+        ingestPollTimer = setInterval(() => {
+          void refreshIngestBatch(trackedId);
+        }, 1200);
+      }
+      return started;
+    } catch (err: any) {
+      state.ingestError = err?.message || "Failed to start ingestion batch";
+      return null;
+    } finally {
+      state.ingestLoading = false;
+    }
+  }
+
+  async function refreshIngestBatch(batchId: string): Promise<void> {
+    try {
+      const detail = (await apiRequest(
+        `/api/v1/memory/ingest/batches/${encodeURIComponent(batchId)}`,
+      )) as { batch: IngestionBatchDTO; documents: SourceDocumentDTO[] };
+      if (!detail?.batch) return;
+      state.activeIngestDocuments = detail.documents || [];
+      upsertBatchInList(detail.batch);
+      if (isTerminalBatchStatus(detail.batch.status)) {
+        stopIngestPoll();
+        await Promise.all([loadIngestedSources(), loadObservatoryData()]);
+      }
+    } catch (err: any) {
+      state.ingestError = err?.message || "Failed to refresh ingestion batch";
+    }
+  }
+
+  async function pauseIngestBatch(batchId: string): Promise<void> {
+    state.ingestError = null;
+    try {
+      const res = (await apiRequest(
+        `/api/v1/memory/ingest/batches/${encodeURIComponent(batchId)}/pause`,
+        {
+          method: "POST",
+          body: "{}",
+        },
+      )) as { batch: IngestionBatchDTO };
+      if (res?.batch) {
+        stopIngestPoll();
+        upsertBatchInList(res.batch);
+        await refreshIngestBatch(batchId);
+      }
+    } catch (err: any) {
+      state.ingestError = err?.message || "Failed to pause ingestion batch";
+    }
+  }
+
+  async function resumeIngestBatch(batchId: string): Promise<void> {
+    state.ingestError = null;
+    try {
+      const res = (await apiRequest(
+        `/api/v1/memory/ingest/batches/${encodeURIComponent(batchId)}/resume`,
+        {
+          method: "POST",
+          body: "{}",
+        },
+      )) as { batch: IngestionBatchDTO };
+      if (res?.batch) {
+        upsertBatchInList(res.batch);
+        if (isTerminalBatchStatus(res.batch.status)) {
+          await Promise.all([loadIngestedSources(), loadObservatoryData()]);
+        } else {
+          stopIngestPoll();
+          const trackedId = res.batch.id;
+          ingestPollTimer = setInterval(() => {
+            void refreshIngestBatch(trackedId);
+          }, 1200);
+        }
+      }
+    } catch (err: any) {
+      state.ingestError = err?.message || "Failed to resume ingestion batch";
+    }
+  }
+
+  async function cancelIngestBatch(batchId: string): Promise<void> {
+    state.ingestError = null;
+    try {
+      const res = (await apiRequest(
+        `/api/v1/memory/ingest/batches/${encodeURIComponent(batchId)}/cancel`,
+        {
+          method: "POST",
+          body: "{}",
+        },
+      )) as { batch: IngestionBatchDTO };
+      if (res?.batch) {
+        handleBatchUpdate(res.batch);
+      }
+    } catch (err: any) {
+      state.ingestError = err?.message || "Failed to cancel ingestion batch";
+    }
+  }
+
+  async function loadIngestBatches(
+    limit: number = 20,
+  ): Promise<IngestionBatchDTO[]> {
+    try {
+      const res = (await apiRequest(
+        `/api/v1/memory/ingest/batches?limit=${limit}`,
+      )) as { batches?: IngestionBatchDTO[] };
+      const batches = Array.isArray(res?.batches) ? res.batches : [];
+      state.ingestBatches = batches;
+      return batches;
+    } catch (err: any) {
+      state.ingestError = err?.message || "Failed to load ingestion batches";
+      return [];
+    }
+  }
+
+  async function loadIngestedSources(
+    includeForgotten: boolean = false,
+  ): Promise<SourceDocumentDTO[]> {
+    try {
+      const res = (await apiRequest(
+        `/api/v1/memory/sources?includeForgotten=${includeForgotten ? "true" : "false"}`,
+      )) as { sources?: SourceDocumentDTO[] };
+      const sources = Array.isArray(res?.sources) ? res.sources : [];
+      state.ingestedSources = sources;
+      return sources;
+    } catch (err: any) {
+      state.ingestError = err?.message || "Failed to load memory sources";
+      return [];
+    }
+  }
+
+  async function forgetIngestedSource(
+    documentId: string,
+    mode: "soft" | "hard",
+    confirmIrreversible: boolean = false,
+  ): Promise<ForgetSourceResponseDTO | null> {
+    state.ingestError = null;
+    const prevSources = [...state.ingestedSources];
+    try {
+      const res = (await apiRequest(
+        `/api/v1/memory/sources/${encodeURIComponent(documentId)}/forget`,
+        {
+          method: "POST",
+          body: JSON.stringify({ mode, confirmIrreversible }),
+        },
+      )) as ForgetSourceResponseDTO;
+      await Promise.all([loadIngestedSources(), loadObservatoryData()]);
+      return res;
+    } catch (err: any) {
+      state.ingestedSources = prevSources;
+      state.ingestError = err?.message || "Failed to forget source document";
       throw err;
     }
   }
@@ -2472,8 +3131,33 @@ export function useAppStore() {
     updateTool,
     executeTool,
     testConnection,
-    addMemory,
-    deleteMemory,
-    clearAllMemories,
+    fetchMemoryOverview,
+    updateGlobalMemoryPolicy,
+    updateAgentMemoryPolicy,
+    fetchMemoryTopics,
+    fetchClaimDetail,
+    fetchLearningLog,
+    fetchObservatoryGraph,
+    updateMemoryGraphPreferences,
+    fetchMemoryTrash,
+    loadObservatoryData,
+    submitClaimFeedback,
+    updateClaimVisibility,
+    forgetClaim,
+    restoreSoftForgottenClaim,
+    forgetAllClaims,
+    exportVerifiedMemory,
+    restoreVerifiedMemory,
+    initIngestProgressSync,
+    clearIngestPreview,
+    pickAndPreviewIngest,
+    startIngestBatch,
+    refreshIngestBatch,
+    pauseIngestBatch,
+    resumeIngestBatch,
+    cancelIngestBatch,
+    loadIngestBatches,
+    loadIngestedSources,
+    forgetIngestedSource,
   };
 }

@@ -28,6 +28,7 @@ import {
   type BlinkDiagnostic,
   type MenubarDockPosition,
   type MenubarDragInput,
+  type IngestionBatchDTO,
 } from "@vrm/platform-contracts";
 import {
   APP_METADATA,
@@ -57,6 +58,8 @@ import {
   onPlatformGlassModeChanged,
   disposePlatformGlass,
 } from "./platform-glass.js";
+
+const WINDOW_GLASS_RADIUS_DIP = 10;
 import {
   getFloatingMenubarDimensions,
   getNotchDimensionsForDock,
@@ -68,6 +71,9 @@ import {
   startEmbeddedAuthServer,
   disposeEmbeddedAuthServer,
 } from "./embedded-server.js";
+import { IngestGrantRegistry } from "./ingest-grant-registry.js";
+
+const ingestGrantRegistry = new IngestGrantRegistry();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -254,7 +260,7 @@ function applyThemeToWorkspaceWindows(
         win === menubarWindow
           ? workspaceState.menubarDock || "floating"
           : "floating";
-      applyPlatformGlass(win, resolved, 24, dock);
+      applyPlatformGlass(win, resolved, WINDOW_GLASS_RADIUS_DIP, dock);
     }
   }
 }
@@ -278,6 +284,15 @@ function broadcastStageConfig(): void {
       win.webContents.send(IPC_CHANNELS.STAGE_CONFIG_CHANGED, {
         ...avatarConfig,
       });
+    }
+  }
+}
+
+function broadcastIngestionProgress(batch: IngestionBatchDTO): void {
+  const allowed = [mainWindow, menubarWindow];
+  for (const win of allowed) {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send(IPC_CHANNELS.MEMORY_INGESTION_PROGRESS, batch);
     }
   }
 }
@@ -437,7 +452,11 @@ function createWorkspaceWindow(): BrowserWindow {
   mainWindow.once("ready-to-show", () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     workspaceState.panelVisible = true;
-    applyPlatformGlass(mainWindow, resolveWorkspaceGlassTheme(), 24);
+    applyPlatformGlass(
+      mainWindow,
+      resolveWorkspaceGlassTheme(),
+      WINDOW_GLASS_RADIUS_DIP,
+    );
     mainWindow.show();
     if (workspaceBounds.isMaximized) {
       mainWindow.maximize();
@@ -447,7 +466,11 @@ function createWorkspaceWindow(): BrowserWindow {
 
   mainWindow.on("show", () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      applyPlatformGlass(mainWindow, resolveWorkspaceGlassTheme(), 24);
+      applyPlatformGlass(
+        mainWindow,
+        resolveWorkspaceGlassTheme(),
+        WINDOW_GLASS_RADIUS_DIP,
+      );
     }
   });
 
@@ -461,7 +484,11 @@ function createWorkspaceWindow(): BrowserWindow {
 
   mainWindow.on("restore", () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      applyPlatformGlass(mainWindow, resolveWorkspaceGlassTheme(), 24);
+      applyPlatformGlass(
+        mainWindow,
+        resolveWorkspaceGlassTheme(),
+        WINDOW_GLASS_RADIUS_DIP,
+      );
     }
   });
 
@@ -482,7 +509,7 @@ function createWorkspaceWindow(): BrowserWindow {
   // Track normal bounds without overwriting during maximization
   mainWindow.on("resize", () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      updatePlatformGlassRegion(mainWindow, 24);
+      updatePlatformGlassRegion(mainWindow, WINDOW_GLASS_RADIUS_DIP);
       if (!mainWindow.isMaximized()) {
         const size = mainWindow.getSize();
         if (typeof size[0] === "number") workspaceBounds.width = size[0];
@@ -505,13 +532,13 @@ function createWorkspaceWindow(): BrowserWindow {
 
   mainWindow.on("maximize", () => {
     workspaceBounds.isMaximized = true;
-    updatePlatformGlassRegion(mainWindow, 24);
+    updatePlatformGlassRegion(mainWindow, WINDOW_GLASS_RADIUS_DIP);
     savePersistedConfig();
   });
 
   mainWindow.on("unmaximize", () => {
     workspaceBounds.isMaximized = false;
-    updatePlatformGlassRegion(mainWindow, 24);
+    updatePlatformGlassRegion(mainWindow, WINDOW_GLASS_RADIUS_DIP);
     savePersistedConfig();
   });
 
@@ -646,7 +673,7 @@ function createMenubarWindow(): BrowserWindow {
     applyPlatformGlass(
       menubarWindow,
       resolveWorkspaceGlassTheme(),
-      24,
+      WINDOW_GLASS_RADIUS_DIP,
       activeDock,
     );
     menubarWindow.webContents.send(IPC_CHANNELS.WORKSPACE_STATE_CHANGED, {
@@ -669,7 +696,7 @@ function createMenubarWindow(): BrowserWindow {
       applyPlatformGlass(
         menubarWindow,
         resolveWorkspaceGlassTheme(),
-        24,
+        WINDOW_GLASS_RADIUS_DIP,
         activeDock,
       );
     }
@@ -697,7 +724,11 @@ function createMenubarWindow(): BrowserWindow {
   menubarWindow.on("resize", () => {
     if (menubarWindow && !menubarWindow.isDestroyed()) {
       const activeDock = workspaceState.menubarDock || "floating";
-      updatePlatformGlassRegion(menubarWindow, 24, activeDock);
+      updatePlatformGlassRegion(
+        menubarWindow,
+        WINDOW_GLASS_RADIUS_DIP,
+        activeDock,
+      );
       if (activeDock === "floating") {
         const size = menubarWindow.getSize();
         if (typeof size[0] === "number" && !workspaceState.menubarCollapsed) {
@@ -929,7 +960,7 @@ function setMenubarCollapsed(collapsed: boolean): WorkspaceWindowState {
     applyPlatformGlass(
       menubarWindow,
       resolveWorkspaceGlassTheme(),
-      24,
+      WINDOW_GLASS_RADIUS_DIP,
       "floating",
     );
   }
@@ -1007,7 +1038,12 @@ function setMenubarDock(dock: MenubarDockPosition): WorkspaceWindowState {
     }
 
     menubarWindow.setBounds(nextBounds);
-    applyPlatformGlass(menubarWindow, resolveWorkspaceGlassTheme(), 24, dock);
+    applyPlatformGlass(
+      menubarWindow,
+      resolveWorkspaceGlassTheme(),
+      WINDOW_GLASS_RADIUS_DIP,
+      dock,
+    );
   }
 
   savePersistedConfig();
@@ -1058,7 +1094,7 @@ function dragMenubar(input: MenubarDragInput): WorkspaceWindowState {
     applyPlatformGlass(
       menubarWindow,
       resolveWorkspaceGlassTheme(),
-      24,
+      WINDOW_GLASS_RADIUS_DIP,
       result.dock,
     );
     savePersistedConfig();
@@ -1142,7 +1178,12 @@ function resetWorkspaceLayout(): WorkspaceWindowState {
         width: menubarW,
         height,
       });
-      applyPlatformGlass(mb, resolveWorkspaceGlassTheme(), 24, "floating");
+      applyPlatformGlass(
+        mb,
+        resolveWorkspaceGlassTheme(),
+        WINDOW_GLASS_RADIUS_DIP,
+        "floating",
+      );
       mb.showInactive();
       mb.moveTop();
       workspaceState.menubarVisible = true;
@@ -2010,6 +2051,79 @@ function registerIpcHandlers(): void {
     return { canceled: false, filePath, fileName };
   });
 
+  ipcMain.handle(IPC_CHANNELS.MEMORY_PICK_INGEST_FILES, async (event) => {
+    if (!validateIpcSender(event.sender, allowedWindows())) {
+      throw new Error("Unauthorized IPC sender");
+    }
+    const parent = mainWindow || stageWindow || undefined;
+    const res = await dialog.showOpenDialog(parent!, {
+      title: "Select Companion Knowledge Files",
+      filters: [
+        {
+          name: "Knowledge Documents (*.md, *.txt)",
+          extensions: ["md", "markdown", "txt"],
+        },
+        {
+          name: "All Supported Files",
+          extensions: [
+            "md",
+            "markdown",
+            "txt",
+            "json",
+            "csv",
+            "yaml",
+            "yml",
+            "log",
+            "py",
+            "png",
+            "jpg",
+            "jpeg",
+            "webp",
+            "gif",
+            "bmp",
+            "mp3",
+            "wav",
+            "ogg",
+            "m4a",
+            "webm",
+            "flac",
+            "aac",
+          ],
+        },
+      ],
+      properties: ["openFile", "multiSelections"],
+    });
+    if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
+      return {
+        canceled: true,
+        files: [],
+        skippedCount: 0,
+        skippedReasons: {},
+      };
+    }
+    return ingestGrantRegistry.createGrantFromFiles(res.filePaths);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.MEMORY_PICK_INGEST_DIRECTORY, async (event) => {
+    if (!validateIpcSender(event.sender, allowedWindows())) {
+      throw new Error("Unauthorized IPC sender");
+    }
+    const parent = mainWindow || stageWindow || undefined;
+    const res = await dialog.showOpenDialog(parent!, {
+      title: "Select Companion Knowledge Folder",
+      properties: ["openDirectory"],
+    });
+    if (res.canceled || !res.filePaths[0]) {
+      return {
+        canceled: true,
+        files: [],
+        skippedCount: 0,
+        skippedReasons: {},
+      };
+    }
+    return ingestGrantRegistry.createGrantFromDirectory(res.filePaths[0]);
+  });
+
   ipcMain.handle(
     IPC_CHANNELS.STAGE_REPORT_MODEL_STATUS,
     async (
@@ -2434,7 +2548,7 @@ function registerIpcHandlers(): void {
         ),
       };
       senderWin.setBounds(nextBounds);
-      updatePlatformGlassRegion(senderWin, 24);
+      updatePlatformGlassRegion(senderWin, WINDOW_GLASS_RADIUS_DIP);
       return nextBounds;
     },
   );
@@ -2453,7 +2567,10 @@ if (!gotSingleInstanceLock) {
   app.whenReady().then(async () => {
     configureSessionSecurity();
     await loadPersistedConfig();
-    await startEmbeddedAuthServer();
+    await startEmbeddedAuthServer({
+      ingestGrantReader: ingestGrantRegistry,
+      onIngestionProgress: broadcastIngestionProgress,
+    });
     registerIpcHandlers();
     createSystemTray();
     registerGlobalShortcuts();
@@ -2463,10 +2580,10 @@ if (!gotSingleInstanceLock) {
 
     // Refresh rounded glass regions automatically if monitor DPI/scaling changes
     screen.on("display-metrics-changed", () => {
-      updatePlatformGlassRegion(mainWindow, 24);
+      updatePlatformGlassRegion(mainWindow, WINDOW_GLASS_RADIUS_DIP);
       updatePlatformGlassRegion(
         menubarWindow,
-        24,
+        WINDOW_GLASS_RADIUS_DIP,
         workspaceState.menubarDock || "floating",
       );
     });

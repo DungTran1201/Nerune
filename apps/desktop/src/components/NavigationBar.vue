@@ -1072,7 +1072,7 @@ onUnmounted(() => {
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   border: none;
-  border-radius: var(--radius-window, 24px);
+  border-radius: var(--radius-window, 10px);
   box-shadow: var(--glass-shadow);
   display: flex;
   flex-direction: column;
@@ -1090,7 +1090,7 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   border: none;
-  border-radius: var(--radius-window, 24px);
+  border-radius: var(--radius-window, 10px);
   box-shadow: none;
 }
 

@@ -1,6 +1,8 @@
 import type {
   AgentProfile,
   AIProviderId,
+  AutonomousMemoryCapsuleDTO,
+  MemoryCapsule,
   MemoryItem,
   RuleItem,
   SkillItem,
@@ -8,6 +10,7 @@ import type {
   ToolItem,
 } from "@vrm/platform-contracts";
 import type { CompanionRepository } from "../companion-repository.js";
+import type { AutonomousRetrievalService } from "../memory/engine/autonomous-retrieval.service.js";
 import type { ToolExecutor } from "../tool-executor.js";
 
 export interface PreparedAgentContext {
@@ -18,6 +21,8 @@ export interface PreparedAgentContext {
   skills: SkillItem[];
   memories: MemoryItem[];
   candidateMemories: MemoryItem[];
+  memoryCapsule: MemoryCapsule | null;
+  autonomousCapsule: AutonomousMemoryCapsuleDTO | null;
   tools: ToolDefinition[];
   systemPrompt: string;
 }
@@ -62,24 +67,60 @@ export function resolveProviderAndModel(
   return { provider, model };
 }
 
+function mapDomainKindToLegacy(kind?: string): MemoryItem["category"] {
+  if (
+    kind === "preference" ||
+    kind === "fact" ||
+    kind === "habit" ||
+    kind === "interaction"
+  ) {
+    return kind;
+  }
+  return "fact";
+}
+
+function toCompatCapsule(cap: AutonomousMemoryCapsuleDTO): MemoryCapsule {
+  return {
+    compiledText: cap.compiledText,
+    selectedNeuronIds: cap.selectedClaimIds,
+    scoredNeurons: [],
+    synapses: [],
+    synapseSummaries: cap.synapseSummaries,
+    conflictWarnings: cap.conflictWarnings,
+    tokenEstimate: cap.tokenEstimate,
+    charCount: cap.charCount,
+    degradedModes: cap.degradedModes,
+  };
+}
+
 /**
- * Builds deterministic multi-layer system prompts and gathers active companion context.
+ * Builds deterministic multi-layer system prompts and compiles provider-independent
+ * Autonomous Memory capsules (`AMEM-08`, `ADR-0006`).
  */
 export class ContextComposerService {
+  private readonly retrieval: AutonomousRetrievalService;
+
   constructor(
     private readonly companionRepo: CompanionRepository,
     private readonly toolExecutor: ToolExecutor,
-  ) {}
+    retrievalOverride?: AutonomousRetrievalService,
+  ) {
+    this.retrieval =
+      retrievalOverride ?? companionRepo.autonomousMemory.retrieval;
+  }
 
   public prepareContext(
     userId: string,
     agent: AgentProfile,
     userMessage: string,
     options?: {
+      conversationId?: string;
+      incognito?: boolean;
       requestedModel?: unknown;
       requestedProvider?: unknown;
       memoryLimit?: number;
       candidateMemoryLimit?: number;
+      maxCapsuleChars?: number;
     },
   ): PreparedAgentContext {
     const { provider, model } = resolveProviderAndModel(
@@ -98,21 +139,36 @@ export class ContextComposerService {
 
     const retentionEnabled =
       agent.behaviorPreferences?.memoryRetention !== false;
-    const memories = retentionEnabled
-      ? this.companionRepo.searchRelevantMemories(
-          userId,
-          userMessage,
-          agent.id,
-          options?.memoryLimit ?? 4,
-        )
-      : [];
 
-    const candidateMemories = retentionEnabled
-      ? this.companionRepo.listMemories(userId, {
-          agentId: agent.id,
-          limit: options?.candidateMemoryLimit ?? 50,
-        })
-      : [];
+    const autonomousCapsule = this.retrieval.retrieve(userId, userMessage, {
+      agentId: agent.id,
+      conversationId: options?.conversationId,
+      topK: options?.memoryLimit ?? 8,
+      maxChars: options?.maxCapsuleChars ?? 1900,
+      incognito: options?.incognito,
+      memoryRetentionOverride: retentionEnabled,
+      includeCoreFallback: true,
+    });
+
+    const memoryCapsule =
+      !autonomousCapsule.blockedByPolicy && autonomousCapsule.compiledText
+        ? toCompatCapsule(autonomousCapsule)
+        : null;
+
+    const memories: MemoryItem[] = autonomousCapsule.blockedByPolicy
+      ? []
+      : autonomousCapsule.scoredClaims.map((sc) => ({
+          id: sc.claim.legacyMemoryId || sc.claim.id,
+          category: mapDomainKindToLegacy(sc.topic?.domainKind),
+          content: sc.claim.statement,
+          confidence: sc.claim.confidence,
+          lastRecalledAt: sc.claim.lastAccessedAt || undefined,
+          createdAt: sc.claim.createdAt,
+          agentId: sc.claim.learnedByAgentId || undefined,
+        }));
+
+    // AMEM-08 cleanup: never dump raw unranked memories into Python rank_and_compress
+    const candidateMemories: MemoryItem[] = [];
 
     const tools = this.resolveAgentToolDefinitions(userId, agent);
     const systemPrompt = this.composeSystemPrompt({
@@ -120,6 +176,7 @@ export class ContextComposerService {
       rules,
       skills,
       memories,
+      memoryCapsule,
       tools,
     });
 
@@ -131,6 +188,8 @@ export class ContextComposerService {
       skills,
       memories,
       candidateMemories,
+      memoryCapsule,
+      autonomousCapsule,
       tools,
       systemPrompt,
     };
@@ -173,6 +232,7 @@ export class ContextComposerService {
     rules: RuleItem[];
     skills: SkillItem[];
     memories: MemoryItem[];
+    memoryCapsule?: MemoryCapsule | null;
     tools: ToolDefinition[];
   }): string {
     const sections: string[] = [
@@ -198,7 +258,11 @@ export class ContextComposerService {
       sections.push(`Active Skills:\n${skillsText}`);
     }
 
-    if (input.memories.length > 0) {
+    if (input.memoryCapsule && input.memoryCapsule.compiledText) {
+      sections.push(
+        `Relevant Context from user's local memory vault:\n${input.memoryCapsule.compiledText}`,
+      );
+    } else if (input.memories.length > 0) {
       const memoryText = input.memories
         .map((m) => `- (${m.category}) ${m.content}`)
         .join("\n");
@@ -220,7 +284,7 @@ export class ContextComposerService {
         .join("\n");
 
       sections.push(
-        `Available Tools and Capabilities:\n${toolsText}\n\nInvoke tools only when clearly needed for the user's request or a meaningful desktop/avatar action; respond directly to simple greetings or everyday conversation without unnecessary tool round-trips. When calling a tool, use the provided structured tool schemas rather than inventing tool output.`,
+        `Available Tools and Capabilities:\n${toolsText}\n\nInvoke tools only when clearly needed for the user's request or a meaningful desktop/avatar action; respond directly to simple greetings or everyday conversation without unnecessary tool round-trips. If the user memory vault context above already answers the user's question about their preferences/identity, answer directly without redundant memory_recall calls; if you do call memory_recall once and it returns exhausted/empty, do not repeat the call. When calling a tool, use the provided structured tool schemas rather than inventing tool output.`,
       );
     }
 

@@ -1,701 +1,2301 @@
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { useAppStore } from "@vrm/app-core";
-import type { MemoryItem } from "@vrm/platform-contracts";
+import type {
+  MemoryClaimDTO,
+  MemoryGraphLabelDensity,
+  MemoryGraphPartitionMode,
+  MemorySynapseDTO,
+  SensitiveMemoryPolicy,
+  TopicDomainKind,
+  TrustState,
+  VisibilityScope,
+} from "@vrm/platform-contracts";
 import AppIcon from "../../components/AppIcon.vue";
+import MemoryIngestDrawer from "../components/MemoryIngestDrawer.vue";
+import NeuralGraphCanvas from "../components/NeuralGraphCanvas.vue";
+import {
+  buildClientPartitionRegions,
+  summarizeClaimLabel,
+} from "../utils/spatial-graph-layout";
 
 const store = useAppStore();
+
+type FlyoutMode = "claim" | "settings" | "ingest" | null;
+type SettingsTab = "layout" | "policy" | "sources" | "activity" | "trash";
+
+const flyoutMode = ref<FlyoutMode>(null);
+const activeSettingsTab = ref<SettingsTab>("layout");
+const filterDrawerOpen = ref(false);
+const collapsedRegions = ref<Record<string, boolean>>({});
+
 const searchQuery = ref("");
-const showAddModal = ref(false);
-const newContent = ref("");
-const newCategory = ref<MemoryItem["category"]>("fact");
-const newScope = ref<"global" | "agent">("global");
-const saveNotice = ref<string | null>(null);
-const errorMessage = ref<string | null>(null);
-const confirmingClearAll = ref(false);
-const confirmingDeleteId = ref<string | null>(null);
+const trustFilter = ref<TrustState | "all">("all");
+const visibilityFilter = ref<VisibilityScope | "all">("all");
+const domainFilter = ref<TopicDomainKind | "all">("all");
 
-const activeAgent = computed(() => {
+const noticeMessage = ref<string | null>(null);
+const localError = ref<string | null>(null);
+const confirmingHardForgetId = ref<string | null>(null);
+const confirmingHardForgetSourceId = ref<string | null>(null);
+const includeForgottenSources = ref(false);
+const confirmingForgetAll = ref(false);
+
+const exportedBundleJson = ref<string | null>(null);
+const exportedChecksum = ref<string | null>(null);
+const restoreInputJson = ref("");
+
+const listContainerRef = ref<HTMLElement | null>(null);
+
+const overview = computed(() => store.state.memoryOverview);
+const selectedDetail = computed(() => store.state.selectedClaimDetail);
+const learningLog = computed(() => store.state.memoryLearningLog);
+const graphView = computed(() => store.state.memoryObservatoryGraph);
+const trashItems = computed(() => store.state.memoryTrash);
+const graphPrefs = computed(() => store.state.memoryGraphPreferences);
+const ingestedSources = computed(() => store.state.ingestedSources);
+
+const agentNameMap = computed(() => {
+  const map: Record<string, string> = {};
+  for (const a of store.state.agents) {
+    map[a.id] = a.name;
+  }
+  return map;
+});
+
+const allActiveTopics = computed(() => {
+  if (graphView.value?.topics && graphView.value.topics.length > 0) {
+    return graphView.value.topics;
+  }
+  return store.state.memoryTopics.map((t) => ({
+    id: t.id,
+    userId: t.userId,
+    canonicalKey: t.canonicalKey,
+    label: t.label,
+    domainKind: t.domainKind,
+    needsConsolidation: t.needsConsolidation,
+    createdAt: t.createdAt,
+    updatedAt: t.updatedAt,
+  }));
+});
+
+const allActiveClaims = computed<MemoryClaimDTO[]>(() => {
+  if (graphView.value?.claims && graphView.value.claims.length > 0) {
+    return graphView.value.claims;
+  }
+  return store.state.memoryTopics.flatMap((t) => t.claims);
+});
+
+const allSynapses = computed<MemorySynapseDTO[]>(
+  () => graphView.value?.synapses || [],
+);
+
+const topicLookup = computed(() => {
+  return new Map(allActiveTopics.value.map((t) => [t.id, t]));
+});
+
+const filteredClaims = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase();
+  const tFilter = trustFilter.value;
+  const vFilter = visibilityFilter.value;
+  const dFilter = domainFilter.value;
+
+  return allActiveClaims.value.filter((c) => {
+    const topic = topicLookup.value.get(c.topicId);
+    if (tFilter !== "all" && c.trustState !== tFilter) return false;
+    if (vFilter !== "all" && c.visibilityScope !== vFilter) return false;
+    if (dFilter !== "all" && topic?.domainKind !== dFilter) return false;
+    if (!q) return true;
+    return (
+      c.statement.toLowerCase().includes(q) ||
+      (topic?.label.toLowerCase().includes(q) ?? false) ||
+      (topic?.canonicalKey.toLowerCase().includes(q) ?? false) ||
+      (c.subjectSlot ? c.subjectSlot.toLowerCase().includes(q) : false)
+    );
+  });
+});
+
+const partitionRegions = computed(() => {
+  const mode = graphPrefs.value.partitionBy;
+  const claimMap = new Map(filteredClaims.value.map((c) => [c.id, c]));
+  const baseRegions =
+    graphView.value?.regions &&
+    graphView.value.regions.length > 0 &&
+    graphView.value.partitionBy === mode
+      ? graphView.value.regions
+      : buildClientPartitionRegions(
+          allActiveTopics.value,
+          filteredClaims.value,
+          mode,
+          agentNameMap.value,
+        );
+
+  return baseRegions
+    .map((reg) => ({
+      ...reg,
+      claims: reg.claimIds
+        .map((id) => claimMap.get(id))
+        .filter((c): c is MemoryClaimDTO => Boolean(c)),
+    }))
+    .filter((reg) => reg.claims.length > 0);
+});
+
+const PARTITION_OPTIONS: Array<{
+  mode: MemoryGraphPartitionMode;
+  label: string;
+  desc: string;
+  icon: string;
+}> = [
+  {
+    mode: "topic",
+    label: "Topic (Default)",
+    desc: "Group by inferred memory topics",
+    icon: "tag",
+  },
+  {
+    mode: "content",
+    label: "Content Similarity",
+    desc: "Cluster semantically related statements",
+    icon: "brain",
+  },
+  {
+    mode: "type",
+    label: "Knowledge Type",
+    desc: "Fact, Preference, Constraint, Goal, Habit",
+    icon: "layers",
+  },
+  {
+    mode: "trust",
+    label: "Trust State",
+    desc: "Corroborated, Unverified, Contested",
+    icon: "shield",
+  },
+  {
+    mode: "visibility",
+    label: "Visibility Scope",
+    desc: "Global Recall, Agent Scoped, Hidden",
+    icon: "eye",
+  },
+  {
+    mode: "agent",
+    label: "Learned Agent",
+    desc: "Group by companion persona",
+    icon: "agents",
+  },
+];
+
+onMounted(() => {
+  if (store.state.isAuthenticated) {
+    store.initIngestProgressSync();
+    void store.loadObservatoryData();
+    void store.loadIngestedSources(includeForgottenSources.value);
+    void store.loadIngestBatches();
+  }
+});
+
+function showNotice(msg: string) {
+  noticeMessage.value = msg;
+  setTimeout(() => {
+    if (noticeMessage.value === msg) noticeMessage.value = null;
+  }, 3000);
+}
+
+function agentLabel(agentId: string | null): string {
+  if (!agentId) return "Global Scope";
+  return agentNameMap.value[agentId] || agentId;
+}
+
+function formatDate(iso: string | null | undefined): string {
+  if (!iso) return "Never";
+  try {
+    return new Date(iso).toLocaleString();
+  } catch {
+    return iso;
+  }
+}
+
+function claimShortLabel(claim: MemoryClaimDTO): string {
   return (
-    store.state.agents.find((a) => a.id === store.state.activeAgentId) ||
-    store.state.agents[0]
+    graphView.value?.shortLabels?.[claim.id] || summarizeClaimLabel(claim, 24)
   );
-});
+}
 
-const isMemoryRetentionDisabled = computed(() => {
-  return activeAgent.value?.behaviorPreferences?.memoryRetention === false;
-});
+function toggleRegionCollapse(key: string) {
+  collapsedRegions.value = {
+    ...collapsedRegions.value,
+    [key]: !collapsedRegions.value[key],
+  };
+}
 
-const filteredMemories = computed(() => {
-  const q = searchQuery.value.toLowerCase().trim();
-  if (!q) return store.state.memories;
-  return store.state.memories.filter(
-    (m) =>
-      m.content.toLowerCase().includes(q) ||
-      m.category.toLowerCase().includes(q) ||
-      (m.agentId && m.agentId.toLowerCase().includes(q)),
-  );
-});
+async function selectClaimAndSync(claimId: string) {
+  localError.value = null;
+  confirmingHardForgetId.value = null;
 
-function handleAddMemory() {
-  const content = newContent.value.trim();
-  if (!content) {
-    errorMessage.value = "Memory content cannot be empty";
+  // Ensure the group holding this claim is expanded in the Right Liquid Glass list
+  for (const reg of partitionRegions.value) {
+    if (reg.claims.some((c) => c.id === claimId)) {
+      if (collapsedRegions.value[reg.key]) {
+        collapsedRegions.value = {
+          ...collapsedRegions.value,
+          [reg.key]: false,
+        };
+      }
+      break;
+    }
+  }
+
+  flyoutMode.value = "claim";
+  await store.fetchClaimDetail(claimId);
+
+  await nextTick();
+  const container = listContainerRef.value;
+  if (container) {
+    const escaped = claimId.replace(/"/g, '\\"');
+    const cardEl = container.querySelector<HTMLElement>(
+      `[data-claim-id="${escaped}"]`,
+    );
+    cardEl?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }
+}
+
+function openSettingsFlyout(tab: SettingsTab = "layout") {
+  const sameTab =
+    flyoutMode.value === "settings" && activeSettingsTab.value === tab;
+  activeSettingsTab.value = tab;
+  flyoutMode.value = sameTab ? null : "settings";
+  if (tab === "sources" && !sameTab) {
+    void store.loadIngestedSources(includeForgottenSources.value);
+  }
+}
+
+function openIngestFlyout() {
+  flyoutMode.value = flyoutMode.value === "ingest" ? null : "ingest";
+}
+
+function closeFlyout() {
+  flyoutMode.value = null;
+}
+
+function handleSelectSynapse(syn: MemorySynapseDTO) {
+  const currentId = selectedDetail.value?.claim.id;
+  const targetId =
+    syn.sourceClaimId === currentId ? syn.targetClaimId : syn.sourceClaimId;
+  if (targetId) {
+    void selectClaimAndSync(targetId);
+  }
+}
+
+async function handlePartitionChange(mode: MemoryGraphPartitionMode) {
+  localError.value = null;
+  try {
+    await store.updateMemoryGraphPreferences({ partitionBy: mode });
+    showNotice(`3D space partitioned by ${mode}.`);
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to update graph partitioning";
+  }
+}
+
+async function handleLabelDensityChange(ev: Event) {
+  const density = (ev.target as HTMLSelectElement)
+    .value as MemoryGraphLabelDensity;
+  try {
+    await store.updateMemoryGraphPreferences({ labelDensity: density });
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to update label density";
+  }
+}
+
+async function handleToggleGraphFlag(
+  field: "showSynapses" | "showRegionHalos",
+  ev: Event,
+) {
+  const checked = (ev.target as HTMLInputElement).checked;
+  try {
+    await store.updateMemoryGraphPreferences({ [field]: checked });
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to update graph display setting";
+  }
+}
+
+async function handleToggleGlobalLearning(ev: Event) {
+  localError.value = null;
+  const checked = (ev.target as HTMLInputElement).checked;
+  try {
+    await store.updateGlobalMemoryPolicy({ globalLearningEnabled: checked });
+    showNotice(
+      checked
+        ? "Autonomous memory learning enabled."
+        : "Autonomous memory learning paused globally.",
+    );
+  } catch (err: any) {
+    localError.value =
+      err?.message || "Failed to update global learning policy";
+  }
+}
+
+async function handleToggleGlobalUsage(ev: Event) {
+  localError.value = null;
+  const checked = (ev.target as HTMLInputElement).checked;
+  try {
+    await store.updateGlobalMemoryPolicy({ globalMemoryUsageEnabled: checked });
+    showNotice(
+      checked
+        ? "Memory recall enabled in companion context."
+        : "Memory recall paused across all agents.",
+    );
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to update memory usage policy";
+  }
+}
+
+async function handleSensitivePolicyChange(ev: Event) {
+  localError.value = null;
+  const policy = (ev.target as HTMLSelectElement)
+    .value as SensitiveMemoryPolicy;
+  try {
+    await store.updateGlobalMemoryPolicy({ sensitiveMemoryPolicy: policy });
+    showNotice(`Sensitive memory policy set to "${policy}".`);
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to update sensitive policy";
+  }
+}
+
+async function handleToggleAgentPolicy(
+  agentId: string,
+  field: "memoryContextEnabled" | "memoryLearningEnabled",
+  ev: Event,
+) {
+  localError.value = null;
+  const checked = (ev.target as HTMLInputElement).checked;
+  try {
+    await store.updateAgentMemoryPolicy(agentId, { [field]: checked });
+    showNotice(`Updated policy for ${agentLabel(agentId)}.`);
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to update agent policy";
+  }
+}
+
+async function handleFeedback(
+  claimId: string,
+  action: "corroborate" | "contest",
+) {
+  localError.value = null;
+  try {
+    await store.submitClaimFeedback(claimId, action);
+    showNotice(
+      action === "corroborate"
+        ? "Claim corroborated by user."
+        : "Claim marked contested for verification.",
+    );
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to submit claim feedback";
+  }
+}
+
+async function handleToggleVisibility(claim: MemoryClaimDTO) {
+  localError.value = null;
+  const nextScope: VisibilityScope =
+    claim.visibilityScope === "user_private" ? "user_global" : "user_private";
+  try {
+    await store.updateClaimVisibility(claim.id, nextScope);
+    showNotice(
+      nextScope === "user_private"
+        ? "Claim hidden from agent recall (user_private)."
+        : "Claim restored to active user_global recall.",
+    );
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to update claim visibility";
+  }
+}
+
+async function handleSoftForget(claimId: string) {
+  localError.value = null;
+  try {
+    await store.forgetClaim(claimId, "soft", false);
+    confirmingHardForgetId.value = null;
+    if (selectedDetail.value?.claim.id === claimId) {
+      flyoutMode.value = null;
+    }
+    showNotice("Moved claim to Trash (30-day recovery window).");
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to soft-forget claim";
+  }
+}
+
+async function handleHardForget(claimId: string) {
+  localError.value = null;
+  try {
+    await store.forgetClaim(claimId, "hard", true);
+    confirmingHardForgetId.value = null;
+    if (selectedDetail.value?.claim.id === claimId) {
+      flyoutMode.value = null;
+    }
+    showNotice("Claim permanently purged with tombstone.");
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to permanently purge claim";
+  }
+}
+
+async function handleRestoreFromTrash(claimId: string) {
+  localError.value = null;
+  try {
+    await store.restoreSoftForgottenClaim(claimId);
+    showNotice("Claim restored from Trash and queued for re-indexing.");
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to restore claim from Trash";
+  }
+}
+
+async function handleForgetAll() {
+  localError.value = null;
+  try {
+    await store.forgetAllClaims(true);
+    confirmingForgetAll.value = false;
+    flyoutMode.value = null;
+    showNotice("All local memories purged with tombstones.");
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to purge all memories";
+  }
+}
+
+async function handleExportBackup() {
+  localError.value = null;
+  try {
+    const bundle = await store.exportVerifiedMemory();
+    exportedChecksum.value =
+      typeof bundle.checksumSha256 === "string" ? bundle.checksumSha256 : null;
+    exportedBundleJson.value = JSON.stringify(bundle, null, 2);
+    showNotice("Verified SHA-256 memory backup exported.");
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to export verified backup";
+  }
+}
+
+async function handleRestoreBackup() {
+  localError.value = null;
+  const raw = restoreInputJson.value.trim();
+  if (!raw) {
+    localError.value = "Paste a verified backup JSON payload first.";
     return;
   }
-  errorMessage.value = null;
-  const targetAgentId =
-    newScope.value === "agent" ? activeAgent.value?.id : undefined;
-
-  store.addMemory(content, newCategory.value, targetAgentId);
-  newContent.value = "";
-  showAddModal.value = false;
-  saveNotice.value = "Memory stored securely";
-  setTimeout(() => {
-    saveNotice.value = null;
-  }, 2500);
-}
-
-function requestDeleteMemory(id: string) {
-  confirmingDeleteId.value = id;
-}
-
-function cancelDeleteMemory() {
-  confirmingDeleteId.value = null;
-}
-
-function executeDeleteMemory(id: string) {
-  store.deleteMemory(id);
-  confirmingDeleteId.value = null;
-  saveNotice.value = "Memory deleted";
-  setTimeout(() => {
-    saveNotice.value = null;
-  }, 2000);
-}
-
-function openClearAllModal() {
-  confirmingClearAll.value = true;
-}
-
-function cancelClearAll() {
-  confirmingClearAll.value = false;
-}
-
-function executeClearAll() {
-  store.clearAllMemories();
-  confirmingClearAll.value = false;
-  saveNotice.value = "All memories cleared";
-  setTimeout(() => {
-    saveNotice.value = null;
-  }, 2000);
-}
-
-function formatDate(iso?: string): string {
-  if (!iso) return "";
   try {
-    return new Date(iso).toLocaleDateString();
-  } catch {
-    return "";
+    const parsed = JSON.parse(raw);
+    const res = await store.restoreVerifiedMemory(parsed);
+    restoreInputJson.value = "";
+    showNotice(
+      `Restore complete: ${res.restoredClaims} claim(s) restored, ${res.tombstonedSkipped} blocked by tombstone.`,
+    );
+  } catch (err: any) {
+    localError.value =
+      err?.message || "Backup checksum validation failed or invalid JSON.";
   }
 }
 
-function getAgentName(agentId?: string): string {
-  if (!agentId) return "Global";
-  const agent = store.state.agents.find((a) => a.id === agentId);
-  return agent ? agent.name : "Agent-Scoped";
+async function handleToggleIncludeForgottenSources(ev: Event) {
+  includeForgottenSources.value = (ev.target as HTMLInputElement).checked;
+  await store.loadIngestedSources(includeForgottenSources.value);
+}
+
+async function handleForgetSource(
+  documentId: string,
+  mode: "soft" | "hard",
+  confirmIrreversible: boolean,
+) {
+  localError.value = null;
+  try {
+    const res = await store.forgetIngestedSource(
+      documentId,
+      mode,
+      confirmIrreversible,
+    );
+    confirmingHardForgetSourceId.value = null;
+    await store.loadIngestedSources(includeForgottenSources.value);
+    if (res) {
+      showNotice(
+        mode === "hard"
+          ? `Hard-forgot source document (${res.purgedClaimsCount} purged, ${res.preservedClaimsCount} preserved).`
+          : `Soft-forgot source document (${res.preservedClaimsCount} independent claims preserved).`,
+      );
+    }
+  } catch (err: any) {
+    localError.value = err?.message || "Failed to forget source document";
+  }
 }
 </script>
 
 <template>
-  <div class="view-container">
-    <div class="section-header">
-      <div>
-        <h2>Memory & Privacy Vault</h2>
-        <p>
-          Inspect, manage, and audit personalized context remembered by your
-          companion.
-        </p>
-      </div>
-
-      <div class="header-actions">
-        <button
-          id="memory-add-btn"
-          class="btn-primary"
-          @click="showAddModal = !showAddModal"
-        >
-          {{ showAddModal ? "Close" : "+ New Memory" }}
-        </button>
-        <button
-          v-if="store.state.memories.length > 0"
-          id="memory-clear-all-btn"
-          class="btn-danger"
-          @click="openClearAllModal"
-        >
-          Clear All
-        </button>
-      </div>
-    </div>
-
-    <!-- User notices -->
-    <div v-if="saveNotice" class="feedback-banner success-banner">
-      {{ saveNotice }}
-    </div>
-    <div v-if="errorMessage" class="feedback-banner error-banner">
-      {{ errorMessage }}
-    </div>
-
-    <!-- Retention Paused Warning -->
-    <div v-if="isMemoryRetentionDisabled" class="retention-warning-card">
-      <div class="warning-icon">⚠️</div>
-      <div class="warning-text">
-        <h4>Memory Retention Paused</h4>
-        <p>
-          Memory retention is currently turned off for
-          <strong>{{ activeAgent?.name || "your active agent" }}</strong
-          >. Stored memories will not be retrieved or sent to AI model providers
-          during chat.
-        </p>
-      </div>
-    </div>
-
-    <!-- Truthful Privacy Banner (HR-8) -->
-    <div class="privacy-card">
-      <div class="privacy-icon"><AppIcon name="security" size="20" /></div>
-      <div class="privacy-text">
-        <h4>Local Storage & Transparent Provider Context</h4>
-        <p>
-          Memories are stored locally in your private SQLite database on this
-          computer. When chatting with a configured AI model provider (such as
-          Google Gemini, OpenAI, or Anthropic Claude), relevant retrieved
-          memories are included in the request context to personalize your
-          companion's responses. You can pause memory retention in Agent
-          settings or delete memories below at any time.
-        </p>
-      </div>
-    </div>
-
-    <!-- Clear All Confirmation Modal -->
-    <div v-if="confirmingClearAll" class="confirmation-modal-backdrop">
-      <div class="confirmation-modal">
-        <h3>Clear All Memories?</h3>
-        <p>
-          Are you sure you want to permanently erase all stored companion
-          memories? This action cannot be undone.
-        </p>
-        <div class="modal-actions">
-          <button class="btn-secondary" @click="cancelClearAll">Cancel</button>
-          <button
-            id="confirm-clear-all-btn"
-            class="btn-danger-confirm"
-            @click="executeClearAll"
-          >
-            Yes, Clear All Memories
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Add memory form -->
-    <div v-if="showAddModal" class="add-memory-card">
-      <h3>Add Explicit Memory</h3>
-      <div class="form-grid">
-        <div class="form-group">
-          <label>Category</label>
-          <select v-model="newCategory" class="custom-select">
-            <option value="preference">Preference</option>
-            <option value="fact">Fact</option>
-            <option value="habit">Habit</option>
-            <option value="interaction">Interaction</option>
-          </select>
-        </div>
-
-        <div class="form-group">
-          <label>Scope</label>
-          <select v-model="newScope" class="custom-select">
-            <option value="global">All Agents (Global)</option>
-            <option value="agent">
-              {{ activeAgent?.name || "Active Agent" }} Only
-            </option>
-          </select>
-        </div>
-
-        <div class="form-group full-width">
-          <label>Memory Statement</label>
-          <input
-            v-model="newContent"
-            class="custom-input"
-            placeholder="e.g. Prefers answers formatted with concise bullet points"
-            @keyup.enter="handleAddMemory"
-          />
-        </div>
-      </div>
-      <div class="modal-actions">
-        <button class="btn-primary" @click="handleAddMemory">
-          Save Memory
-        </button>
-      </div>
-    </div>
-
-    <!-- Search bar -->
-    <div class="search-bar">
-      <input
-        v-model="searchQuery"
-        type="search"
-        class="search-input"
-        placeholder="Filter memories by keyword, category, or scope..."
+  <div id="memory-spatial-stage" class="memory-spatial-viewport">
+    <!-- Layer 0: Full-Bleed Interactive 3D Neural Graph Space -->
+    <div class="spatial-canvas-backdrop">
+      <NeuralGraphCanvas
+        :topics="allActiveTopics"
+        :claims="filteredClaims"
+        :synapses="allSynapses"
+        :regions="graphView?.regions"
+        :short-labels="graphView?.shortLabels"
+        :partition-by="graphPrefs.partitionBy"
+        :label-density="graphPrefs.labelDensity"
+        :show-synapses="graphPrefs.showSynapses"
+        :show-region-halos="graphPrefs.showRegionHalos"
+        :selected-claim-id="selectedDetail?.claim.id || null"
+        @select-claim="selectClaimAndSync"
+        @select-synapse="handleSelectSynapse"
       />
     </div>
 
-    <!-- Memories List -->
-    <div class="memories-list">
-      <div v-if="filteredMemories.length === 0" class="empty-card">
-        <p>No memory records found.</p>
+    <!-- Top-Left Floating Status & Read-Only Pill (Beneath Camera Toolbar) -->
+    <div class="spatial-floating-badges">
+      <div id="readonly-observatory-notice" class="floating-badge">
+        <AppIcon name="shield" size="13" />
+        <span>Read-Only Observatory</span>
       </div>
-
-      <div v-for="mem in filteredMemories" :key="mem.id" class="memory-card">
-        <div class="memory-meta">
-          <span :class="['category-pill', mem.category]">{{
-            mem.category
-          }}</span>
-          <span class="scope-pill">{{ getAgentName(mem.agentId) }}</span>
-          <span class="date-tag">Created: {{ formatDate(mem.createdAt) }}</span>
-          <span v-if="mem.lastRecalledAt" class="recalled-tag">
-            Recalled: {{ formatDate(mem.lastRecalledAt) }}
-          </span>
-          <span class="confidence-tag">
-            Confidence: {{ Math.round(mem.confidence * 100) }}%
-          </span>
-        </div>
-
-        <p class="memory-content">{{ mem.content }}</p>
-
-        <div class="memory-footer">
-          <div
-            v-if="confirmingDeleteId === mem.id"
-            class="inline-confirm-actions"
-          >
-            <span class="confirm-prompt">Forget this memory?</span>
-            <button
-              class="btn-confirm-delete"
-              @click="executeDeleteMemory(mem.id)"
-            >
-              Confirm
-            </button>
-            <button class="btn-cancel-delete" @click="cancelDeleteMemory">
-              Cancel
-            </button>
-          </div>
-          <button
-            v-else
-            class="delete-btn"
-            @click="requestDeleteMemory(mem.id)"
-          >
-            Forget
-          </button>
-        </div>
+      <div class="floating-badge stats-chip">
+        <span
+          >{{ overview?.counts.topics ?? allActiveTopics.length }} Topics</span
+        >
+        <span>·</span>
+        <span
+          >{{
+            overview?.counts.activeClaims ?? filteredClaims.length
+          }}
+          Claims</span
+        >
+        <span>·</span>
+        <span>Partition: {{ graphPrefs.partitionBy }}</span>
+      </div>
+      <div v-if="noticeMessage" class="notice-banner">{{ noticeMessage }}</div>
+      <div
+        v-if="localError || store.state.memoryObservatoryError"
+        id="observatory-error"
+        class="error-banner"
+      >
+        <span>{{ localError || store.state.memoryObservatoryError }}</span>
+        <button
+          type="button"
+          class="ctrl-btn btn-surface"
+          @click="store.loadObservatoryData()"
+        >
+          <AppIcon name="refresh" size="13" />
+          <span>Retry</span>
+        </button>
       </div>
     </div>
+
+    <!-- Layer 2: Left-Expanding Liquid Glass Flyout Drawer (Claim Detail OR Settings) -->
+    <aside
+      v-if="flyoutMode !== null"
+      id="left-flyout-drawer"
+      class="left-flyout-glass"
+      aria-label="Expanded Memory Drawer"
+    >
+      <!-- 2A. Selected Neural Detail & Safe Governance Actions -->
+      <section
+        v-if="flyoutMode === 'claim' && selectedDetail"
+        id="claim-inspector-panel"
+        class="flyout-body"
+      >
+        <header class="flyout-header">
+          <div class="flyout-title-stack">
+            <span class="domain-pill">
+              {{ selectedDetail.topic?.label || "Memory Claim" }}
+            </span>
+            <h3>Neural Node Details</h3>
+          </div>
+          <button
+            id="close-claim-inspector-btn"
+            type="button"
+            class="ctrl-btn btn-icon-only"
+            title="Close Detail Window"
+            aria-label="Close Neural Detail Window"
+            @click="closeFlyout"
+          >
+            <AppIcon name="close" size="15" />
+          </button>
+        </header>
+
+        <div class="flyout-scroll">
+          <p class="inspector-statement">
+            {{ selectedDetail.claim.statement }}
+          </p>
+
+          <div class="inspector-meta-grid">
+            <div>
+              <strong>Trust:</strong>
+              <span :class="['trust-pill', selectedDetail.claim.trustState]">
+                {{ selectedDetail.claim.trustState }}
+              </span>
+            </div>
+            <div>
+              <strong>Scope:</strong>
+              <span>{{ selectedDetail.claim.visibilityScope }}</span>
+            </div>
+            <div>
+              <strong>Provenance:</strong>
+              <span>{{ selectedDetail.claim.provenanceSource }}</span>
+            </div>
+            <div>
+              <strong>Confidence:</strong>
+              <span
+                >{{ Math.round(selectedDetail.claim.confidence * 100) }}%</span
+              >
+            </div>
+            <div>
+              <strong>Agent:</strong>
+              <span>{{
+                agentLabel(selectedDetail.claim.learnedByAgentId)
+              }}</span>
+            </div>
+            <div>
+              <strong>Updated:</strong>
+              <span>{{ formatDate(selectedDetail.claim.updatedAt) }}</span>
+            </div>
+          </div>
+
+          <!-- Prominent Functional Action Buttons with Basic Icons -->
+          <div class="flyout-actions-panel">
+            <h4>Neural Governance Actions</h4>
+            <div class="action-buttons-grid">
+              <button
+                type="button"
+                class="ctrl-btn btn-confirm corroborate-btn"
+                aria-label="Corroborate Claim"
+                @click="handleFeedback(selectedDetail.claim.id, 'corroborate')"
+              >
+                <AppIcon name="check-circle" size="14" />
+                <span>Corroborate</span>
+              </button>
+              <button
+                type="button"
+                class="ctrl-btn btn-contest"
+                aria-label="Contest Claim"
+                @click="handleFeedback(selectedDetail.claim.id, 'contest')"
+              >
+                <AppIcon name="alert" size="14" />
+                <span>Contest</span>
+              </button>
+              <button
+                type="button"
+                class="ctrl-btn btn-visibility toggle-visibility-btn"
+                aria-label="Toggle Visibility Scope"
+                @click="handleToggleVisibility(selectedDetail.claim)"
+              >
+                <AppIcon
+                  :name="
+                    selectedDetail.claim.visibilityScope === 'user_private'
+                      ? 'eye'
+                      : 'eye-off'
+                  "
+                  size="14"
+                />
+                <span>
+                  {{
+                    selectedDetail.claim.visibilityScope === "user_private"
+                      ? "Unhide"
+                      : "Hide"
+                  }}
+                </span>
+              </button>
+              <button
+                type="button"
+                class="ctrl-btn btn-soft-forget soft-forget-btn"
+                aria-label="Move Claim to Trash"
+                @click="handleSoftForget(selectedDetail.claim.id)"
+              >
+                <AppIcon name="archive" size="14" />
+                <span>Soft Forget</span>
+              </button>
+            </div>
+
+            <div
+              v-if="confirmingHardForgetId === selectedDetail.claim.id"
+              class="inline-confirm-bar"
+            >
+              <span class="confirm-prompt">
+                Irreversible purge + tombstone?
+              </span>
+              <div class="inline-confirm-btns">
+                <button
+                  type="button"
+                  class="ctrl-btn btn-danger btn-confirm-forget"
+                  aria-label="Confirm Permanent Purge"
+                  @click="handleHardForget(selectedDetail.claim.id)"
+                >
+                  <AppIcon name="flame" size="14" />
+                  <span>Confirm Purge</span>
+                </button>
+                <button
+                  type="button"
+                  class="ctrl-btn btn-surface btn-cancel-delete"
+                  aria-label="Cancel Permanent Purge"
+                  @click="confirmingHardForgetId = null"
+                >
+                  <AppIcon name="close" size="14" />
+                  <span>Cancel</span>
+                </button>
+              </div>
+            </div>
+            <button
+              v-else
+              type="button"
+              class="ctrl-btn btn-danger hard-forget-btn full-width-action"
+              aria-label="Hard Forget Claim Permanently"
+              @click="confirmingHardForgetId = selectedDetail.claim.id"
+            >
+              <AppIcon name="flame" size="14" />
+              <span>Hard Forget Permanently</span>
+            </button>
+          </div>
+
+          <div class="inspector-section">
+            <h4>Evidence Excerpts ({{ selectedDetail.evidence.length }})</h4>
+            <div
+              v-for="ev in selectedDetail.evidence"
+              :key="ev.id"
+              class="sub-card"
+            >
+              <div class="sub-card-meta">
+                <span>
+                  {{ ev.actor }} · {{ ev.stance }} ·
+                  {{ ev.provenanceSource }}
+                </span>
+                <span>{{ formatDate(ev.capturedAt) }}</span>
+              </div>
+              <p v-if="ev.sourceLocator" class="text-xs mono">
+                Source: {{ ev.sourceLocator }}
+              </p>
+              <p class="sub-card-body">{{ ev.excerpt }}</p>
+            </div>
+          </div>
+
+          <div class="inspector-section">
+            <h4>Version History ({{ selectedDetail.versions.length }})</h4>
+            <div
+              v-for="ver in selectedDetail.versions"
+              :key="ver.id"
+              class="sub-card"
+            >
+              <span class="mono">
+                v{{ ver.versionNumber }} · {{ ver.trustStateSnapshot }} ·
+                {{ ver.changeReason }}
+              </span>
+              <p class="sub-card-body">{{ ver.statementSnapshot }}</p>
+            </div>
+          </div>
+
+          <div class="inspector-section">
+            <h4>Connected Synapses ({{ selectedDetail.synapses.length }})</h4>
+            <div v-if="selectedDetail.synapses.length === 0" class="empty-mini">
+              No linked synapses on this node.
+            </div>
+            <button
+              v-for="syn in selectedDetail.synapses"
+              :key="syn.id"
+              type="button"
+              class="synapse-jump-btn"
+              @click="handleSelectSynapse(syn)"
+            >
+              <span class="mono">
+                {{ syn.relType }} ({{ Math.round(syn.weight * 100) }}%)
+              </span>
+              <AppIcon name="chevron-right" size="14" />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2B. Left-Expanding Document & Folder Ingestion Drawer -->
+      <MemoryIngestDrawer
+        v-else-if="flyoutMode === 'ingest'"
+        @close="closeFlyout"
+        @notice="showNotice"
+      />
+
+      <!-- 2C. Left-Expanding Settings & Console Flyout -->
+      <section
+        v-else-if="flyoutMode === 'settings'"
+        id="settings-flyout-panel"
+        class="flyout-body"
+      >
+        <header class="flyout-header">
+          <div class="flyout-title-stack">
+            <span class="storage-pill mono">
+              {{ overview?.storageMode || "local_sqlite_wal" }}
+            </span>
+            <h3>Neural Graph &amp; Memory Settings</h3>
+          </div>
+          <button
+            id="close-settings-flyout-btn"
+            type="button"
+            class="ctrl-btn btn-icon-only"
+            title="Close Settings"
+            aria-label="Close Settings Window"
+            @click="closeFlyout"
+          >
+            <AppIcon name="close" size="15" />
+          </button>
+        </header>
+
+        <div class="settings-subtabs" role="tablist">
+          <button
+            id="settings-tab-layout"
+            type="button"
+            :class="[
+              'ctrl-btn',
+              activeSettingsTab === 'layout' ? 'btn-active-tab' : 'btn-surface',
+            ]"
+            @click="activeSettingsTab = 'layout'"
+          >
+            <AppIcon name="layers" size="13" />
+            <span>3D Space</span>
+          </button>
+          <button
+            id="settings-tab-policy"
+            type="button"
+            :class="[
+              'ctrl-btn',
+              activeSettingsTab === 'policy' ? 'btn-active-tab' : 'btn-surface',
+            ]"
+            @click="activeSettingsTab = 'policy'"
+          >
+            <AppIcon name="shield" size="13" />
+            <span>Policies</span>
+          </button>
+          <button
+            id="settings-tab-sources"
+            type="button"
+            :class="[
+              'ctrl-btn',
+              activeSettingsTab === 'sources'
+                ? 'btn-active-tab'
+                : 'btn-surface',
+            ]"
+            @click="openSettingsFlyout('sources')"
+          >
+            <AppIcon name="file-text" size="13" />
+            <span>Sources ({{ ingestedSources.length }})</span>
+          </button>
+          <button
+            id="settings-tab-activity"
+            type="button"
+            :class="[
+              'ctrl-btn',
+              activeSettingsTab === 'activity'
+                ? 'btn-active-tab'
+                : 'btn-surface',
+            ]"
+            @click="activeSettingsTab = 'activity'"
+          >
+            <AppIcon name="activity" size="13" />
+            <span>Activity</span>
+          </button>
+          <button
+            id="settings-tab-trash"
+            type="button"
+            :class="[
+              'ctrl-btn',
+              activeSettingsTab === 'trash' ? 'btn-active-tab' : 'btn-surface',
+            ]"
+            @click="activeSettingsTab = 'trash'"
+          >
+            <AppIcon name="trash" size="13" />
+            <span>Trash ({{ trashItems.length }})</span>
+          </button>
+        </div>
+
+        <div class="flyout-scroll">
+          <!-- Sub-tab 1: 3D Space Partitioning & Display -->
+          <div v-if="activeSettingsTab === 'layout'" class="settings-stack">
+            <div class="inspector-section no-top-border">
+              <h4>Spatial Partitioning (Cluster Regions By)</h4>
+              <div id="partition-mode-grid" class="partition-grid">
+                <button
+                  v-for="opt in PARTITION_OPTIONS"
+                  :key="opt.mode"
+                  :id="`partition-opt-${opt.mode}`"
+                  type="button"
+                  :class="[
+                    'partition-option-btn',
+                    { active: graphPrefs.partitionBy === opt.mode },
+                  ]"
+                  @click="handlePartitionChange(opt.mode)"
+                >
+                  <div class="part-opt-top">
+                    <AppIcon :name="opt.icon" size="14" />
+                    <span>{{ opt.label }}</span>
+                  </div>
+                  <span class="part-opt-desc">{{ opt.desc }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="inspector-section">
+              <h4>3D Readability &amp; Visuals</h4>
+              <label class="policy-select-wrap">
+                <span>Concise Node Labels:</span>
+                <select
+                  id="select-label-density"
+                  class="filter-select"
+                  :value="graphPrefs.labelDensity"
+                  @change="handleLabelDensityChange"
+                >
+                  <option value="focused">Focused Hubs + Selection</option>
+                  <option value="balanced">Balanced (Top 18)</option>
+                  <option value="all">Show All Concise Labels</option>
+                </select>
+              </label>
+              <label class="policy-toggle">
+                <input
+                  id="toggle-show-synapses"
+                  type="checkbox"
+                  :checked="graphPrefs.showSynapses"
+                  @change="handleToggleGraphFlag('showSynapses', $event)"
+                />
+                <span>Render Synapse Connections</span>
+              </label>
+              <label class="policy-toggle">
+                <input
+                  id="toggle-show-halos"
+                  type="checkbox"
+                  :checked="graphPrefs.showRegionHalos"
+                  @change="handleToggleGraphFlag('showRegionHalos', $event)"
+                />
+                <span>Render Partition Zone Halos</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Sub-tab 2: 5-Setting Privacy Matrix -->
+          <div
+            v-else-if="activeSettingsTab === 'policy'"
+            id="area-overview"
+            class="settings-stack"
+          >
+            <div v-if="overview?.profile" class="policy-matrix-card">
+              <h4>Global Privacy &amp; Learning Controls</h4>
+              <label class="policy-toggle">
+                <input
+                  id="toggle-global-learning"
+                  type="checkbox"
+                  :checked="overview.profile.globalLearningEnabled"
+                  @change="handleToggleGlobalLearning"
+                />
+                <span>Global Autonomous Learning</span>
+              </label>
+              <label class="policy-toggle">
+                <input
+                  id="toggle-global-usage"
+                  type="checkbox"
+                  :checked="overview.profile.globalMemoryUsageEnabled"
+                  @change="handleToggleGlobalUsage"
+                />
+                <span>Global Context Usage (Recall)</span>
+              </label>
+              <label class="policy-select-wrap">
+                <span>Sensitive Memory Policy:</span>
+                <select
+                  id="select-sensitive-policy"
+                  class="filter-select"
+                  :value="overview.profile.sensitiveMemoryPolicy"
+                  @change="handleSensitivePolicyChange"
+                >
+                  <option value="redact">Redact PII</option>
+                  <option value="block">Block Sensitive</option>
+                  <option value="allow_with_consent">Allow With Consent</option>
+                </select>
+              </label>
+            </div>
+
+            <div
+              v-if="
+                overview?.agentPolicies && overview.agentPolicies.length > 0
+              "
+              class="inspector-section"
+            >
+              <h4>Per-Agent Overrides</h4>
+              <div class="agent-policies-grid">
+                <div
+                  v-for="ap in overview.agentPolicies"
+                  :key="ap.agentId"
+                  class="agent-policy-item"
+                >
+                  <span class="agent-policy-name">
+                    {{ agentLabel(ap.agentId) }}
+                  </span>
+                  <div class="agent-policy-toggles">
+                    <label class="policy-toggle small">
+                      <input
+                        type="checkbox"
+                        :checked="ap.memoryContextEnabled"
+                        @change="
+                          handleToggleAgentPolicy(
+                            ap.agentId,
+                            'memoryContextEnabled',
+                            $event,
+                          )
+                        "
+                      />
+                      <span>Recall</span>
+                    </label>
+                    <label class="policy-toggle small">
+                      <input
+                        type="checkbox"
+                        :checked="ap.memoryLearningEnabled"
+                        @change="
+                          handleToggleAgentPolicy(
+                            ap.agentId,
+                            'memoryLearningEnabled',
+                            $event,
+                          )
+                        "
+                      />
+                      <span>Learn</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-tab: Ingested Source Documents Governance -->
+          <div
+            v-else-if="activeSettingsTab === 'sources'"
+            id="area-ingested-sources"
+            class="settings-stack"
+          >
+            <div class="inspector-section no-top-border">
+              <div class="source-header-row">
+                <h4>Ingested Sources ({{ ingestedSources.length }})</h4>
+                <button
+                  type="button"
+                  class="ctrl-btn btn-surface"
+                  aria-label="Open Upload Documents Drawer"
+                  @click="openIngestFlyout()"
+                >
+                  <AppIcon name="upload" size="13" />
+                  <span>Upload</span>
+                </button>
+              </div>
+              <label class="policy-toggle">
+                <input
+                  type="checkbox"
+                  :checked="includeForgottenSources"
+                  @change="handleToggleIncludeForgottenSources"
+                />
+                <span>Include soft-forgotten sources</span>
+              </label>
+
+              <div v-if="ingestedSources.length === 0" class="empty-mini">
+                No ingested document sources yet.
+              </div>
+              <div v-else class="log-list">
+                <div
+                  v-for="src in ingestedSources"
+                  :key="src.id"
+                  class="sub-card"
+                >
+                  <div class="sub-card-meta">
+                    <span class="mono">{{ src.displayName }}</span>
+                    <span class="event-pill">{{ src.status }}</span>
+                  </div>
+                  <span class="text-xs mono">{{ src.relativePath }}</span>
+                  <p v-if="src.extractedSummary" class="sub-card-body">
+                    {{ src.extractedSummary }}
+                  </p>
+                  <span class="date-tag">
+                    {{ formatDate(src.lastIngestedAt || src.createdAt) }}
+                  </span>
+                  <div v-if="src.status !== 'purged'" class="trash-actions-row">
+                    <button
+                      v-if="src.status !== 'soft_forgotten'"
+                      type="button"
+                      class="ctrl-btn btn-surface"
+                      @click="handleForgetSource(src.id, 'soft', false)"
+                    >
+                      <AppIcon name="archive" size="13" />
+                      <span>Soft Forget Source</span>
+                    </button>
+                    <div
+                      v-if="confirmingHardForgetSourceId === src.id"
+                      class="inline-confirm-btns"
+                    >
+                      <button
+                        type="button"
+                        class="ctrl-btn btn-danger"
+                        @click="handleForgetSource(src.id, 'hard', true)"
+                      >
+                        <AppIcon name="flame" size="13" />
+                        <span>Confirm Hard Purge</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="ctrl-btn btn-surface"
+                        @click="confirmingHardForgetSourceId = null"
+                      >
+                        <span>Cancel</span>
+                      </button>
+                    </div>
+                    <button
+                      v-else
+                      type="button"
+                      class="ctrl-btn btn-danger"
+                      @click="confirmingHardForgetSourceId = src.id"
+                    >
+                      <AppIcon name="flame" size="13" />
+                      <span>Hard Forget Source</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-tab 3: Learning Log & Working Memory -->
+          <div
+            v-else-if="activeSettingsTab === 'activity'"
+            id="area-learning-log"
+            class="settings-stack"
+          >
+            <div class="inspector-section no-top-border">
+              <h4>Working Memory (Session &amp; 24h TTL)</h4>
+              <div
+                v-if="!learningLog || learningLog.workingMemory.length === 0"
+                class="empty-mini"
+              >
+                No active working memory notes right now.
+              </div>
+              <div v-else class="log-list">
+                <div
+                  v-for="wm in learningLog.workingMemory"
+                  :key="wm.id"
+                  class="sub-card"
+                >
+                  <span class="domain-pill">{{ wm.scopeKind }}</span>
+                  <p class="sub-card-body">{{ wm.content }}</p>
+                  <span class="date-tag">
+                    Expires: {{ formatDate(wm.ttlExpiresAt) }}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div class="inspector-section">
+              <h4>
+                Learning Events
+                <span v-if="learningLog" class="mono text-xs">
+                  (Pending {{ learningLog.jobStats.pending }} · Done
+                  {{ learningLog.jobStats.completed }})
+                </span>
+              </h4>
+              <div
+                v-if="!learningLog || learningLog.events.length === 0"
+                class="empty-mini"
+              >
+                No autonomous learning events recorded yet.
+              </div>
+              <div v-else class="log-list">
+                <div
+                  v-for="ev in learningLog.events"
+                  :key="ev.id"
+                  class="sub-card"
+                >
+                  <span class="event-pill">{{ ev.eventType }}</span>
+                  <p class="sub-card-body">{{ ev.summary }}</p>
+                  <span class="date-tag">{{ formatDate(ev.createdAt) }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-tab 4: Trash & Verified SHA-256 Backup -->
+          <div
+            v-else-if="activeSettingsTab === 'trash'"
+            id="area-trash"
+            class="settings-stack"
+          >
+            <div class="inspector-section no-top-border">
+              <h4>Trash Center (Soft-Forgotten Claims)</h4>
+              <div v-if="trashItems.length === 0" class="empty-mini">
+                Trash is empty.
+              </div>
+              <div v-else class="log-list">
+                <div v-for="item in trashItems" :key="item.id" class="sub-card">
+                  <p class="sub-card-body">{{ item.statement }}</p>
+                  <div class="trash-actions-row">
+                    <button
+                      type="button"
+                      class="ctrl-btn btn-confirm restore-trash-btn"
+                      @click="handleRestoreFromTrash(item.id)"
+                    >
+                      <AppIcon name="rotate-ccw" size="13" />
+                      <span>Restore</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="ctrl-btn btn-danger"
+                      @click="handleHardForget(item.id)"
+                    >
+                      <AppIcon name="flame" size="13" />
+                      <span>Purge Forever</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="inspector-section">
+              <h4>Verified Backup &amp; Global Purge</h4>
+              <div class="backup-btn-row">
+                <button
+                  id="export-backup-btn"
+                  type="button"
+                  class="ctrl-btn btn-surface"
+                  @click="handleExportBackup"
+                >
+                  <AppIcon name="download" size="14" />
+                  <span>Export SHA-256 JSON</span>
+                </button>
+
+                <div v-if="confirmingForgetAll" class="inline-confirm-btns">
+                  <button
+                    id="confirm-forget-all-btn"
+                    type="button"
+                    class="ctrl-btn btn-danger"
+                    @click="handleForgetAll"
+                  >
+                    <AppIcon name="flame" size="14" />
+                    <span>Confirm Purge All</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="ctrl-btn btn-surface"
+                    @click="confirmingForgetAll = false"
+                  >
+                    <span>Cancel</span>
+                  </button>
+                </div>
+                <button
+                  v-else
+                  id="forget-all-btn"
+                  type="button"
+                  class="ctrl-btn btn-danger"
+                  @click="confirmingForgetAll = true"
+                >
+                  <AppIcon name="trash" size="14" />
+                  <span>Forget All Memories</span>
+                </button>
+              </div>
+
+              <div v-if="exportedBundleJson" class="backup-preview">
+                <p v-if="exportedChecksum" class="mono text-xs">
+                  SHA-256: {{ exportedChecksum }}
+                </p>
+                <textarea
+                  id="exported-backup-textarea"
+                  readonly
+                  rows="4"
+                  class="backup-textarea mono"
+                  :value="exportedBundleJson"
+                />
+              </div>
+
+              <div class="restore-box">
+                <label for="restore-backup-textarea">
+                  Restore Verified Backup JSON (Blocked by Hard-Forget
+                  Tombstones):
+                </label>
+                <textarea
+                  id="restore-backup-textarea"
+                  v-model="restoreInputJson"
+                  rows="3"
+                  class="backup-textarea mono"
+                  placeholder="Paste verified SHA-256 bundle JSON here..."
+                />
+                <button
+                  id="restore-backup-btn"
+                  type="button"
+                  class="ctrl-btn btn-info"
+                  @click="handleRestoreBackup"
+                >
+                  <AppIcon name="upload" size="14" />
+                  <span>Verify Checksum &amp; Restore</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Layer 1: Right-Docked Liquid Glass Navigator Panel -->
+    <aside
+      id="right-liquid-glass-rail"
+      class="right-liquid-glass"
+      aria-label="Neural Memory Navigator"
+    >
+      <header class="rail-header">
+        <div class="rail-title-wrap">
+          <AppIcon name="memory" size="18" />
+          <div>
+            <h2>Memory Neural Space</h2>
+            <p class="rail-subtitle">
+              {{ filteredClaims.length }} nodes ·
+              {{ partitionRegions.length }} zones
+            </p>
+          </div>
+        </div>
+        <div class="rail-header-actions">
+          <button
+            id="open-ingest-drawer-btn"
+            type="button"
+            :class="[
+              'ctrl-btn',
+              flyoutMode === 'ingest' ? 'btn-active-tab' : 'btn-surface',
+            ]"
+            title="Upload .md/.txt Files or Folder into Memory Graph"
+            aria-label="Upload Documents or Folder"
+            @click="openIngestFlyout"
+          >
+            <AppIcon name="upload" size="14" />
+            <span>Upload</span>
+          </button>
+          <button
+            id="refresh-observatory-btn"
+            type="button"
+            class="ctrl-btn btn-icon-only"
+            :disabled="store.state.memoryObservatoryLoading"
+            title="Refresh Neural Space"
+            aria-label="Refresh Neural Memory Space"
+            @click="store.loadObservatoryData()"
+          >
+            <AppIcon name="refresh" size="14" />
+          </button>
+        </div>
+      </header>
+
+      <!-- Search + Filter Controls -->
+      <div class="rail-search-block">
+        <div class="search-input-wrap">
+          <AppIcon name="search" size="14" class="search-leading-icon" />
+          <input
+            id="memory-search-input"
+            v-model="searchQuery"
+            type="text"
+            class="search-input"
+            placeholder="Search claims, topics..."
+            aria-label="Search memory claims and topics"
+          />
+        </div>
+        <button
+          id="toggle-filter-btn"
+          type="button"
+          :class="[
+            'ctrl-btn',
+            filterDrawerOpen ? 'btn-active-tab' : 'btn-surface',
+          ]"
+          title="Filter Neural Nodes"
+          aria-label="Toggle Neural Filters"
+          @click="filterDrawerOpen = !filterDrawerOpen"
+        >
+          <AppIcon name="filter" size="14" />
+          <span>Filter</span>
+        </button>
+      </div>
+
+      <div
+        v-if="filterDrawerOpen"
+        id="neural-filter-controls"
+        class="filter-panel"
+      >
+        <select
+          id="trust-filter-select"
+          v-model="trustFilter"
+          class="filter-select"
+          aria-label="Filter by trust state"
+        >
+          <option value="all">Trust: All</option>
+          <option value="corroborated">Corroborated</option>
+          <option value="unverified">Unverified</option>
+          <option value="contested">Contested</option>
+        </select>
+        <select
+          id="visibility-filter-select"
+          v-model="visibilityFilter"
+          class="filter-select"
+          aria-label="Filter by visibility scope"
+        >
+          <option value="all">Visibility: All</option>
+          <option value="user_global">Global</option>
+          <option value="agent_scoped">Agent Scoped</option>
+          <option value="user_private">Hidden</option>
+        </select>
+        <select
+          id="domain-filter-select"
+          v-model="domainFilter"
+          class="filter-select"
+          aria-label="Filter by knowledge type"
+        >
+          <option value="all">Type: All</option>
+          <option value="identity">Identity</option>
+          <option value="preference">Preference</option>
+          <option value="fact">Fact</option>
+          <option value="habit">Habit</option>
+          <option value="goal">Goal</option>
+          <option value="constraint">Constraint</option>
+          <option value="relationship">Relationship</option>
+          <option value="skill_context">Skill Context</option>
+        </select>
+      </div>
+
+      <!-- Partitioned Scrollable Neural Component List -->
+      <div
+        id="right-neural-list"
+        ref="listContainerRef"
+        class="rail-list-scroll"
+      >
+        <div v-if="partitionRegions.length === 0" class="empty-mini padded">
+          No active claims match your current search/filter criteria.
+        </div>
+
+        <section
+          v-for="region in partitionRegions"
+          :key="region.key"
+          class="region-component-group"
+        >
+          <button
+            type="button"
+            class="region-group-header"
+            @click="toggleRegionCollapse(region.key)"
+          >
+            <span
+              class="region-color-dot"
+              :style="{ backgroundColor: region.colorHex }"
+            />
+            <span class="region-group-title">{{ region.label }}</span>
+            <span class="region-count-badge">{{ region.claims.length }}</span>
+            <AppIcon
+              :name="
+                collapsedRegions[region.key] ? 'chevron-right' : 'chevron-down'
+              "
+              size="13"
+            />
+          </button>
+
+          <div v-if="!collapsedRegions[region.key]" class="region-cards-stack">
+            <button
+              v-for="claim in region.claims"
+              :key="claim.id"
+              type="button"
+              :data-claim-id="claim.id"
+              :class="[
+                'neural-list-card',
+                {
+                  selected: selectedDetail?.claim.id === claim.id,
+                  hiddenClaim: claim.visibilityScope === 'user_private',
+                },
+              ]"
+              @click="selectClaimAndSync(claim.id)"
+            >
+              <div class="card-top-row">
+                <span class="card-short-title">{{
+                  claimShortLabel(claim)
+                }}</span>
+                <span :class="['trust-pill', claim.trustState]">
+                  {{ claim.trustState }}
+                </span>
+              </div>
+              <p class="card-stmt-preview">{{ claim.statement }}</p>
+              <div class="card-bottom-row">
+                <span>{{ Math.round(claim.confidence * 100) }}% conf</span>
+                <span
+                  v-if="claim.visibilityScope === 'user_private'"
+                  class="mono"
+                >
+                  <AppIcon name="eye-off" size="11" /> Private
+                </span>
+              </div>
+            </button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Pinned Bottom Settings Trigger -->
+      <footer class="rail-bottom-footer">
+        <button
+          id="open-graph-settings-btn"
+          type="button"
+          :class="[
+            'ctrl-btn',
+            'settings-footer-btn',
+            flyoutMode === 'settings' ? 'btn-active-tab' : 'btn-surface',
+          ]"
+          aria-label="Open Neural Graph and Memory Settings"
+          @click="openSettingsFlyout('layout')"
+        >
+          <AppIcon name="sliders" size="15" />
+          <span>Neural Graph Settings</span>
+          <AppIcon name="chevron-left" size="14" class="push-right" />
+        </button>
+      </footer>
+    </aside>
   </div>
 </template>
 
 <style scoped>
-.view-container {
+.memory-spatial-viewport {
+  position: relative;
   width: 100%;
-  max-width: 860px;
-  margin: 0 auto;
-  padding: clamp(20px, 4vw, 40px) clamp(14px, 3vw, 24px);
-  box-sizing: border-box;
-  min-width: 0;
+  height: 100%;
+  min-height: 540px;
+  overflow: hidden;
+  display: flex;
 }
 
-.section-header {
+.spatial-canvas-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.spatial-floating-badges {
+  position: absolute;
+  top: 60px;
+  left: 14px;
+  z-index: 5;
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-  margin-bottom: 24px;
+  gap: 6px;
+  max-width: 340px;
+  pointer-events: none;
 }
 
-.section-header h2 {
-  font-size: clamp(1.35rem, 3vw, 1.8rem);
-  font-weight: 700;
+.spatial-floating-badges .error-banner,
+.spatial-floating-badges .notice-banner {
+  pointer-events: auto;
+}
+
+.floating-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--glass-surface-strong);
+  border: 1px solid var(--liquid-glass-border);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  font-size: 0.75rem;
+  font-weight: 600;
   color: var(--text-primary);
-  margin-bottom: 6px;
+  box-shadow: var(--glass-shadow-sm);
 }
 
-.section-header p {
+.floating-badge.stats-chip {
   color: var(--text-secondary);
+  font-weight: 500;
 }
 
-.header-actions {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.btn-primary {
-  padding: 8px 18px;
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-text);
+.notice-banner {
+  background: var(--alert-success-bg);
+  color: var(--alert-success-text);
+  border: 1px solid var(--btn-success-border);
+  padding: 8px 12px;
   border-radius: var(--radius-sm);
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   font-weight: 600;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.btn-primary:hover {
-  opacity: 0.9;
-}
-
-.btn-secondary {
-  padding: 8px 16px;
-  background: var(--bg-surface);
-  border: none;
-  color: var(--text-primary);
-  border-radius: var(--radius-sm);
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-
-.btn-danger {
-  padding: 8px 14px;
-  background: rgba(239, 68, 68, 0.1);
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--accent-danger);
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-
-.btn-danger:hover {
-  background: rgba(239, 68, 68, 0.2);
-}
-
-.btn-danger-confirm {
-  padding: 8px 16px;
-  background: #ef4444;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: #ffffff;
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.feedback-banner {
-  padding: 10px 16px;
-  border-radius: var(--radius-sm);
-  margin-bottom: 16px;
-  font-size: 0.85rem;
-}
-
-.success-banner {
-  background: rgba(16, 185, 129, 0.15);
-  border: none;
-  color: #10b981;
 }
 
 .error-banner {
-  background: rgba(239, 68, 68, 0.15);
-  border: none;
-  color: #ef4444;
-}
-
-.retention-warning-card {
+  background: var(--alert-error-bg);
+  color: var(--alert-error-text);
+  border: 1px solid var(--btn-danger-border);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
   display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  background: rgba(245, 158, 11, 0.12);
-  border: none;
-  border-radius: var(--radius-md);
-  padding: 16px 20px;
-  margin-bottom: 20px;
+  align-items: center;
+  gap: 10px;
 }
 
-.warning-icon {
-  font-size: 1.3rem;
+/* Right-Docked Liquid Glass Navigator */
+.right-liquid-glass {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  width: 348px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-card);
+  background: var(--glass-surface-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--liquid-glass-border);
+  box-shadow: var(--liquid-glass-highlight), var(--glass-shadow);
+  overflow: hidden;
 }
 
-.warning-text h4 {
-  color: #f59e0b;
-  margin: 0 0 4px 0;
-  font-size: 0.95rem;
+/* Left-Expanding Flyout Window Attached Left of Right Rail */
+.left-flyout-glass {
+  position: absolute;
+  top: 12px;
+  right: 370px;
+  bottom: 12px;
+  width: min(410px, calc(100% - 392px));
+  min-width: 290px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-card);
+  background: var(--glass-surface-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--liquid-glass-border);
+  box-shadow: var(--liquid-glass-highlight), var(--glass-shadow);
+  overflow: hidden;
 }
 
-.warning-text p {
-  color: var(--text-secondary);
-  font-size: 0.85rem;
+.rail-header,
+.flyout-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--liquid-glass-border);
+}
+
+.rail-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-primary);
+}
+
+.rail-title-wrap h2,
+.flyout-title-stack h3 {
   margin: 0;
-  line-height: 1.4;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-primary);
 }
 
-.privacy-card {
+.rail-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.flyout-title-stack {
   display: flex;
-  align-items: flex-start;
-  gap: 16px;
-  background: var(--bg-card);
-  border: none;
-  border-radius: var(--radius-md);
-  padding: 20px;
-  margin-bottom: 24px;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.privacy-icon {
-  font-size: 1.4rem;
+.flyout-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
 }
 
-.privacy-text h4 {
+.flyout-scroll,
+.rail-list-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Search & Filter */
+.rail-search-block {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px 8px;
+}
+
+.search-input-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+}
+
+.search-leading-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.search-input {
+  width: 100%;
+  padding: 7px 10px 7px 30px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--btn-surface-border);
+  background: var(--glass-input);
   color: var(--text-primary);
-  margin-bottom: 4px;
+  font-size: 0.82rem;
 }
 
-.privacy-text p {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  line-height: 1.4;
+.search-input:focus {
+  background: var(--glass-input-focus);
+  border-color: var(--border-focus);
+  outline: none;
 }
 
-.add-memory-card {
-  background: var(--bg-card);
-  border: none;
-  border-radius: var(--radius-md);
-  padding: 20px;
-  margin-bottom: 24px;
+.filter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 14px 10px;
+  border-bottom: 1px solid var(--liquid-glass-border);
 }
 
-.add-memory-card h3 {
-  font-size: 1.05rem;
+.filter-select {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--btn-surface-border);
+  background: var(--glass-input);
   color: var(--text-primary);
-  margin-bottom: 14px;
+  font-size: 0.8rem;
 }
 
-.form-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.form-group {
+/* Partitioned Component Cards inside Right Liquid Glass */
+.region-component-group {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.form-group.full-width {
-  grid-column: 1 / -1;
+.region-group-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--btn-surface-bg);
+  border: 1px solid var(--btn-surface-border);
+  color: var(--btn-surface-text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
 }
 
-.form-group label {
+.region-group-header:hover {
+  background: var(--btn-surface-hover-bg);
+  border-color: var(--btn-surface-hover-border);
+}
+
+.region-color-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.region-group-title {
+  flex: 1 1 auto;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.region-count-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-muted);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+
+.region-cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 6px;
+}
+
+.neural-list-card {
+  width: 100%;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  border: 1px solid var(--btn-surface-border);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.neural-list-card:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--btn-surface-hover-border);
+}
+
+.neural-list-card.selected {
+  background: var(--bg-selected);
+  border-color: var(--accent-cyan);
+  box-shadow: 0 0 0 2px var(--accent-cyan-glow);
+}
+
+.neural-list-card.hiddenClaim {
+  opacity: 0.72;
+}
+
+.card-top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-short-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-stmt-preview {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.35;
+}
+
+.card-bottom-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.71rem;
+  color: var(--text-muted);
+}
+
+/* Bottom Pinned Footer */
+.rail-bottom-footer {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--liquid-glass-border);
+  background: var(--glass-surface);
+}
+
+.settings-footer-btn {
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 38px;
+}
+
+.push-right {
+  margin-left: auto;
+}
+
+/* Prominent High-Contrast Semantic Action Buttons (No Plain-Text Links!) */
+.ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--btn-surface-border);
+  background: var(--btn-surface-bg);
+  color: var(--btn-surface-text);
   font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.1;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.ctrl-btn:hover:not(:disabled) {
+  background: var(--btn-surface-hover-bg);
+  border-color: var(--btn-surface-hover-border);
+  transform: translateY(-1px);
+}
+
+.ctrl-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ctrl-btn.btn-icon-only {
+  padding: 6px 8px;
+  min-width: 32px;
+}
+
+.ctrl-btn.btn-active-tab {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border-color: var(--btn-primary-bg);
+}
+
+.ctrl-btn.btn-confirm {
+  background: var(--btn-success-bg);
+  border-color: var(--btn-success-border);
+  color: var(--btn-success-fg);
+}
+
+.ctrl-btn.btn-contest {
+  background: var(--btn-warning-bg);
+  border-color: var(--btn-warning-border);
+  color: var(--btn-warning-fg);
+}
+
+.ctrl-btn.btn-visibility,
+.ctrl-btn.btn-info {
+  background: var(--btn-info-bg);
+  border-color: var(--btn-info-border);
+  color: var(--btn-info-fg);
+}
+
+.ctrl-btn.btn-soft-forget,
+.ctrl-btn.btn-danger {
+  background: var(--btn-danger-bg);
+  border-color: var(--btn-danger-border);
+  color: var(--btn-danger-fg);
+}
+
+.full-width-action {
+  width: 100%;
+  margin-top: 8px;
+}
+
+/* Flyout Details & Actions */
+.flyout-actions-panel {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--liquid-glass-border);
+}
+
+.flyout-actions-panel h4,
+.inspector-section h4,
+.policy-matrix-card h4 {
+  margin: 0 0 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.action-buttons-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.inline-confirm-bar {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--alert-error-bg);
+  border: 1px solid var(--btn-danger-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.confirm-prompt {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--alert-error-text);
+}
+
+.inline-confirm-btns,
+.trash-actions-row,
+.backup-btn-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inspector-statement {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.45;
+}
+
+.inspector-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  font-size: 0.77rem;
   color: var(--text-secondary);
 }
 
-.custom-select {
-  padding: 8px 12px;
-  background: var(--bg-surface);
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-primary);
-  font-size: 0.85rem;
+.inspector-section {
+  padding-top: 10px;
+  border-top: 1px solid var(--liquid-glass-border);
 }
 
-.custom-input {
-  padding: 9px 12px;
-  background: var(--bg-surface);
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--text-primary);
-  font-size: 0.875rem;
+.inspector-section.no-top-border {
+  padding-top: 0;
+  border-top: none;
 }
 
-.modal-actions {
+.sub-card {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  border: 1px solid var(--btn-surface-border);
+  margin-bottom: 6px;
+  font-size: 0.78rem;
+}
+
+.sub-card-meta {
   display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 14px;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin-bottom: 4px;
 }
 
-.search-bar {
-  margin-bottom: 20px;
-}
-
-.search-input {
-  width: 100%;
-  padding: 10px 16px;
-  background: var(--bg-surface);
-  border: none;
-  border-radius: var(--radius-md);
+.sub-card-body {
+  margin: 4px 0 0;
   color: var(--text-primary);
-  font-size: 0.9rem;
 }
 
-.memories-list {
+.synapse-jump-btn {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 10px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--btn-surface-bg);
+  border: 1px solid var(--btn-surface-border);
+  color: var(--btn-surface-text);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.synapse-jump-btn:hover {
+  border-color: var(--accent-cyan);
+}
+
+/* Settings Flyout Subtabs & Partitioning Grid */
+.settings-subtabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--liquid-glass-border);
+}
+
+.settings-subtabs .ctrl-btn {
+  padding: 6px 8px;
+  font-size: 0.74rem;
+}
+
+.settings-stack {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-.empty-card {
-  padding: 32px;
-  text-align: center;
-  color: var(--text-muted);
-  background: var(--bg-card);
-  border: none;
-  border-radius: var(--radius-md);
+.partition-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
-.memory-card {
-  background: var(--bg-card);
-  border: none;
-  border-radius: var(--radius-md);
-  padding: 16px 20px;
+.partition-option-btn {
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--btn-surface-bg);
+  border: 1px solid var(--btn-surface-border);
+  color: var(--btn-surface-text);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.partition-option-btn.active {
+  border-color: var(--accent-cyan);
+  background: var(--btn-info-bg);
+  box-shadow: 0 0 0 2px var(--accent-cyan-glow);
+}
+
+.part-opt-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.79rem;
+  font-weight: 700;
+}
+
+.part-opt-desc {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+  line-height: 1.25;
+}
+
+.policy-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 0.81rem;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.policy-select-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.agent-policies-grid {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.memory-meta {
+.agent-policy-item {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  border: 1px solid var(--btn-surface-border);
+}
+
+.agent-policy-name {
+  font-weight: 700;
+  font-size: 0.8rem;
+  color: var(--text-primary);
+}
+
+.agent-policy-toggles {
+  display: flex;
   gap: 10px;
-  flex-wrap: wrap;
-  font-size: 0.75rem;
 }
 
-.category-pill {
+.domain-pill,
+.trust-pill,
+.event-pill,
+.storage-pill {
+  display: inline-block;
   padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  text-transform: uppercase;
+  border-radius: 999px;
+  font-size: 0.71rem;
   font-weight: 600;
-  font-size: 0.7rem;
-}
-
-.category-pill.preference {
-  background: rgba(6, 182, 212, 0.15);
-  color: #22d3ee;
-}
-
-.category-pill.fact {
-  background: rgba(99, 102, 241, 0.15);
-  color: #818cf8;
-}
-
-.category-pill.habit {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
-}
-
-.category-pill.interaction {
-  background: rgba(245, 158, 11, 0.15);
-  color: #fbbf24;
-}
-
-.scope-pill {
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-hover, rgba(255, 255, 255, 0.08));
-  border: none;
+  background: var(--accent-muted);
   color: var(--text-secondary);
-  font-size: 0.7rem;
+}
+
+.trust-pill.corroborated {
+  background: var(--btn-success-bg);
+  color: var(--btn-success-fg);
+}
+
+.trust-pill.unverified {
+  background: var(--btn-warning-bg);
+  color: var(--btn-warning-fg);
+}
+
+.trust-pill.contested {
+  background: var(--btn-danger-bg);
+  color: var(--btn-danger-fg);
+}
+
+.backup-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--btn-surface-border);
+  background: var(--glass-input);
+  color: var(--text-primary);
+  padding: 8px;
+  font-size: 0.76rem;
+}
+
+.restore-box {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
 }
 
 .date-tag,
-.recalled-tag {
+.text-xs {
+  font-size: 0.72rem;
   color: var(--text-muted);
+}
+
+.empty-mini {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.empty-mini.padded {
+  padding: 16px 8px;
+  text-align: center;
+}
+
+.rail-header-actions,
+.source-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mono {
   font-family: var(--font-family-mono);
 }
 
-.confidence-tag {
-  color: var(--text-muted);
+@media (max-width: 920px) {
+  .right-liquid-glass {
+    width: 300px;
+  }
+
+  .left-flyout-glass {
+    left: 12px;
+    right: 322px;
+    width: auto;
+  }
 }
 
-.memory-content {
-  font-size: 0.9rem;
-  color: var(--text-primary);
-  line-height: 1.4;
-  margin: 4px 0;
-}
-
-.memory-footer {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.delete-btn {
-  background: transparent;
-  border: none;
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: color 0.2s ease;
-}
-
-.delete-btn:hover {
-  color: var(--accent-danger);
-}
-
-.inline-confirm-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.78rem;
-}
-
-.confirm-prompt {
-  color: var(--text-secondary);
-}
-
-.btn-confirm-delete {
-  background: #ef4444;
-  color: #ffffff;
-  border: none;
-  border-radius: 4px;
-  padding: 3px 8px;
-  font-size: 0.75rem;
-  cursor: pointer;
-}
-
-.btn-cancel-delete {
-  background: transparent;
-  border: none;
-  color: var(--text-secondary);
-  border-radius: 4px;
-  padding: 2px 8px;
-  font-size: 0.75rem;
-  cursor: pointer;
-}
-
-.confirmation-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.7);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 999;
-}
-
-.confirmation-modal {
-  background: var(--bg-card);
-  border: none;
-  border-radius: var(--radius-md);
-  padding: 24px;
-  max-width: 440px;
-  width: 90%;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
-}
-
-.confirmation-modal h3 {
-  margin: 0 0 10px 0;
-  color: var(--text-primary);
-}
-
-.confirmation-modal p {
-  color: var(--text-secondary);
-  font-size: 0.85rem;
-  line-height: 1.5;
-  margin: 0 0 20px 0;
+@media (prefers-reduced-motion: reduce) {
+  .ctrl-btn,
+  .neural-list-card {
+    transition: none;
+  }
 }
 </style>

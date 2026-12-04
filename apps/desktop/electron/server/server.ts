@@ -18,7 +18,8 @@ import {
   readJsonBody,
   type HttpRequestContext,
 } from "./http/http-helpers.js";
-import type { AIProviderId } from "@vrm/platform-contracts";
+import type { AIProviderId, IngestionBatchDTO } from "@vrm/platform-contracts";
+import type { IngestGrantReader } from "../main/ingest-grant-registry.js";
 import type { AIRuntimeGateway } from "./runtime/ai-runtime-gateway.js";
 import { LocalTSRuntimeGateway } from "./runtime/local-ts-runtime-gateway.js";
 import { resolvePythonRuntimeSpec } from "./runtime/python-interpreter.js";
@@ -35,6 +36,8 @@ import { handleProvidersRoutes } from "./routes/providers.routes.js";
 import { handleChatRoutes } from "./routes/chat.routes.js";
 import { handleConversationsRoutes } from "./routes/conversations.routes.js";
 import { handleCompanionCrudRoutes } from "./routes/companion.routes.js";
+import { handleMemoryGraphRoutes } from "./routes/memory-graph.routes.js";
+import { handleMemoryObservatoryRoutes } from "./routes/memory-observatory.routes.js";
 import { handleToolsRoutes } from "./routes/tools.routes.js";
 import { handleRuntimeRoutes } from "./routes/runtime.routes.js";
 
@@ -49,6 +52,10 @@ export interface ServerOptions {
   maxConcurrentRequests?: number;
   usePythonSidecar?: boolean;
   providerBaseUrls?: Partial<Record<AIProviderId, string>>;
+  adminToken?: string;
+  enableMemoryScheduler?: boolean;
+  ingestGrantReader?: IngestGrantReader;
+  onIngestionProgress?: (batch: IngestionBatchDTO) => void;
 }
 
 class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
@@ -107,6 +114,42 @@ class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
       : this.fallbackLocal.rankMemories(input);
   }
 
+  public async extractMemories(
+    input: NonNullable<
+      Parameters<NonNullable<AIRuntimeGateway["extractMemories"]>>[0]
+    >,
+    signal?: AbortSignal,
+  ) {
+    const gw = await this.pick();
+    return gw.extractMemories
+      ? gw.extractMemories(input, signal)
+      : this.fallbackLocal.extractMemories(input);
+  }
+
+  public async routeMemoryTurn(
+    input: NonNullable<
+      Parameters<NonNullable<AIRuntimeGateway["routeMemoryTurn"]>>[0]
+    >,
+    signal?: AbortSignal,
+  ) {
+    const gw = await this.pick();
+    return gw.routeMemoryTurn
+      ? gw.routeMemoryTurn(input, signal)
+      : this.fallbackLocal.routeMemoryTurn(input);
+  }
+
+  public async ingestMemoryAsset(
+    input: NonNullable<
+      Parameters<NonNullable<AIRuntimeGateway["ingestMemoryAsset"]>>[0]
+    >,
+    signal?: AbortSignal,
+  ) {
+    const gw = await this.pick();
+    return gw.ingestMemoryAsset
+      ? gw.ingestMemoryAsset(input, signal)
+      : this.fallbackLocal.ingestMemoryAsset(input);
+  }
+
   public async dispose() {
     await this.sidecar.dispose();
     await this.fallbackLocal.dispose();
@@ -116,6 +159,8 @@ class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
 export interface ServerRuntimeHandle {
   server: http.Server;
   runtimeLifecycle: RuntimeLifecycleManager;
+  companionRepo: CompanionRepository;
+  adminToken: string;
   dispose: () => Promise<void>;
 }
 
@@ -173,6 +218,82 @@ export function createManagedServer(
     toolExecutor,
   );
   const conversationService = new ConversationService(companionRepo);
+  const adminToken =
+    options.adminToken ||
+    process.env.YCW_ADMIN_TOKEN ||
+    crypto.randomBytes(24).toString("hex");
+
+  const autonomousMemory = companionRepo.autonomousMemory;
+  autonomousMemory.setRuntimeGateway(gateway);
+  if (options.ingestGrantReader) {
+    autonomousMemory.setIngestGrantReader(options.ingestGrantReader);
+  }
+  if (options.onIngestionProgress) {
+    autonomousMemory.setIngestionProgressListener(options.onIngestionProgress);
+  }
+  autonomousMemory.setLlmConfigResolver((userId, agentId) => {
+    const agent = agentId
+      ? companionRepo.getAgentById(userId, agentId)
+      : companionRepo.getActiveAgent(userId);
+    const providerOrder: AIProviderId[] = [];
+    if (agent?.preferredProvider) {
+      providerOrder.push(agent.preferredProvider);
+    }
+    for (const p of ["gemini", "openai", "anthropic"] as AIProviderId[]) {
+      if (!providerOrder.includes(p)) providerOrder.push(p);
+    }
+
+    for (const provider of providerOrder) {
+      const apiKey = authService.getDecryptedSecret(userId, provider);
+      if (!apiKey) continue;
+      let model =
+        provider === agent?.preferredProvider && agent.preferredModel
+          ? agent.preferredModel
+          : provider === "gemini"
+            ? "gemini-2.5-flash"
+            : provider === "openai"
+              ? "gpt-4o-mini"
+              : "claude-3-5-haiku-20241022";
+      // Prefer fast tier for background memory extraction if agent uses heavy reasoning tier
+      if (provider === "gemini" && /pro/i.test(model)) {
+        model = "gemini-2.5-flash";
+      } else if (
+        provider === "openai" &&
+        /^(?:o1|o3|gpt-4\.1$|gpt-4o$)/i.test(model)
+      ) {
+        model = "gpt-4o-mini";
+      } else if (provider === "anthropic" && /sonnet|opus/i.test(model)) {
+        model = "claude-3-5-haiku-20241022";
+      }
+      const baseUrl = options.providerBaseUrls?.[provider];
+      return {
+        provider,
+        model,
+        apiKey,
+        ...(baseUrl ? { baseUrl } : {}),
+      };
+    }
+    return null;
+  });
+
+  // Startup crash recovery & local index self-healing reconciliation
+  try {
+    autonomousMemory.jobRepo.reclaimExpiredLeases();
+    autonomousMemory.indexWorker.processPendingOutbox();
+    autonomousMemory.governance.purgeExpiredSoftForgotten();
+    companionRepo.neuralMemory.consistency.reconcile();
+  } catch (err: any) {
+    logger.warn("startup_memory_reconcile_failed", {
+      meta: { error: err?.message || "Startup reconcile warning" },
+    });
+  }
+
+  const startScheduler =
+    options.enableMemoryScheduler === true ||
+    (options.enableMemoryScheduler !== false && !isVitest);
+  if (startScheduler) {
+    autonomousMemory.scheduler.start(2500);
+  }
 
   const allowedOrigins = options.corsOrigins || [
     "http://localhost:5173",
@@ -262,8 +383,23 @@ export function createManagedServer(
 
     if (["POST", "PATCH", "PUT"].includes(method)) {
       try {
-        baseCtx.body = await readJsonBody(req);
-      } catch {
+        const isLargePayloadRoute =
+          pathname === "/api/v1/chat/completions" ||
+          pathname === "/api/v1/chat/stream" ||
+          pathname === "/api/v1/memory/restore";
+        baseCtx.body = await readJsonBody(
+          req,
+          isLargePayloadRoute ? 8 * 1024 * 1024 : undefined,
+        );
+      } catch (bodyErr: any) {
+        if (bodyErr?.message === "payload_too_large") {
+          sendError(
+            413,
+            "payload_too_large",
+            "Request body exceeds maximum allowed size",
+          );
+          return;
+        }
         sendError(
           400,
           "invalid_json_body",
@@ -331,20 +467,32 @@ export function createManagedServer(
           contextComposer,
           conversationService,
           runtime: runtimeLifecycle,
+          autonomousMemory,
         })
       ) {
+        return;
+      }
+      if (
+        await handleMemoryObservatoryRoutes(baseCtx, {
+          companionRepo,
+          adminToken,
+        })
+      ) {
+        return;
+      }
+      if (await handleMemoryGraphRoutes(baseCtx)) {
         return;
       }
       if (handleCompanionCrudRoutes(baseCtx, companionRepo)) {
         return;
       }
-      if (handleConversationsRoutes(baseCtx, companionRepo)) {
+      if (await handleConversationsRoutes(baseCtx, companionRepo)) {
         return;
       }
       if (await handleToolsRoutes(baseCtx, companionRepo, toolExecutor)) {
         return;
       }
-      if (await handleRuntimeRoutes(baseCtx, runtimeLifecycle)) {
+      if (await handleRuntimeRoutes(baseCtx, runtimeLifecycle, companionRepo)) {
         return;
       }
 
@@ -359,14 +507,20 @@ export function createManagedServer(
     }
   });
 
+  server.requestTimeout = 610_000;
+
   server.on("close", () => {
+    void autonomousMemory.stop();
     void runtimeLifecycle.shutdown();
   });
 
   return {
     server,
     runtimeLifecycle,
+    companionRepo,
+    adminToken,
     dispose: async () => {
+      await autonomousMemory.stop();
       await runtimeLifecycle.shutdown();
       await new Promise<void>((resolve) => {
         if (!server.listening) {

@@ -368,6 +368,12 @@ export type AIRuntimeMessageType =
   | "tool_call_result"
   | "memory_rank_request"
   | "memory_rank_result"
+  | "memory_extract_request"
+  | "memory_extract_result"
+  | "memory_route_request"
+  | "memory_route_result"
+  | "memory_ingest_request"
+  | "memory_ingest_result"
   | "cancel_request"
   | "error"
   | "shutdown"
@@ -452,6 +458,7 @@ export interface AIRuntimeHealthStatus {
   failedRequests?: number;
   rssMb?: number;
   cpuPercent?: number;
+  memoryMetrics?: import("./neural-memory.js").MemoryRuntimeMetrics;
 }
 
 export interface DesktopAuthResult {
@@ -552,6 +559,20 @@ export interface DesktopWorkspaceAPI {
   ) => () => void;
 }
 
+export interface DesktopMemoryAPI {
+  pickIngestFiles: () => Promise<
+    import("./autonomous-memory.js").IngestSelectionGrantDTO
+  >;
+  pickIngestDirectory: () => Promise<
+    import("./autonomous-memory.js").IngestSelectionGrantDTO
+  >;
+  onIngestionProgress?: (
+    callback: (
+      progress: import("./autonomous-memory.js").IngestionBatchDTO,
+    ) => void,
+  ) => () => void;
+}
+
 export interface DesktopAPI {
   getAppVersion: () => Promise<string>;
   getDiagnostics: () => Promise<DiagnosticsInfo>;
@@ -561,6 +582,7 @@ export interface DesktopAPI {
   auth?: DesktopAuthAPI;
   stage?: DesktopStageAPI;
   workspace?: DesktopWorkspaceAPI;
+  memory?: DesktopMemoryAPI;
 }
 
 export const IPC_CHANNELS = {
@@ -621,9 +643,17 @@ export const IPC_CHANNELS = {
   WORKSPACE_TOGGLE_MAXIMIZE_WINDOW: "workspace:toggle-maximize-window",
   WORKSPACE_GET_WINDOW_BOUNDS: "workspace:get-window-bounds",
   WORKSPACE_SET_WINDOW_BOUNDS: "workspace:set-window-bounds",
+
+  // Memory ingestion channels
+  MEMORY_PICK_INGEST_FILES: "memory:pick-ingest-files",
+  MEMORY_PICK_INGEST_DIRECTORY: "memory:pick-ingest-directory",
+  MEMORY_INGESTION_PROGRESS: "memory:ingestion-progress",
 } as const;
 
 export type IPCChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
+
+export * from "./neural-memory.js";
+export * from "./autonomous-memory.js";
 
 declare global {
   interface Window {

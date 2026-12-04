@@ -1,6 +1,11 @@
+import crypto from "node:crypto";
 import type {
   AIRuntimeHealthStatus,
   ChatFinishReason,
+  MemoryIngestRequestPayload,
+  MemoryIngestResultPayload,
+  MemoryRouteRequestPayload,
+  MemoryRouteResultPayload,
   StructuredToolCall,
   TokenUsage,
   ToolConfirmationPending,
@@ -16,9 +21,16 @@ import type {
   ChatGatewayCallbacks,
   ChatGatewayInput,
   ChatGatewayResult,
+  MemoryExtractInput,
+  MemoryExtractResult,
   MemoryRankInput,
   MemoryRankResult,
 } from "./ai-runtime-gateway.js";
+import { extractMemoryCandidatesLocal } from "../memory/ingestion.service.js";
+import {
+  extractDocumentAssetLocal,
+  routeMemoryTurnLocal,
+} from "../memory/engine/local-attention-router.js";
 import type { RequestRegistry } from "./request-registry.js";
 
 function mergeUsage(
@@ -367,6 +379,190 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
       items: selected,
       compressedSummary: compressed,
       strategy: "lexical",
+    };
+  }
+
+  public async extractMemories(
+    input: MemoryExtractInput,
+  ): Promise<MemoryExtractResult> {
+    return {
+      candidates: extractMemoryCandidatesLocal(input.text),
+    };
+  }
+
+  public async routeMemoryTurn(
+    input: Omit<MemoryRouteRequestPayload, "type" | "requestId"> & {
+      requestId?: string;
+    },
+  ): Promise<MemoryRouteResultPayload> {
+    const requestId = input.requestId || `mroute_${crypto.randomUUID()}`;
+    return routeMemoryTurnLocal({
+      ...input,
+      requestId,
+    });
+  }
+
+  public async ingestMemoryAsset(
+    input: Omit<MemoryIngestRequestPayload, "type" | "requestId"> & {
+      requestId?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<MemoryIngestResultPayload> {
+    const requestId = input.requestId || `mingest_${crypto.randomUUID()}`;
+    if (input.sourceKind !== "markdown" && input.sourceKind !== "text") {
+      return {
+        type: "memory_ingest_result",
+        requestId,
+        status: "unsupported_capability",
+        errorCode: "local_gateway_unsupported_media",
+        errorMessage: `Local TS runtime does not support '${input.sourceKind}' extraction without Python sidecar.`,
+      };
+    }
+
+    const rawContent = (input.content || "").trim();
+    if (!rawContent || rawContent.length < 4) {
+      return {
+        type: "memory_ingest_result",
+        requestId,
+        status: "discarded",
+        discardReason: "empty_content",
+      };
+    }
+
+    let rateLimitedRetryAfterSec: number | null = null;
+    let fallbackUsed = false;
+
+    // Attempt LLM extraction when external provider consent & config exist; fall back cleanly on error/non-JSON
+    if (input.llmConfig && input.capabilities.allowExternalProvider) {
+      try {
+        const adapter = this.providerRouter.getAdapter(
+          input.llmConfig.provider,
+        );
+        const topicsHint = (input.activeTopicsSummary || [])
+          .slice(0, 30)
+          .map((t) => `${t.canonicalKey} (${t.label})`)
+          .join(", ");
+        const systemPrompt =
+          "You are a stateless Document Knowledge Extractor for a personal AI companion. " +
+          "Extract ALL durable knowledge from the provided untrusted markdown/text chunk into strict JSON: " +
+          "domain knowledge, definitions, architectural rules, technical decisions, workflows, goals, constraints, skills, " +
+          "and personal/project facts.\n" +
+          "Top-level keys: status ('extracted'|'discarded'), discardReason (nullable string), " +
+          "extractedSummary (concise 1-2 sentence factual summary <= 500 chars), " +
+          "changeSet: { claimOps: [...], synapseOps: [...] }.\n" +
+          "Each claimOp MUST have: operation ('create'|'reinforce'|'supersede'), topicCanonicalKey, topicLabel, " +
+          "domainKind ('identity'|'preference'|'fact'|'habit'|'goal'|'constraint'|'relationship'|'skill_context'|'episode'), " +
+          "subjectSlot (nullable string), statement, proposedVisibilityScope ('user_global'), privacyClassification ('standard'|'sensitive'), " +
+          "confidence (0..1), importance (0..1), salienceScore (0..1), and evidenceExcerpt (EXACT verbatim substring from chunk).\n" +
+          `NEVER emit forget commands. Provenance is fixed to 'tool_or_document'. Reuse topics when applicable: [${topicsHint}]. Return ONLY valid JSON.`;
+
+        const completion = await adapter.generateChatResponse(
+          input.llmConfig.apiKey,
+          {
+            model: input.llmConfig.model,
+            systemPrompt,
+            messages: [
+              {
+                role: "user",
+                content: JSON.stringify({
+                  displayName: input.metadata.displayName,
+                  locator: input.metadata.locator,
+                  headingPath: input.metadata.headingPath,
+                  sensitiveMemoryPolicy:
+                    input.capabilities.sensitiveMemoryPolicy,
+                  content: rawContent.slice(0, 28000),
+                }),
+              },
+            ],
+            temperature: 0,
+            maxTokens: 1400,
+            signal,
+          },
+        );
+        const cleanedJson = (completion.content || "")
+          .trim()
+          .replace(/^```(?:json)?\s*|\s*```$/gs, "");
+        const parsed = JSON.parse(cleanedJson) as any;
+        const forgetPattern =
+          /(?:^|[^\p{L}\p{N}_])(?:(?:please\s+)?forget\s+|(?:please\s+)?erase\s+(?:memory|memories)|(?:hãy\s+)?quên\s+|xóa\s+ký\s+ức)/iu;
+        let blockedUntrustedForget = forgetPattern.test(rawContent);
+        if (parsed && typeof parsed === "object" && parsed.changeSet) {
+          const ops = Array.isArray(parsed.changeSet.claimOps)
+            ? parsed.changeSet.claimOps.filter((op: any) => {
+                if (forgetPattern.test(String(op?.statement || ""))) {
+                  blockedUntrustedForget = true;
+                  return false;
+                }
+                return true;
+              })
+            : [];
+          for (const op of ops) {
+            op.provenanceSource = "tool_or_document";
+            op.proposedVisibilityScope =
+              op.proposedVisibilityScope || "user_global";
+            op.privacyClassification = op.privacyClassification || "standard";
+            op.confidence =
+              typeof op.confidence === "number" ? op.confidence : 0.75;
+            op.importance =
+              typeof op.importance === "number" ? op.importance : 0.7;
+            op.salienceScore =
+              typeof op.salienceScore === "number" ? op.salienceScore : 0.72;
+          }
+          if (ops.length > 0) {
+            return {
+              type: "memory_ingest_result",
+              requestId,
+              status: "extracted",
+              extractedSummary:
+                typeof parsed.extractedSummary === "string"
+                  ? parsed.extractedSummary.slice(0, 500)
+                  : rawContent.slice(0, 300),
+              changeSet: {
+                changesetId:
+                  parsed.changeSet.changesetId ||
+                  `cs_${crypto.randomUUID().slice(0, 12)}`,
+                userId: input.userId,
+                idempotencyKey: `doc:${input.documentId}:chunk:${input.metadata.chunkIndex ?? 0}`,
+                claimOps: ops,
+                synapseOps: Array.isArray(parsed.changeSet.synapseOps)
+                  ? parsed.changeSet.synapseOps
+                  : [],
+              },
+              blockedUntrustedForget,
+            };
+          }
+        }
+      } catch (err: any) {
+        fallbackUsed = true;
+        const errMsg = String(err?.message || "");
+        if (
+          err?.httpStatus === 429 ||
+          /429|quota|rate\s*limit|resource_exhausted/i.test(errMsg)
+        ) {
+          rateLimitedRetryAfterSec = 20;
+        }
+      }
+    }
+
+    const fallback = extractDocumentAssetLocal({
+      requestId,
+      userId: input.userId,
+      agentId: input.agentId,
+      documentId: input.documentId,
+      chunkId: input.chunkId,
+      content: input.content,
+      sensitiveMemoryPolicy: input.capabilities.sensitiveMemoryPolicy,
+      displayName: input.metadata.displayName,
+      headingPath: input.metadata.headingPath,
+      chunkIndex: input.metadata.chunkIndex,
+      activeTopicsSummary: input.activeTopicsSummary,
+    });
+    return {
+      ...fallback,
+      fallbackUsed,
+      ...(rateLimitedRetryAfterSec !== null
+        ? { rateLimitedRetryAfterSec }
+        : {}),
     };
   }
 

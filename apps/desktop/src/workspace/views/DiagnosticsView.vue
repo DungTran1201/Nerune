@@ -173,6 +173,57 @@ onMounted(() => {
         </div>
       </div>
 
+      <div
+        v-if="store.state.memoryOverview"
+        id="autonomous-memory-telemetry-section"
+        class="details-section"
+      >
+        <h3>Autonomous Memory Engine Telemetry</h3>
+        <div class="os-info-box">
+          <div class="info-item">
+            <span class="info-k">Storage Mode:</span>
+            <span class="info-v mono">{{
+              store.state.memoryOverview.storageMode
+            }}</span>
+          </div>
+          <div class="info-item">
+            <span class="info-k">Topics / Active Claims:</span>
+            <span class="info-v mono">
+              {{ store.state.memoryOverview.counts.topics }} /
+              {{ store.state.memoryOverview.counts.activeClaims }}
+            </span>
+          </div>
+          <div class="info-item">
+            <span class="info-k">Corroborated / Contested Claims:</span>
+            <span class="info-v mono">
+              {{ store.state.memoryOverview.counts.corroboratedClaims }} /
+              {{ store.state.memoryOverview.counts.contestedClaims }}
+            </span>
+          </div>
+          <div class="info-item">
+            <span class="info-k">Active Synapses / Working Memory:</span>
+            <span class="info-v mono">
+              {{ store.state.memoryOverview.counts.synapses }} /
+              {{ store.state.memoryOverview.counts.workingMemoryCount }}
+            </span>
+          </div>
+          <div class="info-item">
+            <span class="info-k">Learning Jobs (Pending / Dead-Letter):</span>
+            <span class="info-v mono">
+              {{ store.state.memoryOverview.counts.pendingJobsCount }} /
+              {{ store.state.memoryOverview.counts.deadLetterJobsCount }}
+            </span>
+          </div>
+          <div class="info-item">
+            <span class="info-k">Pending Index Outbox / Events:</span>
+            <span class="info-v mono">
+              {{ store.state.memoryOverview.counts.pendingOutboxCount }} /
+              {{ store.state.memoryOverview.counts.learningEventsCount }}
+            </span>
+          </div>
+        </div>
+      </div>
+
       <div class="details-section">
         <h3>Inter-Process Communication (IPC) Health</h3>
         <div class="ipc-card">

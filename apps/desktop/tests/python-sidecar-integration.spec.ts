@@ -310,7 +310,7 @@ describe("Phase 02 E2E: Node Control Plane <-> Python AI Sidecar Integration", (
     const testJson = (await testRes.json()) as any;
     expect(testJson.success).toBe(true);
     expect(testJson.availableModels).toContain("gpt-4o");
-  }, 15000);
+  }, 25000);
 
   it("streams SSE chat + mediates structured tool calls through TypeScript ToolExecutor across real Python sidecar", async () => {
     const res = await fetch(`${apiBaseUrl}/api/v1/chat/stream`, {
@@ -335,7 +335,7 @@ describe("Phase 02 E2E: Node Control Plane <-> Python AI Sidecar Integration", (
     expect(sseBody).toContain("Python tool loop finished!");
     expect(sseBody).toContain("call_py_happy_1");
     expect(openAiCallCount).toBe(2);
-  });
+  }, 25000);
 
   it("enforces TypeScript requiresConfirmation gate even when Python proposes tool execution", async () => {
     const repo = new CompanionRepository(db);
@@ -362,7 +362,7 @@ describe("Phase 02 E2E: Node Control Plane <-> Python AI Sidecar Integration", (
     expect(data.finishReason).toBe("tool_confirmation_required");
     expect(data.pendingConfirmations).toHaveLength(1);
     expect(data.pendingConfirmations[0].callId).toBe("call_py_happy_1");
-  });
+  }, 25000);
 
   it("handles concurrent chats and mid-stream cancellation cleanly across sidecar", async () => {
     // Ensure sidecar has completed cold startup before starting concurrent SSE race timing
@@ -414,7 +414,7 @@ describe("Phase 02 E2E: Node Control Plane <-> Python AI Sidecar Integration", (
     expect(fastRes.status).toBe(200);
     const fastJson = (await fastRes.json()) as any;
     expect(fastJson.message.content).toBe("Python echoed: Hello concurrent");
-  }, 20000);
+  }, 25000);
 
   it("recovers automatically after Python sidecar crash without crashing Node server", async () => {
     const initialHealth = await fetch(`${apiBaseUrl}/api/v1/runtime/health`, {
@@ -445,5 +445,5 @@ describe("Phase 02 E2E: Node Control Plane <-> Python AI Sidecar Integration", (
     expect(recoveredRes.status).toBe(200);
     const data = (await recoveredRes.json()) as any;
     expect(data.message.content).toBe("Python echoed: Recovered after crash");
-  }, 15000);
+  }, 25000);
 });

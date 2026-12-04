@@ -217,6 +217,7 @@ onBeforeUnmount(() => {
           'detached-panel-surface',
           {
             'chat-view-active': store.state.currentTab === 'chat',
+            'memory-view-active': store.state.currentTab === 'memory',
           },
         ]"
         role="main"
@@ -274,6 +275,7 @@ onBeforeUnmount(() => {
             'glass-panel-surface',
             {
               'chat-view-active': store.state.currentTab === 'chat',
+              'memory-view-active': store.state.currentTab === 'memory',
             },
           ]"
           role="main"
@@ -475,7 +477,7 @@ onBeforeUnmount(() => {
 /* Borderless Rounded Translucent Glass Panel Surface */
 .shell-main.glass-panel-surface {
   border: none;
-  border-radius: var(--radius-window, 24px);
+  border-radius: var(--radius-window, 10px);
   background: var(--glass-surface);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -490,13 +492,15 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   border: none;
-  border-radius: var(--radius-window, 24px);
+  border-radius: var(--radius-window, 10px);
   box-shadow: none;
   padding-top: 6px;
 }
 
-.shell-main.chat-view-active {
+.shell-main.chat-view-active,
+.shell-main.memory-view-active {
   overflow: hidden;
+  padding-top: 0;
 }
 
 .shell-main.auth-scene-active {
@@ -506,7 +510,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 0;
   border: none;
-  border-radius: var(--radius-window, 24px);
+  border-radius: var(--radius-window, 10px);
   background: transparent;
 }
 

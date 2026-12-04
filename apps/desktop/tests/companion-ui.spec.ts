@@ -85,7 +85,7 @@ describe("Desktop Companion Workspace UI Navigation & Interaction", () => {
     // Memory
     await wrapper.find("#nav-tab-memory").trigger("click");
     expect(store.state.currentTab).toBe("memory");
-    expect(wrapper.text()).toContain("Memory & Privacy Vault");
+    expect(wrapper.text()).toContain("Memory Neural Space");
   });
 
   it("allows selecting and switching AI models directly from the Chat view", async () => {

@@ -61,7 +61,7 @@ flowchart LR
 
 ### Related Documents
 - **`OPS-DEV-GUIDE`** (Local Development Guide) — [`docs/operations/development-guide.md`](../../docs/operations/development-guide.md)
-- **`REL-PACK`** (Desktop & Sidecar Packaging) — [`docs/release/packaging.md`](../../docs/release/packaging.md)
+- **`REL-PACK`** (Desktop & Sidecar Deployment Packaging) — [`docs/architecture/system/COMPONENT-AND-DEPLOYMENT.md`](../../docs/architecture/system/COMPONENT-AND-DEPLOYMENT.md)
 
 ### Source Code & Tests
 - **Code**: [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)

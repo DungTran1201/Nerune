@@ -384,3 +384,25 @@ def test_gemini_preserves_thought_signature_and_skips_thought_parts():
         assert model_parts[0]["thoughtSignature"] == "c2lnX3h5el85OTk="
 
     asyncio.run(run())
+
+
+def test_gemini_timeout_classification_and_flash_thinking_budget():
+    from ycw_runtime.providers.gemini import GeminiProviderAdapter, map_gemini_exception
+
+    timeout_err = map_gemini_exception(httpx.ReadTimeout("stream timed out"))
+    assert timeout_err.code == "provider_timeout"
+    assert timeout_err.http_status == 504
+    assert timeout_err.retryable is False
+
+    adapter = GeminiProviderAdapter()
+    llm_lite, _ = adapter.create_chat_model(
+        api_key="AIzaDummyTestKey1234",
+        model="gemini-2.5-flash-lite",
+    )
+    assert llm_lite.thinking_budget == 0
+
+    llm_flash, _ = adapter.create_chat_model(
+        api_key="AIzaDummyTestKey1234",
+        model="gemini-2.5-flash",
+    )
+    assert llm_flash.thinking_budget == 1024

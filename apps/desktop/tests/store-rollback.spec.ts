@@ -138,23 +138,46 @@ describe("P1 Store: State Consistency & Optimistic Rollback on Persistence Failu
     expect(store.state.errorMessage).toContain("Tool permission denied");
   });
 
-  it("rolls back state.memories when addMemory fails", async () => {
-    const initialMemoryCount = store.state.memories.length;
+  it("rolls back state.memoryOverview.profile when updateGlobalMemoryPolicy fails", async () => {
+    store.state.memoryOverview = {
+      profile: {
+        userId: "test-user-id",
+        globalLearningEnabled: true,
+        globalMemoryUsageEnabled: true,
+        sensitiveMemoryPolicy: "redact",
+        softForgetRetentionDays: 30,
+        updatedAt: new Date().toISOString(),
+      },
+      agentPolicies: [],
+      counts: {
+        topics: 0,
+        activeClaims: 0,
+        corroboratedClaims: 0,
+        unverifiedClaims: 0,
+        contestedClaims: 0,
+        retractedClaims: 0,
+        softForgottenClaims: 0,
+        synapses: 0,
+        workingMemoryCount: 0,
+        learningEventsCount: 0,
+        pendingJobsCount: 0,
+        deadLetterJobsCount: 0,
+        pendingOutboxCount: 0,
+      },
+      storageMode: "local_sqlite_wal",
+    };
 
     vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(
       new Error("SQLite disk full"),
     );
 
     await expect(
-      store.addMemory("Ephemeral fact that should fail", "fact"),
+      store.updateGlobalMemoryPolicy({ globalLearningEnabled: false }),
     ).rejects.toThrow("SQLite disk full");
 
-    expect(store.state.memories.length).toBe(initialMemoryCount);
-    expect(
-      store.state.memories.find((m) =>
-        m.content.includes("Ephemeral fact that should fail"),
-      ),
-    ).toBeUndefined();
+    expect(store.state.memoryOverview?.profile.globalLearningEnabled).toBe(
+      true,
+    );
     expect(store.state.errorMessage).toContain("SQLite disk full");
   });
 });

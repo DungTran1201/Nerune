@@ -1,12 +1,12 @@
 import type {
-  MemoryItem,
   ToolDefinition,
   ToolExecutionRequest,
   ToolExecutionResponse,
   ToolItem,
   ToolParameterSchema,
 } from "@vrm/platform-contracts";
-import type { CompanionRepository } from "./companion-repository";
+import type { CompanionRepository } from "./companion-repository.js";
+import { sanitizeForMemoryCapsule } from "./memory/domain.js";
 
 export interface ToolHandlerContext {
   userId: string;
@@ -179,7 +179,7 @@ export class ToolExecutor {
       },
     );
 
-    // 2. Memory Recall
+    // 2. Memory Recall (unified through AMEM-08 AutonomousRetrievalService)
     this.registerHandler(
       "memory_recall",
       BUILTIN_TOOL_DEFINITIONS.memory_recall,
@@ -189,18 +189,42 @@ export class ToolExecutor {
           typeof args.limit === "number"
             ? Math.max(1, Math.min(20, Math.floor(args.limit)))
             : 5;
-        const memories = ctx.companionRepo.listMemories(ctx.userId, {
+        const agentId =
+          typeof args.agentId === "string" && args.agentId.trim()
+            ? args.agentId.trim()
+            : (ctx.companionRepo.getActiveAgent(ctx.userId)?.id ?? null);
+        const conversationId =
+          typeof args.conversationId === "string" && args.conversationId.trim()
+            ? args.conversationId.trim()
+            : null;
+        const capsule = ctx.companionRepo.autonomousMemory.retrieval.retrieve(
+          ctx.userId,
           query,
-          limit,
-        });
+          {
+            agentId,
+            conversationId,
+            topK: limit,
+            maxChars: 1900,
+            includeCoreFallback: true,
+          },
+        );
         return {
           query,
-          count: memories.length,
-          memories: memories.map((m: MemoryItem) => ({
-            id: m.id,
-            category: m.category,
-            content: m.content,
-            confidence: m.confidence,
+          count: capsule.scoredClaims.length,
+          exhausted: true,
+          blockedByPolicy: capsule.blockedByPolicy,
+          capsule: capsule.compiledText,
+          conflictWarnings: capsule.conflictWarnings,
+          degradedModes: capsule.degradedModes,
+          memories: capsule.scoredClaims.map((sc) => ({
+            id: sc.claim.id,
+            topicKey: sc.topic?.canonicalKey ?? null,
+            topicLabel: sc.topic?.label ?? null,
+            category: sc.topic?.domainKind ?? "fact",
+            content: sanitizeForMemoryCapsule(sc.claim.statement).sanitized,
+            trustState: sc.claim.trustState,
+            confidence: sc.claim.confidence,
+            score: sc.scoreBreakdown.finalScore,
           })),
         };
       },
