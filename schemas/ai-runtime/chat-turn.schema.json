@@ -62,22 +62,16 @@
     },
     "ChatRequestPayload": {
       "type": "object",
-      "required": [
-        "provider",
-        "model",
-        "apiKey",
-        "userMessage",
-        "history",
-        "agent"
-      ],
+      "required": ["provider", "model", "userMessage", "history", "agent"],
       "properties": {
         "provider": {
           "type": "string",
-          "enum": ["gemini", "openai", "anthropic"]
+          "enum": ["gemini", "openai", "anthropic", "local"]
         },
         "model": { "type": "string", "minLength": 1 },
-        "apiKey": { "type": "string", "minLength": 1 },
+        "apiKey": { "type": "string", "minLength": 0 },
         "baseUrl": { "type": "string" },
+        "modelPath": { "type": "string" },
         "userMessage": { "type": "string", "minLength": 1 },
         "history": {
           "type": "array",
@@ -154,6 +148,12 @@
         },
         "temperature": { "type": "number", "minimum": 0, "maximum": 2 },
         "maxTokens": { "type": "integer", "minimum": 1 },
+        "topP": { "type": "number", "minimum": 0, "maximum": 1 },
+        "topK": { "type": "integer", "minimum": 1 },
+        "presencePenalty": { "type": "number", "minimum": -2, "maximum": 2 },
+        "frequencyPenalty": { "type": "number", "minimum": -2, "maximum": 2 },
+        "repeatPenalty": { "type": "number", "minimum": 0.5, "maximum": 2 },
+        "contextLength": { "type": "integer", "minimum": 256 },
         "maxToolTurns": {
           "type": "integer",
           "minimum": 0,

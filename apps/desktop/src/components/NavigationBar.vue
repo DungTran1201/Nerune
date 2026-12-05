@@ -205,7 +205,7 @@ const tabGroups = computed<TabGroup[]>(() => {
       {
         name: "Configuration",
         tabs: [
-          { id: "connections", label: "AI Connections", icon: "connections" },
+          { id: "connections", label: "Model Manager", icon: "connections" },
           { id: "secrets", label: "AI Keys", icon: "secrets" },
           { id: "profile", label: "Personal Profile", icon: "profile" },
           { id: "security", label: "Account & Security", icon: "security" },

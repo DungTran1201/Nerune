@@ -116,6 +116,13 @@ class ProviderChatRequest:
     tools: list[ToolSpec] = field(default_factory=list)
     temperature: float | None = None
     max_tokens: int | None = None
+    top_p: float | None = None
+    top_k: int | None = None
+    presence_penalty: float | None = None
+    frequency_penalty: float | None = None
+    repeat_penalty: float | None = None
+    context_length: int | None = None
+    model_path: str | None = None
     timeout_sec: float = 180.0
     base_url: str | None = None
 

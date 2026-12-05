@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { ChatAttachment } from "@vrm/platform-contracts";
+import type { AIProviderId, ChatAttachment } from "@vrm/platform-contracts";
 import type { AuthService } from "../auth-service.js";
 import type { CompanionRepository } from "../companion-repository.js";
 import type { ToolExecutor } from "../tool-executor.js";
@@ -11,6 +11,7 @@ import { RequestOverloadedError } from "../runtime/request-registry.js";
 import type { RuntimeLifecycleManager } from "../runtime/runtime-lifecycle.js";
 import type { ContextComposerService } from "../services/context-composer.service.js";
 import type { ConversationService } from "../services/conversation.service.js";
+import type { LocalModelManagerService } from "../services/local-model-manager.service.js";
 import type { AutonomousMemoryEngine } from "../memory/engine/index.js";
 import { fetchWebsiteAttachment } from "../services/url-context.service.js";
 import { createLogger } from "../services/logger.js";
@@ -35,17 +36,25 @@ function mapProviderFailure(
       message: err?.message || "AI runtime concurrency capacity reached",
     };
   }
-  if (err?.code === "runtime_crashed" || err?.code === "runtime_unavailable") {
+  if (
+    err?.code === "runtime_crashed" ||
+    err?.code === "runtime_unavailable" ||
+    err?.code === "local_runtime_missing"
+  ) {
     return {
       status: 503,
       code: err.code,
       message: err?.message || "AI runtime temporarily unavailable",
     };
   }
-  if (err?.code === "invalid_request") {
+  if (
+    err?.code === "invalid_request" ||
+    err?.code === "local_model_not_found" ||
+    err?.code === "invalid_local_model"
+  ) {
     return {
       status: 400,
-      code: "invalid_request",
+      code: err.code,
       message: err?.message || "Invalid AI runtime request",
     };
   }
@@ -183,6 +192,7 @@ export async function handleChatRoutes(
     conversationService: ConversationService;
     runtime: RuntimeLifecycleManager;
     autonomousMemory?: AutonomousMemoryEngine;
+    localModelManager?: LocalModelManagerService;
   },
 ): Promise<boolean> {
   const {
@@ -320,18 +330,110 @@ export async function handleChatRoutes(
       requestedProvider: body.provider,
     });
 
-    const decryptedKey = authService.getDecryptedSecret(
-      userId,
-      prepared.provider,
-    );
-    if (!decryptedKey) {
-      sendError(
-        400,
-        "missing_provider_key",
-        `No API key configured for ${prepared.provider}. Please add your key in AI Keys.`,
+    const modelPrefs = companionRepo.getModelManagerPreferences(userId);
+    const resolveReadyFallback = (): {
+      id: string;
+      localPath: string;
+    } | null => {
+      if (!deps.localModelManager) return null;
+      if (modelPrefs.preferredFallbackModelId) {
+        const prefPath = deps.localModelManager.getReadyModelPath(
+          modelPrefs.preferredFallbackModelId,
+        );
+        if (prefPath) {
+          return {
+            id: modelPrefs.preferredFallbackModelId,
+            localPath: prefPath,
+          };
+        }
+      }
+      return deps.localModelManager.getFirstReadyModel();
+    };
+
+    let activeProvider: AIProviderId = prepared.provider;
+    let activeModel = prepared.model;
+    let activeApiKey = "";
+    let activeModelPath: string | undefined;
+    let fallbackInfo:
+      | {
+          fallbackUsed: true;
+          fromProvider: AIProviderId;
+          fromModel: string;
+          reason: "missing_provider_key" | "rate_limit_exceeded";
+        }
+      | undefined;
+
+    if (activeProvider === "local") {
+      const localPath = deps.localModelManager?.getReadyModelPath(activeModel);
+      if (!localPath) {
+        sendError(
+          400,
+          "local_model_not_ready",
+          `Local model "${activeModel}" is not downloaded yet. Open Model Manager to download Qwen3.`,
+        );
+        return true;
+      }
+      activeModelPath = localPath;
+    } else {
+      const decryptedKey = authService.getDecryptedSecret(
+        userId,
+        activeProvider,
       );
-      return true;
+      if (!decryptedKey) {
+        const readyFallback = modelPrefs.autoFallbackToLocal
+          ? resolveReadyFallback()
+          : null;
+        if (readyFallback) {
+          fallbackInfo = {
+            fallbackUsed: true,
+            fromProvider: activeProvider,
+            fromModel: activeModel,
+            reason: "missing_provider_key",
+          };
+          activeProvider = "local";
+          activeModel = readyFallback.id;
+          activeModelPath = readyFallback.localPath;
+        } else {
+          sendError(
+            400,
+            "missing_provider_key",
+            `No API key configured for ${activeProvider}. Add your key or download an offline Qwen3 model in Model Manager.`,
+          );
+          return true;
+        }
+      } else {
+        activeApiKey = decryptedKey;
+      }
     }
+
+    const requestOverrides = {
+      ...(typeof body.temperature === "number"
+        ? { temperature: body.temperature }
+        : {}),
+      ...(typeof body.maxTokens === "number"
+        ? { maxTokens: body.maxTokens }
+        : {}),
+      ...(typeof body.topP === "number" ? { topP: body.topP } : {}),
+      ...(typeof body.topK === "number" ? { topK: body.topK } : {}),
+      ...(typeof body.presencePenalty === "number"
+        ? { presencePenalty: body.presencePenalty }
+        : {}),
+      ...(typeof body.frequencyPenalty === "number"
+        ? { frequencyPenalty: body.frequencyPenalty }
+        : {}),
+      ...(typeof body.repeatPenalty === "number"
+        ? { repeatPenalty: body.repeatPenalty }
+        : {}),
+      ...(typeof body.contextLength === "number"
+        ? { contextLength: body.contextLength }
+        : {}),
+    };
+    const effectiveParams = companionRepo.resolveEffectiveModelParameters(
+      userId,
+      activeProvider,
+      activeModel,
+      Object.keys(requestOverrides).length > 0 ? requestOverrides : undefined,
+    );
 
     const requestId =
       typeof body.requestId === "string" && body.requestId.trim()
@@ -380,8 +482,9 @@ export async function handleChatRoutes(
         conversationId,
         conversation: updatedConversation,
         userMessage: userMsg,
-        provider: prepared.provider,
-        model: prepared.model,
+        provider: activeProvider,
+        model: activeModel,
+        ...(fallbackInfo ? { fallbackInfo } : {}),
       });
     }
 
@@ -392,25 +495,36 @@ export async function handleChatRoutes(
       correlationId,
       requestId,
       input: {
-        provider: prepared.provider,
-        model: prepared.model,
+        provider: activeProvider,
+        model: activeModel,
         stream: isStream,
         conversationId,
         historyTurns: chatHistory.length,
         attachmentCount: attachments.length,
         promptPreview: rawContent.slice(0, 120),
+        fallbackUsed: Boolean(fallbackInfo),
       },
     });
 
-    try {
-      const result = await runtime.gateway.executeChatTurn(
+    let emittedTextDelta = false;
+    const executeWithTarget = (
+      targetProvider: AIProviderId,
+      targetModel: string,
+      targetApiKey: string,
+      targetModelPath: string | undefined,
+      paramsToUse: ReturnType<
+        typeof companionRepo.resolveEffectiveModelParameters
+      >,
+    ) =>
+      runtime.gateway.executeChatTurn(
         {
           requestId,
           correlationId,
           userId,
-          provider: prepared.provider,
-          model: prepared.model,
-          apiKey: decryptedKey,
+          provider: targetProvider,
+          model: targetModel,
+          apiKey: targetApiKey,
+          modelPath: targetModelPath,
           userMessage: rawContent,
           systemPrompt: prepared.systemPrompt,
           history: chatHistory,
@@ -422,10 +536,14 @@ export async function handleChatRoutes(
           candidateMemories: prepared.candidateMemories,
           tools: prepared.tools,
           stream: isStream,
-          temperature:
-            typeof body.temperature === "number" ? body.temperature : undefined,
-          maxTokens:
-            typeof body.maxTokens === "number" ? body.maxTokens : undefined,
+          temperature: paramsToUse.temperature,
+          maxTokens: paramsToUse.maxTokens,
+          topP: paramsToUse.topP,
+          topK: paramsToUse.topK,
+          presencePenalty: paramsToUse.presencePenalty,
+          frequencyPenalty: paramsToUse.frequencyPenalty,
+          repeatPenalty: paramsToUse.repeatPenalty,
+          contextLength: paramsToUse.contextLength,
           timeoutMs: requestTimeoutMs,
           confirmedToolCallIds: Array.isArray(body.confirmedToolCallIds)
             ? body.confirmedToolCallIds.map(String)
@@ -434,6 +552,9 @@ export async function handleChatRoutes(
         {
           onDelta: isStream
             ? (delta) => {
+                if (delta.kind === "text_delta" && delta.text) {
+                  emittedTextDelta = true;
+                }
                 writeSseEvent(res, "delta", delta);
               }
             : undefined,
@@ -453,6 +574,67 @@ export async function handleChatRoutes(
         tracked.controller.signal,
       );
 
+    try {
+      let result;
+      try {
+        result = await executeWithTarget(
+          activeProvider,
+          activeModel,
+          activeApiKey,
+          activeModelPath,
+          effectiveParams,
+        );
+      } catch (primaryErr: any) {
+        const primaryMapped = mapProviderFailure(
+          primaryErr,
+          tracked.wasTimedOut(),
+          requestTimeoutMs,
+        );
+        const canQuotaFallback =
+          !emittedTextDelta &&
+          activeProvider !== "local" &&
+          modelPrefs.autoFallbackToLocal &&
+          primaryMapped.code === "rate_limit_exceeded";
+        const readyFallback = canQuotaFallback ? resolveReadyFallback() : null;
+        if (!readyFallback) {
+          throw primaryErr;
+        }
+
+        fallbackInfo = {
+          fallbackUsed: true,
+          fromProvider: activeProvider,
+          fromModel: activeModel,
+          reason: "rate_limit_exceeded",
+        };
+        activeProvider = "local";
+        activeModel = readyFallback.id;
+        activeModelPath = readyFallback.localPath;
+        const fallbackParams = companionRepo.resolveEffectiveModelParameters(
+          userId,
+          "local",
+          activeModel,
+        );
+        if (isStream) {
+          writeSseEvent(res, "meta", {
+            requestId,
+            correlationId,
+            conversationId,
+            conversation: updatedConversation,
+            userMessage: userMsg,
+            provider: activeProvider,
+            model: activeModel,
+            fallbackInfo,
+          });
+        }
+        result = await executeWithTarget(
+          activeProvider,
+          activeModel,
+          "",
+          activeModelPath,
+          fallbackParams,
+        );
+      }
+
       tracked.cleanup(false);
       res.off("close", onClose);
 
@@ -464,12 +646,15 @@ export async function handleChatRoutes(
         result.finishReason === "cancelled" ? "error" : "complete",
       );
 
-      conversationService.syncAgentModelPreference(
-        userId,
-        agent,
-        prepared.model,
-        prepared.provider,
-      );
+      // Only persist explicit user model choices (don't overwrite cloud agent preference on transient fallback)
+      if (!fallbackInfo) {
+        conversationService.syncAgentModelPreference(
+          userId,
+          agent,
+          activeModel,
+          activeProvider,
+        );
+      }
 
       // Non-blocking post-turn Autonomous Memory learning enqueue (AMEM-09 cutover)
       if (deps.autonomousMemory && !body.incognito) {
@@ -534,6 +719,9 @@ export async function handleChatRoutes(
         conversation: finalConversation,
         message: assistantMsg,
         userMessage: userMsg,
+        provider: activeProvider,
+        model: activeModel,
+        ...(fallbackInfo ? { fallbackInfo } : {}),
         usage: result.usage,
         finishReason: result.finishReason,
         latencyMs: result.latencyMs,

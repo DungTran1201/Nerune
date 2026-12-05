@@ -5,6 +5,7 @@ import httpx
 from .anthropic import AnthropicProviderAdapter
 from .base import ProviderAdapter, ProviderError
 from .gemini import GeminiProviderAdapter
+from .local import LocalProviderAdapter
 from .openai import OpenAIProviderAdapter
 
 
@@ -22,6 +23,7 @@ class ProviderRouter:
                 GeminiProviderAdapter(),
                 OpenAIProviderAdapter(),
                 AnthropicProviderAdapter(),
+                LocalProviderAdapter(),
             ]
         for adapter in adapters:
             self._adapters[adapter.provider] = adapter

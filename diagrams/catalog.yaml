@@ -29,6 +29,13 @@ diagrams:
     status: verified
     owner: performance-engineer
     path: diagrams/ai-runtime/D-AI-004-runtime-lifecycle.md
+  - id: D-AI-005
+    title: "Model Manager Hardware Evaluation & Local Qwen3 Fallback"
+    domain: ai-runtime
+    type: flowchart
+    status: verified
+    owner: ai-engineer
+    path: diagrams/ai-runtime/D-AI-005-model-manager-and-local-fallback.md
   - id: D-COM-001
     title: "Companion Agent Profile Lifecycle"
     domain: companion

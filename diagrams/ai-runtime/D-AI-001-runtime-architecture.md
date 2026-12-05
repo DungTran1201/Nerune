@@ -13,7 +13,7 @@ related_features:
   - F06-CHAT
   - F07-MEMORY
   - F08-TOOLS
-last_verified: 2026-11-29
+last_verified: 2026-12-05
 ---
 
 # Hybrid TypeScript-Python AI Runtime Architecture
@@ -26,13 +26,14 @@ Illustrates two-plane control separation between Node/TypeScript authority and t
 ```mermaid
 flowchart LR
   subgraph Client["Workspace UI (Vue 3)"]
-    UI["ChatView + store.ts (Inline Prompt URLs, Clickable Hyperlinks, Drop Files)"]
+    UI["ChatView + Model Manager (ConnectionsView) + store.ts"]
   end
 
   subgraph NodeTS["TypeScript Control Plane"]
     HTTP["HTTP Routes + Auth (401/403) + RateLimit (429)"]
     URL["UrlContextService (SSRF Guard + Excerpt Fetch)"]
-    DB["node:sqlite WAL + SafeStorage Vault"]
+    HW["HardwareEvaluator + LocalModelManager (Qwen3 Gate)"]
+    DB["node:sqlite WAL + SafeStorage Vault + Model Configs"]
     TOOLE["ToolExecutor (Policy & Confirmation)"]
     SUP["PythonSidecarGateway (NDJSON 16MB Pipe + Stderr Color Passthrough)"]
   end
@@ -43,14 +44,15 @@ flowchart LR
     MEM["MemoryRetriever (Hybrid BoW + Char Budget)"]
     AGENT["AgentRunner (LangGraph StateGraph: prepare -> call_model -> tools -> finalize)"]
     GEM["GeminiProviderAdapter (ChatGoogleGenerativeAI + thoughtSignature, 0 Fallback)"]
-    OTH["OpenAI / Anthropic Adapters (YcwProviderChatModel)"]
+    OTH["OpenAI / Anthropic / Local Qwen3 Adapters"]
   end
 
-  UI -- "POST /api/v1/chat/stream (400/401/404/429/503 -> 200 SSE)" --> HTTP
+  UI -- "POST /api/v1/chat/stream | /api/v1/models/*" --> HTTP
   HTTP --> URL
+  HTTP --> HW
   HTTP --> DB
   HTTP --> SUP
-  SUP -- "stdin: chat_request" --> DISP
+  SUP -- "stdin: chat_request (with per-model params & fallback)" --> DISP
   DISP --> AGENT
   AGENT --> CODEC
   AGENT --> MEM

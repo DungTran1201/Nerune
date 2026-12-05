@@ -1,0 +1,373 @@
+from __future__ import annotations
+
+import json
+import sys
+from types import SimpleNamespace
+from pathlib import Path
+
+import httpx
+import pytest
+from pydantic import ValidationError
+
+from ycw_runtime.protocol.models import ChatRequestPayload
+from ycw_runtime.providers.base import ProviderChatRequest, ProviderError
+from ycw_runtime.providers.local import LocalProviderAdapter
+
+
+def _sample_agent() -> dict:
+    return {
+        "id": "agent_aiko",
+        "name": "Aiko",
+        "personality": "Warm",
+        "conversationalStyle": "Direct",
+        "systemInstructions": "Help the user",
+        "memoryRetention": True,
+    }
+
+
+def test_protocol_allows_empty_api_key_for_local_but_requires_key_for_cloud() -> None:
+    local_req = ChatRequestPayload.model_validate(
+        {
+            "provider": "local",
+            "model": "qwen3-0.6b",
+            "apiKey": "",
+            "modelPath": "/tmp/Qwen3-0.6B-Q4_K_M.gguf",
+            "userMessage": "Hello offline",
+            "history": [{"role": "user", "content": "Hello offline"}],
+            "agent": _sample_agent(),
+            "temperature": 0.6,
+            "maxTokens": 512,
+            "topP": 0.85,
+            "topK": 20,
+            "repeatPenalty": 1.1,
+            "contextLength": 4096,
+        }
+    )
+    assert local_req.provider == "local"
+    assert local_req.topP == 0.85
+    assert local_req.contextLength == 4096
+
+    with pytest.raises(ValidationError):
+        ChatRequestPayload.model_validate(
+            {
+                "provider": "gemini",
+                "model": "gemini-2.5-flash",
+                "apiKey": "",
+                "userMessage": "Hello",
+                "history": [],
+                "agent": _sample_agent(),
+            }
+        )
+
+
+@pytest.mark.anyio
+async def test_local_provider_validates_missing_or_corrupt_gguf(tmp_path: Path) -> None:
+    adapter = LocalProviderAdapter()
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(ProviderError) as missing_exc:
+            await adapter.generate_chat(
+                client,
+                "",
+                ProviderChatRequest(model="qwen3-0.6b", messages=[]),
+            )
+        assert missing_exc.value.code == "local_model_not_found"
+
+        bad_file = tmp_path / "corrupt.gguf"
+        bad_file.write_bytes(b"NOT_GGUF_DATA")
+        with pytest.raises(ProviderError) as invalid_exc:
+            await adapter.generate_chat(
+                client,
+                "",
+                ProviderChatRequest(
+                    model="qwen3-0.6b",
+                    messages=[],
+                    model_path=str(bad_file),
+                ),
+            )
+        assert invalid_exc.value.code == "invalid_local_model"
+
+
+@pytest.mark.anyio
+async def test_local_provider_streams_from_openai_compatible_local_endpoint() -> None:
+    captured_body: dict = {}
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        nonlocal captured_body
+        captured_body = json.loads(request.content.decode("utf-8"))
+        sse = (
+            'data: {"choices":[{"delta":{"content":"Hello "}}]}\n\n'
+            'data: {"choices":[{"delta":{"content":"Qwen3!"},"finish_reason":"stop"}],'
+            '"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16}}\n\n'
+            "data: [DONE]\n\n"
+        )
+        return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+
+    transport = httpx.MockTransport(_handler)
+    adapter = LocalProviderAdapter()
+    deltas: list[str] = []
+
+    async def _on_delta(text: str | None, _usage) -> None:
+        if text:
+            deltas.append(text)
+
+    async with httpx.AsyncClient(transport=transport) as client:
+        res = await adapter.stream_chat(
+            client,
+            "",
+            ProviderChatRequest(
+                model="qwen3-0.6b",
+                messages=[],
+                system_prompt="You are Aiko",
+                temperature=0.45,
+                max_tokens=256,
+                top_p=0.8,
+                top_k=20,
+                repeat_penalty=1.12,
+                base_url="http://127.0.0.1:18080",
+            ),
+            _on_delta,
+        )
+
+    assert res.content == "Hello Qwen3!"
+    assert "".join(deltas) == "Hello Qwen3!"
+    assert res.usage is not None and res.usage.totalTokens == 16
+    assert captured_body["temperature"] == 0.45
+    assert captured_body["top_p"] == 0.8
+    assert captured_body["top_k"] == 20
+    assert captured_body["repeat_penalty"] == 1.12
+
+
+@pytest.mark.anyio
+async def test_local_provider_runs_with_mocked_llama_cpp_and_synthetic_gguf(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gguf_file = tmp_path / "Qwen3-0.6B-Q4_K_M.gguf"
+    gguf_file.write_bytes(b"GGUF\x03\x00\x00\x00test_weights")
+
+    class FakeLlama:
+        def __init__(
+            self,
+            model_path: str,
+            n_ctx: int = 4096,
+            n_threads: int | None = None,
+            verbose: bool = False,
+            **_kwargs,
+        ):
+            self.model_path = model_path
+            self.n_ctx = n_ctx
+            self.n_threads = n_threads
+
+        def create_chat_completion(self, **kwargs):
+            if kwargs.get("stream"):
+                return iter(
+                    [
+                        {"choices": [{"delta": {"content": "Offline "}}]},
+                        {"choices": [{"delta": {"content": "ok"}}]},
+                    ]
+                )
+            return {
+                "choices": [{"message": {"content": "Offline ok"}}],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7},
+            }
+
+    monkeypatch.setitem(sys.modules, "llama_cpp", SimpleNamespace(Llama=FakeLlama))
+
+    adapter = LocalProviderAdapter()
+    deltas: list[str] = []
+
+    async def _on_delta(text: str | None, _usage) -> None:
+        if text:
+            deltas.append(text)
+
+    async with httpx.AsyncClient() as client:
+        res = await adapter.stream_chat(
+            client,
+            "",
+            ProviderChatRequest(
+                model="qwen3-0.6b",
+                messages=[],
+                model_path=str(gguf_file),
+                context_length=4096,
+            ),
+            _on_delta,
+        )
+
+    assert res.content == "Offline ok"
+    assert deltas == ["Offline ", "ok"]
+
+
+@pytest.mark.anyio
+async def test_agent_runner_and_runtime_manager_execute_local_chat_end_to_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression test: RuntimeManager -> AgentRunner -> YcwProviderChatModel -> LocalProviderAdapter."""
+    from ycw_runtime.protocol.ndjson import NdjsonTransport
+    from ycw_runtime.runtime.manager import RuntimeManager
+
+    gguf_file = tmp_path / "Qwen3-0.6B-Q4_K_M.gguf"
+    gguf_file.write_bytes(b"GGUF\x03\x00\x00\x00test_weights")
+
+    class FakeLlama:
+        def __init__(
+            self,
+            model_path: str,
+            n_ctx: int = 4096,
+            n_threads: int | None = None,
+            verbose: bool = False,
+            **_kwargs,
+        ):
+            self.model_path = model_path
+            self.n_ctx = n_ctx
+            self.n_threads = n_threads
+
+        def create_chat_completion(self, **kwargs):
+            if kwargs.get("stream"):
+                return iter(
+                    [
+                        {"choices": [{"delta": {"role": "assistant"}}]},
+                        {"choices": [{"delta": {"content": "Hi "}}]},
+                        {"choices": [{"delta": {"content": "from Qwen3"}}]},
+                        # Final usage-only chunk with empty choices[] must not raise IndexError
+                        {
+                            "choices": [],
+                            "usage": {
+                                "prompt_tokens": 10,
+                                "completion_tokens": 3,
+                                "total_tokens": 13,
+                            },
+                        },
+                    ]
+                )
+            return {"choices": [{"message": {"content": "Hi from Qwen3"}}]}
+
+    monkeypatch.setitem(sys.modules, "llama_cpp", SimpleNamespace(Llama=FakeLlama))
+
+    emitted: list[dict] = []
+
+    class CaptureTransport(NdjsonTransport):
+        async def emit(self, msg_type, request_id, correlation_id, payload):
+            emitted.append(
+                {
+                    "type": msg_type,
+                    "requestId": request_id,
+                    "correlationId": correlation_id,
+                    "payload": payload,
+                }
+            )
+
+    manager = RuntimeManager(transport=CaptureTransport())
+    try:
+        envelope = {
+            "protocolVersion": "1.0",
+            "type": "chat_request",
+            "requestId": "req_local_1",
+            "correlationId": "corr_local_1",
+            "timestamp": "2026-12-05T00:00:00Z",
+            "payload": {
+                "provider": "local",
+                "model": "qwen3-0.6b",
+                "apiKey": "",
+                "modelPath": str(gguf_file),
+                "userMessage": "Hello Qwen3",
+                "history": [{"role": "user", "content": "Hello Qwen3"}],
+                "agent": _sample_agent(),
+                "stream": True,
+                "temperature": 0.6,
+                "maxTokens": 256,
+                "topP": 0.85,
+                "topK": 20,
+                "repeatPenalty": 1.1,
+                "contextLength": 4096,
+            },
+        }
+        await manager._dispatch_raw_line(json.dumps(envelope))
+        task = manager._active_tasks.get("req_local_1")
+        if task is not None:
+            await task
+
+        types = [e["type"] for e in emitted]
+        assert "error" not in types, f"Unexpected error frames: {emitted}"
+        assert "chat_delta" in types
+        assert "chat_complete" in types
+        complete = next(e for e in emitted if e["type"] == "chat_complete")
+        assert complete["payload"]["content"] == "Hi from Qwen3"
+        assert complete["payload"]["model"] == "qwen3-0.6b"
+        assert complete["payload"]["usage"]["totalTokens"] == 13
+    finally:
+        await manager.shutdown()
+
+
+@pytest.mark.anyio
+async def test_runtime_manager_reports_local_runtime_missing_not_internal_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ycw_runtime.protocol.ndjson import NdjsonTransport
+    from ycw_runtime.providers import local as local_mod
+    from ycw_runtime.runtime.manager import RuntimeManager
+
+    gguf_file = tmp_path / "Qwen3-1.7B-Q4_K_M.gguf"
+    gguf_file.write_bytes(b"GGUF\x03\x00\x00\x00test_weights")
+    monkeypatch.setattr(local_mod, "_has_llama_cpp", lambda: False)
+
+    emitted: list[dict] = []
+
+    class CaptureTransport(NdjsonTransport):
+        async def emit(self, msg_type, request_id, correlation_id, payload):
+            emitted.append({"type": msg_type, "payload": payload})
+
+    manager = RuntimeManager(transport=CaptureTransport())
+    try:
+        envelope = {
+            "protocolVersion": "1.0",
+            "type": "chat_request",
+            "requestId": "req_local_missing",
+            "correlationId": "corr_local_missing",
+            "timestamp": "2026-12-05T00:00:00Z",
+            "payload": {
+                "provider": "local",
+                "model": "qwen3-1.7b",
+                "apiKey": "",
+                "modelPath": str(gguf_file),
+                "userMessage": "Hello",
+                "history": [{"role": "user", "content": "Hello"}],
+                "agent": _sample_agent(),
+                "stream": True,
+            },
+        }
+        await manager._dispatch_raw_line(json.dumps(envelope))
+        task = manager._active_tasks.get("req_local_missing")
+        if task is not None:
+            await task
+
+        assert len(emitted) == 1
+        assert emitted[0]["type"] == "error"
+        assert emitted[0]["payload"]["code"] == "local_runtime_missing"
+        assert emitted[0]["payload"]["httpStatus"] == 503
+    finally:
+        await manager.shutdown()
+
+
+@pytest.mark.anyio
+async def test_local_http_endpoint_maps_http_errors_cleanly() -> None:
+    def _handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            500,
+            json={"error": {"message": "Local server out of memory"}},
+        )
+
+    adapter = LocalProviderAdapter()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_handler)) as client:
+        with pytest.raises(ProviderError) as exc_info:
+            await adapter.generate_chat(
+                client,
+                "",
+                ProviderChatRequest(
+                    model="qwen3-0.6b",
+                    messages=[],
+                    base_url="http://127.0.0.1:18080",
+                ),
+                stream=True,
+            )
+    assert exc_info.value.code == "model_generation_failed"
+    assert "Local server out of memory" in exc_info.value.message
+

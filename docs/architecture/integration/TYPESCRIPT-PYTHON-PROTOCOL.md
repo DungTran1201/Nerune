@@ -35,7 +35,7 @@ Machine-readable JSON Schemas live in [`schemas/ai-runtime/`](../../../schemas/a
 | Py -> TS | `health_status` | Returns runtime health snapshot |
 | TS -> Py | `provider_test_request` | Tests provider key connectivity inside Python `httpx` pool |
 | Py -> TS | `provider_test_result` | Returns `{ success, availableModels, errorMessage, latencyMs }` |
-| TS -> Py | `chat_request` | Carries ephemeral API key, prompt context, history, candidate memories, tool specs |
+| TS -> Py | `chat_request` | Carries ephemeral API key (empty allowed for `local` provider with `modelPath`), prompt context, history, candidate memories, tool specs, and per-model tuning parameters (`temperature`, `maxTokens`, `topP`, `topK`, `presencePenalty`, `frequencyPenalty`, `repeatPenalty`, `contextLength`) |
 | Py -> TS | `chat_delta` | Streams `text_delta`, `tool_status`, and `usage_delta` increments |
 | Py -> TS | `tool_call_request` | Pauses LLM turn and requests TypeScript `ToolExecutor` validation/execution |
 | TS -> Py | `tool_call_result` | Returns execution outcome or `confirmation_required` rejection |

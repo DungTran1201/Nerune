@@ -1,0 +1,440 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from pathlib import Path
+import threading
+from typing import Any
+
+import httpx
+
+from ..protocol.models import TokenUsage
+from .base import (
+    DeltaCallback,
+    ProviderAdapter,
+    ProviderChatRequest,
+    ProviderChatResponse,
+    ProviderError,
+    format_attachment_text_context,
+    iter_sse_events,
+    raise_mapped_http_error,
+)
+
+_GGUF_MAGIC = b"GGUF"
+
+
+def _has_llama_cpp() -> bool:
+    try:
+        import llama_cpp  # type: ignore  # noqa: F401
+
+        return True
+    except Exception:
+        return False
+
+
+def _validate_gguf_file(model_path: str) -> Path:
+    path = Path(model_path)
+    if not path.is_file():
+        raise ProviderError(
+            "local_model_not_found",
+            f"Local model file not found: {model_path}",
+            http_status=400,
+            retryable=False,
+        )
+    with path.open("rb") as fh:
+        header = fh.read(4)
+    if header != _GGUF_MAGIC:
+        raise ProviderError(
+            "invalid_local_model",
+            f"Local model file is not a valid GGUF archive: {path.name}",
+            http_status=400,
+            retryable=False,
+        )
+    return path
+
+
+class LocalProviderAdapter(ProviderAdapter):
+    """
+    Offline local inference adapter for downloaded GGUF models (Qwen3-0.6B / Qwen3-1.7B).
+    Supports:
+      1. OpenAI-compatible local server (`base_url` / `YCW_LOCAL_LLM_URL`)
+      2. In-process `llama-cpp-python` (`llama_cpp`) GGUF inference when installed
+    """
+
+    provider = "local"
+    default_base_url = os.environ.get("YCW_LOCAL_LLM_URL", "").strip()
+
+    def __init__(self) -> None:
+        self._loaded_models: dict[str, Any] = {}
+
+    def _build_messages(self, req: ProviderChatRequest) -> list[dict[str, str]]:
+        messages: list[dict[str, str]] = []
+        if req.system_prompt:
+            messages.append({"role": "system", "content": req.system_prompt})
+        for msg in req.messages:
+            if msg.role == "tool":
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": f"[Tool Result: {msg.toolName or 'tool'}]\n{msg.content}",
+                    }
+                )
+            else:
+                att_text = format_attachment_text_context(
+                    msg.attachments, include_binary_notes=True
+                )
+                combined = "\n\n".join(p for p in [msg.content, att_text] if p)
+                messages.append(
+                    {
+                        "role": "assistant" if msg.role == "assistant" else "user",
+                        "content": combined,
+                    }
+                )
+        return messages
+
+    async def test_connection(
+        self,
+        client: httpx.AsyncClient,
+        api_key: str,
+        *,
+        base_url: str | None = None,
+        timeout_sec: float = 15.0,
+    ) -> dict[str, Any]:
+        endpoint = (base_url or self.default_base_url).rstrip("/")
+        if endpoint:
+            try:
+                res = await client.get(f"{endpoint}/v1/models", timeout=timeout_sec)
+                if res.is_success:
+                    return {
+                        "success": True,
+                        "availableModels": ["qwen3-0.6b", "qwen3-1.7b"],
+                    }
+                return {
+                    "success": False,
+                    "errorMessage": f"Local inference server returned HTTP {res.status_code}",
+                }
+            except Exception as exc:
+                return {
+                    "success": False,
+                    "errorMessage": f"Local inference server unreachable: {exc}",
+                }
+
+        return {
+            "success": True,
+            "availableModels": ["qwen3-0.6b", "qwen3-1.7b"],
+        }
+
+    def _get_or_load_llama(self, model_path: Path, context_length: int) -> Any:
+        key = f"{model_path}::{context_length}"
+        if key in self._loaded_models:
+            return self._loaded_models[key]
+        from llama_cpp import Llama  # type: ignore
+
+        n_threads = max(1, min(8, (os.cpu_count() or 4) // 2 or 2))
+        llm = Llama(
+            model_path=str(model_path),
+            n_ctx=context_length,
+            n_threads=n_threads,
+            verbose=False,
+        )
+        # Keep at most 1 model loaded in memory to protect desktop RAM
+        self._loaded_models.clear()
+        self._loaded_models[key] = llm
+        return llm
+
+    async def _run_llama_cpp(
+        self,
+        req: ProviderChatRequest,
+        model_path: Path,
+        *,
+        stream: bool,
+        on_delta: DeltaCallback | None,
+    ) -> ProviderChatResponse:
+        messages = self._build_messages(req)
+        n_ctx = req.context_length or 4096
+        temperature = req.temperature if req.temperature is not None else 0.7
+        max_tokens = req.max_tokens or 1024
+        top_p = req.top_p if req.top_p is not None else 0.85
+        top_k = req.top_k if req.top_k is not None else 20
+        repeat_penalty = req.repeat_penalty if req.repeat_penalty is not None else 1.1
+        use_stream = bool(stream and on_delta is not None)
+
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+        cancel_event = threading.Event()
+
+        def _worker() -> None:
+            try:
+                llm = self._get_or_load_llama(model_path, n_ctx)
+                if use_stream:
+                    token_stream = llm.create_chat_completion(
+                        messages=messages,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        top_p=top_p,
+                        top_k=top_k,
+                        repeat_penalty=repeat_penalty,
+                        stream=True,
+                    )
+                    full_text: list[str] = []
+                    usage_obj: TokenUsage | None = None
+                    finish_reason = "stop"
+                    for chunk in token_stream:
+                        if cancel_event.is_set():
+                            finish_reason = "cancelled"
+                            break
+                        if not isinstance(chunk, dict):
+                            continue
+                        u = chunk.get("usage")
+                        if isinstance(u, dict):
+                            usage_obj = TokenUsage(
+                                promptTokens=u.get("prompt_tokens"),
+                                completionTokens=u.get("completion_tokens"),
+                                totalTokens=u.get("total_tokens"),
+                            )
+                        choices = chunk.get("choices") or []
+                        first_choice = (
+                            choices[0] if choices and isinstance(choices[0], dict) else {}
+                        )
+                        if first_choice.get("finish_reason"):
+                            finish_reason = str(first_choice["finish_reason"])
+                        delta_obj = first_choice.get("delta") or {}
+                        delta_text = (
+                            delta_obj.get("content")
+                            if isinstance(delta_obj, dict)
+                            else None
+                        )
+                        if isinstance(delta_text, str) and delta_text:
+                            full_text.append(delta_text)
+                            loop.call_soon_threadsafe(
+                                queue.put_nowait, ("delta", delta_text)
+                            )
+                    loop.call_soon_threadsafe(
+                        queue.put_nowait,
+                        (
+                            "done",
+                            {
+                                "content": "".join(full_text),
+                                "finish_reason": finish_reason,
+                                "usage": usage_obj,
+                            },
+                        ),
+                    )
+                else:
+                    res = llm.create_chat_completion(
+                        messages=messages,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        top_p=top_p,
+                        top_k=top_k,
+                        repeat_penalty=repeat_penalty,
+                        stream=False,
+                    )
+                    choices = res.get("choices") or []
+                    first_choice = (
+                        choices[0] if choices and isinstance(choices[0], dict) else {}
+                    )
+                    msg_obj = first_choice.get("message") or {}
+                    content = (
+                        msg_obj.get("content", "")
+                        if isinstance(msg_obj, dict)
+                        else ""
+                    )
+                    usage_raw = res.get("usage") or {}
+                    usage_obj = (
+                        TokenUsage(
+                            promptTokens=usage_raw.get("prompt_tokens"),
+                            completionTokens=usage_raw.get("completion_tokens"),
+                            totalTokens=usage_raw.get("total_tokens"),
+                        )
+                        if isinstance(usage_raw, dict) and usage_raw
+                        else None
+                    )
+                    loop.call_soon_threadsafe(
+                        queue.put_nowait,
+                        (
+                            "done",
+                            {
+                                "content": content,
+                                "finish_reason": first_choice.get("finish_reason")
+                                or "stop",
+                                "usage": usage_obj,
+                            },
+                        ),
+                    )
+            except Exception as exc:
+                loop.call_soon_threadsafe(queue.put_nowait, ("error", exc))
+
+        worker_task = asyncio.create_task(asyncio.to_thread(_worker))
+        content = ""
+        finish_reason = "stop"
+        usage: TokenUsage | None = None
+        try:
+            while True:
+                kind, payload = await queue.get()
+                if kind == "delta" and on_delta is not None:
+                    await on_delta(payload, None)
+                elif kind == "done":
+                    content = str(payload.get("content") or "")
+                    finish_reason = str(payload.get("finish_reason") or "stop")
+                    usage = payload.get("usage")
+                    break
+                elif kind == "error":
+                    await worker_task
+                    raise ProviderError(
+                        "model_generation_failed",
+                        f"Local GGUF inference failed: {payload}",
+                        http_status=500,
+                        retryable=False,
+                    )
+        except asyncio.CancelledError:
+            cancel_event.set()
+            raise
+        await worker_task
+        return ProviderChatResponse(
+            content=content,
+            model=req.model,
+            finish_reason=finish_reason,
+            usage=usage,
+        )
+
+    async def _run_http_endpoint(
+        self,
+        client: httpx.AsyncClient,
+        endpoint: str,
+        req: ProviderChatRequest,
+        *,
+        stream: bool,
+        on_delta: DeltaCallback | None = None,
+    ) -> ProviderChatResponse:
+        payload: dict[str, Any] = {
+            "model": req.model,
+            "messages": self._build_messages(req),
+            "temperature": req.temperature if req.temperature is not None else 0.7,
+            "stream": stream,
+        }
+        if req.max_tokens is not None:
+            payload["max_tokens"] = req.max_tokens
+        if req.top_p is not None:
+            payload["top_p"] = req.top_p
+        if req.top_k is not None:
+            payload["top_k"] = req.top_k
+        if req.repeat_penalty is not None:
+            payload["repeat_penalty"] = req.repeat_penalty
+
+        if not stream:
+            res = await client.post(
+                f"{endpoint}/v1/chat/completions",
+                headers={"Content-Type": "application/json"},
+                json=payload,
+                timeout=req.timeout_sec,
+            )
+            if not res.is_success:
+                raise_mapped_http_error("Local Runtime", res.status_code, res.text, ())
+            data = res.json()
+            choice = (data.get("choices") or [{}])[0]
+            usage_raw = data.get("usage") or {}
+            return ProviderChatResponse(
+                content=str((choice.get("message") or {}).get("content") or ""),
+                model=req.model,
+                finish_reason=choice.get("finish_reason") or "stop",
+                usage=(
+                    TokenUsage(
+                        promptTokens=usage_raw.get("prompt_tokens"),
+                        completionTokens=usage_raw.get("completion_tokens"),
+                        totalTokens=usage_raw.get("total_tokens"),
+                    )
+                    if usage_raw
+                    else None
+                ),
+            )
+
+        async with client.stream(
+            "POST",
+            f"{endpoint}/v1/chat/completions",
+            headers={"Content-Type": "application/json"},
+            json=payload,
+            timeout=req.timeout_sec,
+        ) as res:
+            if not res.is_success:
+                body = (await res.aread()).decode("utf-8", errors="replace")
+                raise_mapped_http_error("Local Runtime", res.status_code, body, ())
+
+            content_parts: list[str] = []
+            usage: TokenUsage | None = None
+            finish_reason = "stop"
+            async for _event, data_raw in iter_sse_events(res):
+                if data_raw == "[DONE]":
+                    continue
+                try:
+                    data = json.loads(data_raw)
+                except Exception:
+                    continue
+                if data.get("usage"):
+                    u = data["usage"]
+                    usage = TokenUsage(
+                        promptTokens=u.get("prompt_tokens"),
+                        completionTokens=u.get("completion_tokens"),
+                        totalTokens=u.get("total_tokens"),
+                    )
+                choice = (data.get("choices") or [{}])[0]
+                if choice.get("finish_reason"):
+                    finish_reason = str(choice["finish_reason"])
+                text = (choice.get("delta") or {}).get("content")
+                if isinstance(text, str) and text:
+                    content_parts.append(text)
+                    if on_delta is not None:
+                        await on_delta(text, None)
+            return ProviderChatResponse(
+                content="".join(content_parts),
+                model=req.model,
+                finish_reason=finish_reason,
+                usage=usage,
+            )
+
+    async def generate_chat(
+        self,
+        client: httpx.AsyncClient,
+        api_key: str,
+        req: ProviderChatRequest,
+        *,
+        stream: bool = False,
+        on_delta: DeltaCallback | None = None,
+    ) -> ProviderChatResponse:
+        endpoint = (req.base_url or self.default_base_url).rstrip("/")
+        if endpoint:
+            return await self._run_http_endpoint(
+                client, endpoint, req, stream=stream, on_delta=on_delta
+            )
+
+        if not req.model_path:
+            raise ProviderError(
+                "local_model_not_found",
+                f"Local model '{req.model}' is not downloaded yet. Open Model Manager to download it.",
+                http_status=400,
+                retryable=False,
+            )
+
+        model_path = _validate_gguf_file(req.model_path)
+        if not _has_llama_cpp():
+            raise ProviderError(
+                "local_runtime_missing",
+                "Local GGUF inference engine (llama-cpp-python) is not installed in the Python runtime, and no YCW_LOCAL_LLM_URL server is configured.",
+                http_status=503,
+                retryable=False,
+            )
+        return await self._run_llama_cpp(
+            req, model_path, stream=stream, on_delta=on_delta
+        )
+
+    async def stream_chat(
+        self,
+        client: httpx.AsyncClient,
+        api_key: str,
+        req: ProviderChatRequest,
+        on_delta: DeltaCallback,
+    ) -> ProviderChatResponse:
+        return await self.generate_chat(
+            client, api_key, req, stream=True, on_delta=on_delta
+        )

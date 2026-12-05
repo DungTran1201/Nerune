@@ -30,6 +30,7 @@ To render fenced ` ```mermaid ` diagrams cleanly inside your editor:
 | `D-AI-002` | [`ai-runtime/D-AI-002-node-python-communication.md`](ai-runtime/D-AI-002-node-python-communication.md) | `ai-runtime` | `sequence` | `verified` |
 | `D-AI-003` | [`ai-runtime/D-AI-003-streaming-sequence.md`](ai-runtime/D-AI-003-streaming-sequence.md) | `ai-runtime` | `sequence` | `verified` |
 | `D-AI-004` | [`ai-runtime/D-AI-004-runtime-lifecycle.md`](ai-runtime/D-AI-004-runtime-lifecycle.md) | `ai-runtime` | `state` | `verified` |
+| `D-AI-005` | [`ai-runtime/D-AI-005-model-manager-and-local-fallback.md`](ai-runtime/D-AI-005-model-manager-and-local-fallback.md) | `ai-runtime` | `flowchart` | `verified` |
 | `D-COM-001` | [`companion/D-COM-001-agent-lifecycle.md`](companion/D-COM-001-agent-lifecycle.md) | `companion` | `state` | `verified` |
 | `D-COM-002` | [`companion/D-COM-002-prompt-composition.md`](companion/D-COM-002-prompt-composition.md) | `companion` | `flowchart` | `verified` |
 | `D-COM-003` | [`companion/D-COM-003-chat-workflow.md`](companion/D-COM-003-chat-workflow.md) | `companion` | `sequence` | `verified` |

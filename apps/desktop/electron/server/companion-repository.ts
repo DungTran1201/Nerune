@@ -2,15 +2,24 @@ import type { DatabaseSync } from "node:sqlite";
 import crypto from "node:crypto";
 import type {
   AgentProfile,
+  AIProviderId,
   SkillItem,
   RuleItem,
   ToolItem,
   ModelConnection,
+  ModelConfigEntry,
+  ModelManagerPreferences,
+  ModelParameters,
   MemoryItem,
   ChatAttachment,
   ChatMessage,
   ConversationSummary,
 } from "@vrm/platform-contracts";
+import {
+  DEFAULT_MODEL_PARAMETERS,
+  LOCAL_QWEN3_MODELS,
+  sanitizeModelParameters,
+} from "@vrm/shared";
 import {
   coerceLegacyCategory,
   computeContentHash,
@@ -1596,7 +1605,7 @@ export class CompanionRepository {
   public saveProviderSettings(
     userId: string,
     connection: {
-      provider: "gemini" | "openai" | "anthropic";
+      provider: AIProviderId;
       selectedModel: string;
       availableModels?: string[];
       status?: ModelConnection["status"];
@@ -1629,8 +1638,237 @@ export class CompanionRepository {
         now,
       );
 
+    if (connection.provider === "local") {
+      return {
+        provider: "local",
+        displayName: "Local Offline Models (Qwen3)",
+        status: connection.status || "ready",
+        selectedModel: connection.selectedModel,
+        availableModels: LOCAL_QWEN3_MODELS.map((m) => m.id),
+      };
+    }
+
     const list = this.listProviderSettings(userId);
     return list.find((c) => c.provider === connection.provider)!;
+  }
+
+  // ==========================================
+  // MODEL MANAGER: PER-MODEL PARAMETERS & FALLBACK PREFERENCES
+  // ==========================================
+
+  private getDefaultParamsForModel(
+    provider: AIProviderId,
+    modelId: string,
+  ): ModelParameters {
+    if (provider === "local") {
+      const spec = LOCAL_QWEN3_MODELS.find((m) => m.id === modelId);
+      if (spec) return { ...spec.defaultParameters };
+    }
+    return { ...DEFAULT_MODEL_PARAMETERS };
+  }
+
+  public listModelConfigs(userId: string): ModelConfigEntry[] {
+    const tableExists = this.db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_model_configs'",
+      )
+      .get();
+    if (!tableExists) return [];
+
+    const rows = this.db
+      .prepare(
+        `SELECT provider, model_id, display_name, parameters_json, is_default, updated_at
+         FROM user_model_configs WHERE user_id = ? ORDER BY updated_at DESC`,
+      )
+      .all(userId) as Array<Record<string, any>>;
+
+    return rows.map((row) => {
+      const provider = row.provider as AIProviderId;
+      const base = this.getDefaultParamsForModel(provider, row.model_id);
+      let parsed: Partial<ModelParameters> = {};
+      try {
+        parsed = JSON.parse(row.parameters_json || "{}");
+      } catch {
+        parsed = {};
+      }
+      return {
+        provider,
+        modelId: row.model_id,
+        displayName: row.display_name || undefined,
+        parameters: sanitizeModelParameters(parsed, base),
+        isDefault: Boolean(row.is_default),
+        updatedAt: row.updated_at,
+      };
+    });
+  }
+
+  public getModelConfig(
+    userId: string,
+    provider: AIProviderId,
+    modelId: string,
+  ): ModelConfigEntry | null {
+    const tableExists = this.db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_model_configs'",
+      )
+      .get();
+    if (!tableExists) return null;
+
+    const row = this.db
+      .prepare(
+        `SELECT provider, model_id, display_name, parameters_json, is_default, updated_at
+         FROM user_model_configs WHERE user_id = ? AND provider = ? AND model_id = ?`,
+      )
+      .get(userId, provider, modelId) as Record<string, any> | undefined;
+
+    if (!row) return null;
+    const base = this.getDefaultParamsForModel(provider, modelId);
+    let parsed: Partial<ModelParameters> = {};
+    try {
+      parsed = JSON.parse(row.parameters_json || "{}");
+    } catch {
+      parsed = {};
+    }
+    return {
+      provider,
+      modelId: row.model_id,
+      displayName: row.display_name || undefined,
+      parameters: sanitizeModelParameters(parsed, base),
+      isDefault: Boolean(row.is_default),
+      updatedAt: row.updated_at,
+    };
+  }
+
+  public saveModelConfig(
+    userId: string,
+    input: {
+      provider: AIProviderId;
+      modelId: string;
+      displayName?: string;
+      parameters: Partial<ModelParameters>;
+      isDefault?: boolean;
+    },
+  ): ModelConfigEntry {
+    const now = new Date().toISOString();
+    const id = `umc_${crypto.randomUUID()}`;
+    const base = this.getDefaultParamsForModel(input.provider, input.modelId);
+    const sanitized = sanitizeModelParameters(input.parameters, base);
+
+    this.db
+      .prepare(
+        `INSERT INTO user_model_configs (id, user_id, provider, model_id, display_name, parameters_json, is_default, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, provider, model_id) DO UPDATE SET
+           display_name = COALESCE(excluded.display_name, user_model_configs.display_name),
+           parameters_json = excluded.parameters_json,
+           is_default = excluded.is_default,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        id,
+        userId,
+        input.provider,
+        input.modelId,
+        input.displayName?.trim() || null,
+        JSON.stringify(sanitized),
+        input.isDefault ? 1 : 0,
+        now,
+      );
+
+    return this.getModelConfig(userId, input.provider, input.modelId)!;
+  }
+
+  public deleteModelConfig(
+    userId: string,
+    provider: AIProviderId,
+    modelId: string,
+  ): boolean {
+    const res = this.db
+      .prepare(
+        "DELETE FROM user_model_configs WHERE user_id = ? AND provider = ? AND model_id = ?",
+      )
+      .run(userId, provider, modelId);
+    return Number(res.changes || 0) > 0;
+  }
+
+  public resolveEffectiveModelParameters(
+    userId: string,
+    provider: AIProviderId,
+    modelId: string,
+    requestOverrides?: Partial<ModelParameters>,
+  ): ModelParameters {
+    const saved = this.getModelConfig(userId, provider, modelId);
+    const base =
+      saved?.parameters || this.getDefaultParamsForModel(provider, modelId);
+    if (!requestOverrides) return base;
+    return sanitizeModelParameters(requestOverrides, base);
+  }
+
+  public getModelManagerPreferences(userId: string): ModelManagerPreferences {
+    const tableExists = this.db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_model_preferences'",
+      )
+      .get();
+    if (!tableExists) {
+      return { autoFallbackToLocal: true, preferredFallbackModelId: null };
+    }
+
+    const row = this.db
+      .prepare(
+        `SELECT auto_fallback_to_local, preferred_fallback_model_id
+         FROM user_model_preferences WHERE user_id = ?`,
+      )
+      .get(userId) as
+      | {
+          auto_fallback_to_local: number;
+          preferred_fallback_model_id: string | null;
+        }
+      | undefined;
+
+    if (!row) {
+      return { autoFallbackToLocal: true, preferredFallbackModelId: null };
+    }
+    return {
+      autoFallbackToLocal: Boolean(row.auto_fallback_to_local),
+      preferredFallbackModelId: row.preferred_fallback_model_id || null,
+    };
+  }
+
+  public saveModelManagerPreferences(
+    userId: string,
+    prefs: Partial<ModelManagerPreferences>,
+  ): ModelManagerPreferences {
+    const current = this.getModelManagerPreferences(userId);
+    const next: ModelManagerPreferences = {
+      autoFallbackToLocal:
+        prefs.autoFallbackToLocal !== undefined
+          ? Boolean(prefs.autoFallbackToLocal)
+          : current.autoFallbackToLocal,
+      preferredFallbackModelId:
+        prefs.preferredFallbackModelId !== undefined
+          ? prefs.preferredFallbackModelId || null
+          : current.preferredFallbackModelId,
+    };
+
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO user_model_preferences (user_id, auto_fallback_to_local, preferred_fallback_model_id, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           auto_fallback_to_local = excluded.auto_fallback_to_local,
+           preferred_fallback_model_id = excluded.preferred_fallback_model_id,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        userId,
+        next.autoFallbackToLocal ? 1 : 0,
+        next.preferredFallbackModelId,
+        now,
+      );
+
+    return next;
   }
 
   // ==========================================

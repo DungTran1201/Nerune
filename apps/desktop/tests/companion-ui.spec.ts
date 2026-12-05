@@ -77,10 +77,10 @@ describe("Desktop Companion Workspace UI Navigation & Interaction", () => {
     expect(store.state.currentTab).toBe("tools");
     expect(wrapper.text()).toContain("Agent Tools & Capabilities");
 
-    // Connections
+    // Model Manager (connections tab)
     await wrapper.find("#nav-tab-connections").trigger("click");
     expect(store.state.currentTab).toBe("connections");
-    expect(wrapper.text()).toContain("AI Model Connections");
+    expect(wrapper.text()).toContain("Model Manager");
 
     // Memory
     await wrapper.find("#nav-tab-memory").trigger("click");

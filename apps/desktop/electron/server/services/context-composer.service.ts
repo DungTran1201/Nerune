@@ -43,14 +43,17 @@ export function resolveProviderAndModel(
   if (
     requestedProviderRaw === "gemini" ||
     requestedProviderRaw === "openai" ||
-    requestedProviderRaw === "anthropic"
+    requestedProviderRaw === "anthropic" ||
+    requestedProviderRaw === "local"
   ) {
     return { provider: requestedProviderRaw, model };
   }
 
   let provider: AIProviderId = agent.preferredProvider;
   if (typeof requestedModelRaw === "string" && requestedModelRaw.trim()) {
-    if (model.startsWith("gemini")) {
+    if (model.startsWith("qwen3") || model.startsWith("local:")) {
+      provider = "local";
+    } else if (model.startsWith("gemini")) {
       provider = "gemini";
     } else if (
       model.startsWith("gpt") ||

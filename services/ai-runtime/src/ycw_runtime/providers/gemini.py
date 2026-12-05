@@ -171,6 +171,8 @@ class GeminiProviderAdapter(ProviderAdapter):
         model: str,
         temperature: float | None = None,
         max_tokens: int | None = None,
+        top_p: float | None = None,
+        top_k: int | None = None,
         timeout_sec: float = 180.0,
         base_url: str | None = None,
         streaming: bool = True,
@@ -198,6 +200,10 @@ class GeminiProviderAdapter(ProviderAdapter):
             kwargs["temperature"] = temperature
         if max_tokens is not None:
             kwargs["max_output_tokens"] = max_tokens
+        if top_p is not None:
+            kwargs["top_p"] = top_p
+        if top_k is not None:
+            kwargs["top_k"] = top_k
         if base_url:
             kwargs["base_url"] = base_url.rstrip("/")
         if transport is not None:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any, Literal
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 PROTOCOL_VERSION = "1.0"
 
@@ -32,7 +32,7 @@ MessageType = Literal[
     "shutdown_ack",
 ]
 
-ProviderId = Literal["gemini", "openai", "anthropic"]
+ProviderId = Literal["gemini", "openai", "anthropic", "local"]
 
 
 class StrictModel(BaseModel):
@@ -143,8 +143,9 @@ class ToolSpec(StrictModel):
 class ChatRequestPayload(StrictModel):
     provider: ProviderId
     model: str
-    apiKey: str = Field(min_length=1)
+    apiKey: str = ""
     baseUrl: str | None = None
+    modelPath: str | None = None
     userMessage: str = ""
     systemPrompt: str | None = None
     history: list[ChatMessageItem] = Field(default_factory=list)
@@ -157,10 +158,22 @@ class ChatRequestPayload(StrictModel):
     tools: list[ToolSpec] = Field(default_factory=list)
     temperature: float | None = None
     maxTokens: int | None = None
+    topP: float | None = None
+    topK: int | None = None
+    presencePenalty: float | None = None
+    frequencyPenalty: float | None = None
+    repeatPenalty: float | None = None
+    contextLength: int | None = None
     maxToolTurns: int = Field(default=4, ge=0, le=8)
     timeoutMs: int = Field(default=180000, ge=1000, le=600000)
     stream: bool = True
     confirmedToolCallIds: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_api_key_for_cloud(self) -> "ChatRequestPayload":
+        if self.provider != "local" and not (self.apiKey or "").strip():
+            raise ValueError(f"apiKey is required for cloud provider '{self.provider}'")
+        return self
 
 
 class ToolCallRequestPayload(StrictModel):

@@ -668,6 +668,70 @@ export function initSchema(
   if (!appliedVersions.has(8)) {
     runMigration008(db);
   }
+
+  // Migration 009: Model Manager (per-model parameters, fallback preferences, local Qwen3 models)
+  if (!appliedVersions.has(9)) {
+    runMigration009(db);
+  }
+}
+
+function runMigration009(db: DatabaseSync): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS user_model_configs (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        display_name TEXT,
+        parameters_json TEXT NOT NULL DEFAULT '{}',
+        is_default INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        UNIQUE(user_id, provider, model_id),
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_user_model_configs_user
+        ON user_model_configs(user_id, provider);
+
+      CREATE TABLE IF NOT EXISTS user_model_preferences (
+        user_id TEXT PRIMARY KEY,
+        auto_fallback_to_local INTEGER NOT NULL DEFAULT 1,
+        preferred_fallback_model_id TEXT,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS local_models (
+        id TEXT PRIMARY KEY,
+        display_name TEXT NOT NULL,
+        family TEXT NOT NULL,
+        parameter_size TEXT NOT NULL,
+        quantization TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        local_path TEXT,
+        size_bytes INTEGER NOT NULL,
+        downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+        sha256 TEXT,
+        status TEXT NOT NULL DEFAULT 'not_downloaded',
+        error_message TEXT,
+        hardware_eligible INTEGER NOT NULL DEFAULT 0,
+        hardware_report_json TEXT,
+        installed_at TEXT,
+        updated_at TEXT NOT NULL
+      );
+    `);
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(9, "009_model_manager", new Date().toISOString());
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 function runMigration008(db: DatabaseSync): void {

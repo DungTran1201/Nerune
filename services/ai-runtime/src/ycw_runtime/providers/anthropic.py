@@ -94,6 +94,10 @@ class AnthropicProviderAdapter(ProviderAdapter):
             payload["system"] = req.system_prompt
         if req.temperature is not None:
             payload["temperature"] = req.temperature
+        if req.top_p is not None:
+            payload["top_p"] = req.top_p
+        if req.top_k is not None:
+            payload["top_k"] = req.top_k
         if req.tools:
             payload["tools"] = [
                 {

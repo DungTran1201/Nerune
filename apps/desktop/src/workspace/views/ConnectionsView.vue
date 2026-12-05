@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { ref, reactive, computed, onMounted } from "vue";
 import { useAppStore } from "@vrm/app-core";
+import type {
+  AIProviderId,
+  LocalModelId,
+  LocalModelItem,
+  ModelParameters,
+} from "@vrm/platform-contracts";
 import AppIcon from "../../components/AppIcon.vue";
 
 const store = useAppStore();
@@ -8,18 +14,46 @@ const store = useAppStore();
 const activeInputProvider = ref<string | null>(null);
 const newApiKey = ref("");
 const testingProvider = ref<string | null>(null);
+const evaluatingHardware = ref(false);
+
+const editingParamKey = ref<string | null>(null);
+const paramSaveNotice = ref<string | null>(null);
+const paramDraft = reactive<ModelParameters>({
+  temperature: 0.7,
+  maxTokens: 2048,
+  topP: 0.9,
+  topK: 40,
+  presencePenalty: 0,
+  frequencyPenalty: 0,
+  repeatPenalty: 1.1,
+  contextLength: 8192,
+});
+
+const expandedChecks = reactive<Record<string, boolean>>({});
 
 onMounted(() => {
   store.fetchSecrets();
+  store.fetchModelManagerState(false);
 });
+
+const readyLocalModels = computed(() =>
+  store.state.localModels.filter((m) => m.status === "ready"),
+);
+
+const activeAgent = computed(
+  () =>
+    store.state.agents.find((a) => a.id === store.state.activeAgentId) ||
+    store.state.agents[0] ||
+    null,
+);
 
 function getSecretHint(provider: string): string | null {
   const item = store.state.secrets.find((s) => s.provider === provider);
   return item ? item.keyHint : null;
 }
 
-async function handleSaveKey(provider: "gemini" | "openai" | "anthropic") {
-  if (!newApiKey.value.trim()) return;
+async function handleSaveKey(provider: AIProviderId) {
+  if (provider === "local" || !newApiKey.value.trim()) return;
   await store.saveSecret(provider, newApiKey.value.trim());
   newApiKey.value = "";
   activeInputProvider.value = null;
@@ -30,7 +64,8 @@ async function handleRemoveKey(provider: string) {
   await store.deleteSecret(provider);
 }
 
-async function handleTest(provider: "gemini" | "openai" | "anthropic") {
+async function handleTest(provider: AIProviderId) {
+  if (provider === "local") return;
   testingProvider.value = provider;
   try {
     await store.testConnection(provider);
@@ -38,29 +73,247 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
     testingProvider.value = null;
   }
 }
+
+async function handleRefreshHardware() {
+  evaluatingHardware.value = true;
+  try {
+    await store.evaluateHardware();
+  } finally {
+    evaluatingHardware.value = false;
+  }
+}
+
+function toggleParamEditor(provider: AIProviderId, modelId: string) {
+  if (!modelId) return;
+  const key = `${provider}:${modelId}`;
+  if (editingParamKey.value === key) {
+    editingParamKey.value = null;
+    return;
+  }
+  const current = store.getModelParameters(provider, modelId);
+  Object.assign(paramDraft, {
+    temperature: current.temperature,
+    maxTokens: current.maxTokens,
+    topP: current.topP,
+    topK: current.topK ?? 40,
+    presencePenalty: current.presencePenalty ?? 0,
+    frequencyPenalty: current.frequencyPenalty ?? 0,
+    repeatPenalty: current.repeatPenalty ?? 1.1,
+    contextLength: current.contextLength ?? 8192,
+  });
+  paramSaveNotice.value = null;
+  editingParamKey.value = key;
+}
+
+async function handleSaveParameters(
+  provider: AIProviderId,
+  modelId: string,
+  displayName?: string,
+) {
+  try {
+    await store.saveModelConfig(
+      provider,
+      modelId,
+      { ...paramDraft },
+      displayName,
+    );
+    paramSaveNotice.value = `Saved parameters for ${modelId}`;
+    setTimeout(() => {
+      paramSaveNotice.value = null;
+    }, 2500);
+  } catch {
+    // Error is already surfaced via store.state.modelManagerError
+  }
+}
+
+async function handleResetParameters(provider: AIProviderId, modelId: string) {
+  try {
+    await store.resetModelConfig(provider, modelId);
+    const defaults = store.getModelParameters(provider, modelId);
+    Object.assign(paramDraft, {
+      temperature: defaults.temperature,
+      maxTokens: defaults.maxTokens,
+      topP: defaults.topP,
+      topK: defaults.topK ?? 40,
+      presencePenalty: defaults.presencePenalty ?? 0,
+      frequencyPenalty: defaults.frequencyPenalty ?? 0,
+      repeatPenalty: defaults.repeatPenalty ?? 1.1,
+      contextLength: defaults.contextLength ?? 8192,
+    });
+    paramSaveNotice.value = `Reset ${modelId} to defaults`;
+  } catch {
+    // Error is already surfaced via store.state.modelManagerError
+  }
+}
+
+async function handleUseModelInChat(provider: AIProviderId, modelId: string) {
+  if (!modelId) return;
+  try {
+    await store.setChatModel(modelId, provider);
+    paramSaveNotice.value = `Active chat model set to ${modelId}`;
+    setTimeout(() => {
+      paramSaveNotice.value = null;
+    }, 2500);
+  } catch {
+    // ignore
+  }
+}
+
+async function handleToggleAutoFallback(event: Event) {
+  const checked = (event.target as HTMLInputElement).checked;
+  try {
+    await store.updateModelManagerPreferences({ autoFallbackToLocal: checked });
+  } catch {
+    // Error is already surfaced via store.state.modelManagerError
+  }
+}
+
+async function handlePreferredFallbackChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value || null;
+  try {
+    await store.updateModelManagerPreferences({
+      preferredFallbackModelId: value,
+    });
+  } catch {
+    // Error is already surfaced via store.state.modelManagerError
+  }
+}
+
+async function handleDownloadLocal(model: LocalModelItem) {
+  if (!model.eligibility.eligible) return;
+  try {
+    await store.downloadLocalModel(model.id);
+  } catch {
+    // Error is already surfaced via store.state.modelManagerError
+  }
+}
+
+async function handleCancelLocal(modelId: LocalModelId) {
+  try {
+    await store.cancelLocalModelDownload(modelId);
+  } catch {
+    // Error is already surfaced via store.state.modelManagerError
+  }
+}
+
+async function handleDeleteLocal(modelId: LocalModelId) {
+  try {
+    await store.deleteLocalModel(modelId);
+  } catch {
+    // Error is already surfaced via store.state.modelManagerError
+  }
+}
+
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return "0 MB";
+  const gb = bytes / (1024 * 1024 * 1024);
+  if (gb >= 1) return `${gb.toFixed(2)} GB`;
+  return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
+function overallTierLabel(tier?: string): string {
+  if (tier === "high") return "High Capability (0.6B & 1.7B Recommended)";
+  if (tier === "standard") return "Standard (0.6B & 1.7B Supported)";
+  if (tier === "entry") return "Entry Tier (0.6B Supported)";
+  return "Below Minimum Requirements";
+}
+
+function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
+  if (tier === "recommended") return "Recommended";
+  if (tier === "compatible") return "Compatible";
+  return "Hardware Incompatible";
+}
 </script>
 
 <template>
   <div class="view-container">
     <div class="section-header">
       <div>
-        <h2>AI Model Connections</h2>
+        <h2>Model Manager</h2>
         <p>
-          Manage model providers, verified credentials, and active inference
-          targets.
+          Manage cloud API providers, tune per-model parameters, evaluate host
+          hardware, and run offline Qwen3 models when keys or quotas run out.
         </p>
       </div>
     </div>
 
-    <!-- Security assurance -->
+    <div
+      v-if="store.state.modelManagerError"
+      class="error-strip banner-spacing"
+      role="alert"
+    >
+      {{ store.state.modelManagerError }}
+    </div>
+
+    <div
+      v-if="paramSaveNotice"
+      class="success-strip banner-spacing"
+      role="status"
+    >
+      {{ paramSaveNotice }}
+    </div>
+
+    <!-- Security & Automatic Local Fallback Policy -->
     <div class="security-banner">
       <AppIcon name="lock" size="14" />
       <p>
-        Credentials are encrypted at rest via hardware-backed envelope
-        cryptography and never exposed to the client.
+        API keys are envelope-encrypted at rest and never exposed to the
+        renderer. Enable local fallback below to continue chatting offline if a
+        key is missing or rate-limited.
       </p>
     </div>
 
+    <section class="fallback-card" aria-label="Quota and Key Fallback Policy">
+      <div class="fallback-main">
+        <div>
+          <h3 class="card-subtitle">Automatic Local Fallback</h3>
+          <p class="provider-desc">
+            Automatically route chat turns to a downloaded Qwen3 model when no
+            cloud API key is configured or provider quota (HTTP 429) is
+            exceeded.
+          </p>
+        </div>
+        <label class="toggle-label">
+          <input
+            id="auto-fallback-toggle"
+            type="checkbox"
+            :checked="store.state.modelPreferences.autoFallbackToLocal"
+            @change="handleToggleAutoFallback"
+          />
+          <span>{{
+            store.state.modelPreferences.autoFallbackToLocal
+              ? "Enabled"
+              : "Disabled"
+          }}</span>
+        </label>
+      </div>
+
+      <div
+        v-if="store.state.modelPreferences.autoFallbackToLocal"
+        class="fallback-target-row"
+      >
+        <label for="fallback-model-select" class="model-label"
+          >Preferred Fallback Model:</label
+        >
+        <select
+          id="fallback-model-select"
+          class="model-select"
+          :value="store.state.modelPreferences.preferredFallbackModelId || ''"
+          @change="handlePreferredFallbackChange"
+        >
+          <option value="">Auto (First Ready Qwen3 Model)</option>
+          <option v-for="lm in readyLocalModels" :key="lm.id" :value="lm.id">
+            {{ lm.displayName }}
+          </option>
+        </select>
+        <span v-if="readyLocalModels.length === 0" class="hint-muted">
+          Download Qwen3-0.6B or Qwen3-1.7B below to activate offline fallback.
+        </span>
+      </div>
+    </section>
+
+    <!-- Section 1: Cloud AI Providers -->
+    <h3 class="group-heading">Cloud AI Providers &amp; Parameters</h3>
     <div class="providers-list">
       <div
         v-for="conn in store.state.modelConnections"
@@ -94,8 +347,8 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
                 Key active: <code>{{ getSecretHint(conn.provider) }}</code>
               </span>
               <span v-else>
-                No API key installed. Provide a valid key to activate this model
-                provider.
+                No API key installed. Add a key or rely on local Qwen3 offline
+                models.
               </span>
             </p>
           </div>
@@ -163,19 +416,503 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
           </div>
         </div>
 
-        <!-- Model selector if configured -->
-        <div v-if="getSecretHint(conn.provider)" class="model-select-row">
-          <label class="model-label">Selected Model:</label>
+        <!-- Model selector & per-model parameter tuning -->
+        <div
+          v-if="conn.availableModels.length > 0 || conn.selectedModel"
+          class="model-select-row"
+        >
+          <label class="model-label">Model:</label>
           <select v-model="conn.selectedModel" class="model-select">
             <option v-for="m in conn.availableModels" :key="m" :value="m">
               {{ m }}
             </option>
           </select>
+          <button
+            v-if="conn.selectedModel"
+            :id="`tune-params-${conn.provider}`"
+            type="button"
+            class="btn-secondary btn-sm"
+            @click="toggleParamEditor(conn.provider, conn.selectedModel)"
+          >
+            {{
+              editingParamKey === `${conn.provider}:${conn.selectedModel}`
+                ? "Close Parameters"
+                : "Tune Parameters"
+            }}
+          </button>
+          <button
+            v-if="conn.selectedModel"
+            type="button"
+            class="btn-secondary btn-sm"
+            @click="handleUseModelInChat(conn.provider, conn.selectedModel)"
+          >
+            {{
+              activeAgent?.preferredModel === conn.selectedModel &&
+              activeAgent?.preferredProvider === conn.provider
+                ? "Active in Chat"
+                : "Set Active"
+            }}
+          </button>
+        </div>
+
+        <!-- Per-Model Parameter Customization Drawer -->
+        <div
+          v-if="
+            conn.selectedModel &&
+            editingParamKey === `${conn.provider}:${conn.selectedModel}`
+          "
+          :id="`params-drawer-${conn.provider}`"
+          class="params-drawer"
+        >
+          <div class="params-grid">
+            <div class="param-field">
+              <label class="param-label"
+                >Temperature ({{ paramDraft.temperature }})</label
+              >
+              <input
+                v-model.number="paramDraft.temperature"
+                type="range"
+                min="0"
+                max="2"
+                step="0.05"
+              />
+            </div>
+            <div class="param-field">
+              <label class="param-label">Max Tokens</label>
+              <input
+                v-model.number="paramDraft.maxTokens"
+                type="number"
+                min="64"
+                max="131072"
+                class="param-input"
+              />
+            </div>
+            <div class="param-field">
+              <label class="param-label">Top-P ({{ paramDraft.topP }})</label>
+              <input
+                v-model.number="paramDraft.topP"
+                type="range"
+                min="0.05"
+                max="1"
+                step="0.05"
+              />
+            </div>
+            <div class="param-field">
+              <label class="param-label">Top-K</label>
+              <input
+                v-model.number="paramDraft.topK"
+                type="number"
+                min="1"
+                max="200"
+                class="param-input"
+              />
+            </div>
+            <div class="param-field">
+              <label class="param-label">Presence Penalty</label>
+              <input
+                v-model.number="paramDraft.presencePenalty"
+                type="number"
+                min="-2"
+                max="2"
+                step="0.1"
+                class="param-input"
+              />
+            </div>
+            <div class="param-field">
+              <label class="param-label">Frequency Penalty</label>
+              <input
+                v-model.number="paramDraft.frequencyPenalty"
+                type="number"
+                min="-2"
+                max="2"
+                step="0.1"
+                class="param-input"
+              />
+            </div>
+          </div>
+          <div class="params-actions">
+            <button
+              :id="`save-params-${conn.provider}`"
+              type="button"
+              class="btn-primary btn-sm"
+              @click="handleSaveParameters(conn.provider, conn.selectedModel)"
+            >
+              Save Parameters
+            </button>
+            <button
+              type="button"
+              class="btn-secondary btn-sm"
+              @click="handleResetParameters(conn.provider, conn.selectedModel)"
+            >
+              Reset Defaults
+            </button>
+          </div>
         </div>
 
         <!-- Error notification if any -->
         <div v-if="conn.errorMessage" class="error-strip">
           {{ conn.errorMessage }}
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 2: Hardware Evaluation & Local Qwen3 Models -->
+    <div class="section-subheader">
+      <div>
+        <h3 class="group-heading">
+          Local Offline Models (Qwen3) &amp; Hardware Gate
+        </h3>
+        <p class="provider-desc">
+          Hardware compatibility is verified before downloading local GGUF
+          weights.
+        </p>
+      </div>
+      <button
+        id="refresh-hardware-btn"
+        type="button"
+        class="btn-secondary"
+        :disabled="evaluatingHardware"
+        @click="handleRefreshHardware"
+      >
+        <AppIcon name="refresh" size="13" />
+        <span>{{
+          evaluatingHardware ? "Evaluating..." : "Re-evaluate Hardware"
+        }}</span>
+      </button>
+    </div>
+
+    <!-- Host Hardware Evaluation Card -->
+    <section
+      v-if="store.state.hardwareReport"
+      id="hardware-eval-card"
+      class="hardware-card"
+      aria-label="Host Hardware Compatibility Report"
+    >
+      <div class="provider-header-row">
+        <h3 class="card-subtitle">Host Hardware Readiness</h3>
+        <span
+          :class="[
+            'status-badge',
+            store.state.hardwareReport.overallTier === 'insufficient'
+              ? 'status-incompatible'
+              : 'status-ready',
+          ]"
+        >
+          {{ overallTierLabel(store.state.hardwareReport.overallTier) }}
+        </span>
+      </div>
+
+      <div class="hw-metrics-grid">
+        <div class="hw-metric">
+          <span class="hw-k">CPU</span>
+          <span class="hw-v"
+            >{{ store.state.hardwareReport.cpu.logicalCores }} cores ({{
+              store.state.hardwareReport.cpu.arch
+            }})</span
+          >
+        </div>
+        <div class="hw-metric">
+          <span class="hw-k">System RAM</span>
+          <span class="hw-v"
+            >{{ store.state.hardwareReport.memory.availableGb }} GB free /
+            {{ store.state.hardwareReport.memory.totalGb }} GB</span
+          >
+        </div>
+        <div class="hw-metric">
+          <span class="hw-k">Disk Space</span>
+          <span class="hw-v"
+            >{{ store.state.hardwareReport.storage.freeGb }} GB free</span
+          >
+        </div>
+        <div class="hw-metric">
+          <span class="hw-k">Accelerator</span>
+          <span class="hw-v"
+            >{{ store.state.hardwareReport.gpu.name }} ({{
+              store.state.hardwareReport.accelerator.toUpperCase()
+            }})</span
+          >
+        </div>
+      </div>
+    </section>
+
+    <!-- Local Qwen3 Model Cards -->
+    <div class="providers-list">
+      <div
+        v-for="model in store.state.localModels"
+        :key="model.id"
+        :id="`local-model-card-${model.id}`"
+        class="provider-card"
+      >
+        <div class="provider-main">
+          <div class="provider-info">
+            <div class="provider-header-row">
+              <h3 class="provider-name">{{ model.displayName }}</h3>
+              <span
+                :class="[
+                  'status-badge',
+                  model.eligibility.tier === 'incompatible'
+                    ? 'status-incompatible'
+                    : model.status === 'ready'
+                      ? 'status-ready'
+                      : 'status-not-configured',
+                ]"
+              >
+                {{
+                  model.status === "ready"
+                    ? "Installed & Ready"
+                    : eligibilityLabel(model.eligibility.tier)
+                }}
+              </span>
+            </div>
+
+            <p class="provider-desc">
+              Quantization: <code>{{ model.quantization }}</code> &middot; Size:
+              <code>{{ formatBytes(model.sizeBytes) }}</code> &middot; Min RAM:
+              <code>{{ model.requirements.minRamGb }} GB</code> &middot; Min
+              Disk: <code>{{ model.requirements.minDiskGb }} GB</code>
+              <template v-if="model.eligibility.eligible">
+                &middot; Est. ~{{ model.eligibility.estimatedTokensPerSec }}
+                tok/s
+              </template>
+            </p>
+          </div>
+
+          <div class="provider-actions">
+            <template
+              v-if="
+                model.status === 'downloading' || model.status === 'verifying'
+              "
+            >
+              <button
+                :id="`cancel-local-${model.id}`"
+                type="button"
+                class="btn-danger"
+                @click="handleCancelLocal(model.id)"
+              >
+                Cancel Download
+              </button>
+            </template>
+            <template v-else-if="model.status === 'ready'">
+              <button
+                :id="`activate-local-${model.id}`"
+                type="button"
+                class="btn-primary"
+                @click="handleUseModelInChat('local', model.id)"
+              >
+                {{
+                  activeAgent?.preferredProvider === "local" &&
+                  activeAgent?.preferredModel === model.id
+                    ? "Active in Chat"
+                    : "Use in Chat"
+                }}
+              </button>
+              <button
+                :id="`tune-params-local-${model.id}`"
+                type="button"
+                class="btn-secondary"
+                @click="toggleParamEditor('local', model.id)"
+              >
+                Parameters
+              </button>
+              <button
+                :id="`delete-local-${model.id}`"
+                type="button"
+                class="btn-danger"
+                @click="handleDeleteLocal(model.id)"
+              >
+                Delete
+              </button>
+            </template>
+            <template v-else>
+              <button
+                :id="`download-local-${model.id}`"
+                type="button"
+                class="btn-primary"
+                :disabled="!model.eligibility.eligible"
+                @click="handleDownloadLocal(model)"
+              >
+                {{
+                  model.eligibility.eligible
+                    ? "Download Model"
+                    : "Hardware Not Eligible"
+                }}
+              </button>
+            </template>
+          </div>
+        </div>
+
+        <!-- Download Progress Bar -->
+        <div
+          v-if="model.status === 'downloading' || model.status === 'verifying'"
+          class="download-progress-box"
+        >
+          <div class="progress-meta">
+            <span>
+              {{
+                model.status === "verifying"
+                  ? "Verifying GGUF integrity..."
+                  : `Downloading ${formatBytes(model.downloadedBytes)} / ${formatBytes(model.sizeBytes)}`
+              }}
+            </span>
+            <span>{{ model.percent }}%</span>
+          </div>
+          <div
+            class="progress-track"
+            role="progressbar"
+            :aria-valuenow="model.percent"
+            aria-valuemin="0"
+            aria-valuemax="100"
+          >
+            <div
+              class="progress-fill"
+              :style="{ width: `${model.percent}%` }"
+            ></div>
+          </div>
+        </div>
+
+        <!-- Hardware Blocking Reasons or Warnings -->
+        <div
+          v-if="
+            !model.eligibility.eligible &&
+            model.eligibility.blockingReasons.length > 0
+          "
+          class="error-strip"
+        >
+          <strong>Cannot download:</strong>
+          {{ model.eligibility.blockingReasons.join(" • ") }}
+        </div>
+        <div
+          v-else-if="model.eligibility.warnings.length > 0"
+          class="warning-strip"
+        >
+          {{ model.eligibility.warnings.join(" ") }}
+        </div>
+
+        <div v-if="model.errorMessage" class="error-strip">
+          {{ model.errorMessage }}
+        </div>
+
+        <!-- Toggleable Hardware Check Details -->
+        <div
+          v-if="model.eligibility.checks.length > 0"
+          class="checks-toggle-row"
+        >
+          <button
+            type="button"
+            class="link-btn"
+            @click="expandedChecks[model.id] = !expandedChecks[model.id]"
+          >
+            {{
+              expandedChecks[model.id]
+                ? "Hide Hardware Checks"
+                : "Inspect Hardware Checks"
+            }}
+          </button>
+        </div>
+        <div v-if="expandedChecks[model.id]" class="checks-grid">
+          <div
+            v-for="chk in model.eligibility.checks"
+            :key="chk.metric"
+            :class="['check-pill', chk.passed ? 'check-pass' : 'check-fail']"
+          >
+            <span class="check-title">{{ chk.label }}</span>
+            <span class="check-detail"
+              >{{ chk.actual }} (req {{ chk.required }})</span
+            >
+          </div>
+        </div>
+
+        <!-- Local Model Parameters Editor -->
+        <div
+          v-if="editingParamKey === `local:${model.id}`"
+          :id="`params-drawer-local-${model.id}`"
+          class="params-drawer"
+        >
+          <div class="params-grid">
+            <div class="param-field">
+              <label class="param-label"
+                >Temperature ({{ paramDraft.temperature }})</label
+              >
+              <input
+                v-model.number="paramDraft.temperature"
+                type="range"
+                min="0"
+                max="2"
+                step="0.05"
+              />
+            </div>
+            <div class="param-field">
+              <label class="param-label">Max Tokens</label>
+              <input
+                v-model.number="paramDraft.maxTokens"
+                type="number"
+                min="64"
+                max="32768"
+                class="param-input"
+              />
+            </div>
+            <div class="param-field">
+              <label class="param-label">Top-P ({{ paramDraft.topP }})</label>
+              <input
+                v-model.number="paramDraft.topP"
+                type="range"
+                min="0.05"
+                max="1"
+                step="0.05"
+              />
+            </div>
+            <div class="param-field">
+              <label class="param-label">Top-K</label>
+              <input
+                v-model.number="paramDraft.topK"
+                type="number"
+                min="1"
+                max="200"
+                class="param-input"
+              />
+            </div>
+            <div class="param-field">
+              <label class="param-label">Repeat Penalty</label>
+              <input
+                v-model.number="paramDraft.repeatPenalty"
+                type="number"
+                min="0.5"
+                max="2"
+                step="0.05"
+                class="param-input"
+              />
+            </div>
+            <div class="param-field">
+              <label class="param-label">Context Length</label>
+              <input
+                v-model.number="paramDraft.contextLength"
+                type="number"
+                min="512"
+                max="32768"
+                step="512"
+                class="param-input"
+              />
+            </div>
+          </div>
+          <div class="params-actions">
+            <button
+              :id="`save-params-local-${model.id}`"
+              type="button"
+              class="btn-primary btn-sm"
+              @click="
+                handleSaveParameters('local', model.id, model.displayName)
+              "
+            >
+              Save Parameters
+            </button>
+            <button
+              type="button"
+              class="btn-secondary btn-sm"
+              @click="handleResetParameters('local', model.id)"
+            >
+              Reset Defaults
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -185,7 +922,7 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
 <style scoped>
 .view-container {
   width: 100%;
-  max-width: 860px;
+  max-width: 900px;
   margin: 0 auto;
   padding: clamp(20px, 4vw, 40px) clamp(14px, 3vw, 24px);
   box-sizing: border-box;
@@ -193,7 +930,7 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
 }
 
 .section-header {
-  margin-bottom: 24px;
+  margin-bottom: 20px;
 }
 
 .section-header h2 {
@@ -207,6 +944,31 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
   color: var(--text-secondary);
 }
 
+.section-subheader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 28px;
+  margin-bottom: 12px;
+}
+
+.group-heading {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 18px 0 10px;
+}
+
+.section-subheader .group-heading {
+  margin: 0 0 4px;
+}
+
+.banner-spacing {
+  margin-bottom: 14px;
+}
+
 .security-banner {
   display: flex;
   align-items: center;
@@ -214,15 +976,86 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
   flex-wrap: wrap;
   padding: 12px 18px;
   background: var(--bg-card);
-  border: none;
   border-radius: var(--radius-md);
-  margin-bottom: 24px;
+  margin-bottom: 16px;
   color: var(--text-secondary);
   font-size: 0.85rem;
 }
 
-.banner-icon {
-  font-size: 1.1rem;
+.fallback-card,
+.hardware-card {
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  padding: 18px 22px;
+  margin-bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fallback-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.card-subtitle {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.fallback-target-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.hint-muted {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.hw-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.hw-metric {
+  background: var(--bg-surface);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hw-k {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.hw-v {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .providers-list {
@@ -233,12 +1066,11 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
 
 .provider-card {
   background: var(--bg-card);
-  border: none;
   border-radius: var(--radius-md);
-  padding: 24px;
+  padding: 22px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   min-width: 0;
 }
 
@@ -254,11 +1086,12 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
   margin-bottom: 4px;
 }
 
 .provider-name {
-  font-size: 1.2rem;
+  font-size: 1.15rem;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -280,6 +1113,11 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
   color: var(--text-muted);
 }
 
+.status-incompatible {
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--accent-danger);
+}
+
 .provider-desc {
   font-size: 0.85rem;
   color: var(--text-secondary);
@@ -293,6 +1131,7 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
 .provider-actions {
   display: flex;
   gap: 10px;
+  flex-wrap: wrap;
 }
 
 .btn-primary {
@@ -305,11 +1144,19 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
   transition: all var(--transition-fast);
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   opacity: 0.9;
 }
 
+.btn-primary:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
 .btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 8px 16px;
   background: var(--bg-surface);
   border: none;
@@ -317,6 +1164,11 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
   color: var(--text-primary);
   font-size: 0.85rem;
   font-weight: 500;
+}
+
+.btn-sm {
+  padding: 6px 12px;
+  font-size: 0.8rem;
 }
 
 .btn-danger {
@@ -328,17 +1180,18 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
   font-size: 0.85rem;
 }
 
-.key-input-drawer {
+.key-input-drawer,
+.params-drawer {
   padding: 16px;
   background: var(--bg-surface);
   border-radius: var(--radius-sm);
-  border: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 
-.input-label {
+.input-label,
+.param-label {
   font-size: 0.8rem;
   color: var(--text-secondary);
 }
@@ -348,7 +1201,8 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
   gap: 10px;
 }
 
-.secret-input {
+.secret-input,
+.param-input {
   flex: 1;
   padding: 8px 12px;
   background: var(--bg-primary);
@@ -359,11 +1213,30 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
   font-size: 0.85rem;
 }
 
+.params-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.param-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.params-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .model-select-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding-top: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 8px;
 }
 
 .model-label {
@@ -381,11 +1254,96 @@ async function handleTest(provider: "gemini" | "openai" | "anthropic") {
   font-size: 0.85rem;
 }
 
+.download-progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent-cyan);
+  transition: width 0.25s ease;
+}
+
+.checks-toggle-row {
+  display: flex;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 0.8rem;
+  color: var(--accent-cyan);
+  cursor: pointer;
+}
+
+.checks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.check-pill {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.78rem;
+}
+
+.check-pass {
+  background: rgba(16, 185, 129, 0.1);
+  color: #10b981;
+}
+
+.check-fail {
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--accent-danger);
+}
+
+.check-title {
+  font-weight: 600;
+}
+
 .error-strip {
   padding: 8px 12px;
   background: rgba(239, 68, 68, 0.1);
   color: var(--accent-danger);
   border-radius: var(--radius-sm);
   font-size: 0.8rem;
+}
+
+.warning-strip {
+  padding: 8px 12px;
+  background: rgba(245, 158, 11, 0.12);
+  color: #d97706;
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+}
+
+.success-strip {
+  padding: 8px 12px;
+  background: rgba(16, 185, 129, 0.12);
+  color: #10b981;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
 }
 </style>

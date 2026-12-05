@@ -1,5 +1,7 @@
 import http from "node:http";
 import crypto from "node:crypto";
+import os from "node:os";
+import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { AuthService } from "./auth-service.js";
 import { ToolExecutor } from "./tool-executor.js";
@@ -28,6 +30,8 @@ import { RequestRegistry } from "./runtime/request-registry.js";
 import { RuntimeLifecycleManager } from "./runtime/runtime-lifecycle.js";
 import { ContextComposerService } from "./services/context-composer.service.js";
 import { ConversationService } from "./services/conversation.service.js";
+import { HardwareEvaluatorService } from "./services/hardware-evaluator.service.js";
+import { LocalModelManagerService } from "./services/local-model-manager.service.js";
 import { createLogger } from "./services/logger.js";
 import { handleHealthAndAssetsRoute } from "./routes/health-assets.routes.js";
 import { handleAuthRoutes } from "./routes/auth.routes.js";
@@ -56,6 +60,9 @@ export interface ServerOptions {
   enableMemoryScheduler?: boolean;
   ingestGrantReader?: IngestGrantReader;
   onIngestionProgress?: (batch: IngestionBatchDTO) => void;
+  modelsDir?: string;
+  hardwareEvaluator?: HardwareEvaluatorService;
+  localModelManager?: LocalModelManagerService;
 }
 
 class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
@@ -218,6 +225,20 @@ export function createManagedServer(
     toolExecutor,
   );
   const conversationService = new ConversationService(companionRepo);
+  const resolvedModelsDir =
+    options.modelsDir ||
+    process.env.YCW_MODELS_DIR ||
+    path.join(os.homedir(), ".yourcustomwaifu", "models");
+  const hardwareEvaluator =
+    options.hardwareEvaluator ||
+    new HardwareEvaluatorService(resolvedModelsDir);
+  const localModelManager =
+    options.localModelManager ||
+    new LocalModelManagerService(
+      options.db,
+      resolvedModelsDir,
+      hardwareEvaluator,
+    );
   const adminToken =
     options.adminToken ||
     process.env.YCW_ADMIN_TOKEN ||
@@ -235,11 +256,15 @@ export function createManagedServer(
     const agent = agentId
       ? companionRepo.getAgentById(userId, agentId)
       : companionRepo.getActiveAgent(userId);
-    const providerOrder: AIProviderId[] = [];
-    if (agent?.preferredProvider) {
+    const providerOrder: Array<"gemini" | "openai" | "anthropic"> = [];
+    if (
+      agent?.preferredProvider === "gemini" ||
+      agent?.preferredProvider === "openai" ||
+      agent?.preferredProvider === "anthropic"
+    ) {
       providerOrder.push(agent.preferredProvider);
     }
-    for (const p of ["gemini", "openai", "anthropic"] as AIProviderId[]) {
+    for (const p of ["gemini", "openai", "anthropic"] as const) {
       if (!providerOrder.includes(p)) providerOrder.push(p);
     }
 
@@ -461,6 +486,7 @@ export function createManagedServer(
           authService,
           companionRepo,
           runtimeLifecycle,
+          { hardwareEvaluator, localModelManager },
         )
       ) {
         return;
@@ -474,6 +500,7 @@ export function createManagedServer(
           conversationService,
           runtime: runtimeLifecycle,
           autonomousMemory,
+          localModelManager,
         })
       ) {
         return;

@@ -251,7 +251,7 @@ export interface AgentProfile {
   conversationalStyle: string;
   systemInstructions: string;
   preferredModel: string;
-  preferredProvider: "gemini" | "openai" | "anthropic";
+  preferredProvider: AIProviderId;
   associatedSkillIds: string[];
   associatedRuleIds: string[];
   associatedToolIds: string[];
@@ -337,12 +337,140 @@ export interface ToolExecutionResponse {
 }
 
 export interface ModelConnection {
-  provider: "gemini" | "openai" | "anthropic";
+  provider: AIProviderId;
   displayName: string;
   status: "not_configured" | "configured" | "authenticated" | "ready" | "error";
   selectedModel: string;
   availableModels: string[];
   errorMessage?: string;
+}
+
+export interface ModelParameters {
+  temperature: number;
+  maxTokens: number;
+  topP: number;
+  topK?: number;
+  presencePenalty?: number;
+  frequencyPenalty?: number;
+  repeatPenalty?: number;
+  contextLength?: number;
+}
+
+export interface ModelConfigEntry {
+  provider: AIProviderId;
+  modelId: string;
+  displayName?: string;
+  parameters: ModelParameters;
+  isDefault?: boolean;
+  updatedAt: string;
+}
+
+export interface ModelManagerPreferences {
+  autoFallbackToLocal: boolean;
+  preferredFallbackModelId: string | null;
+}
+
+export type LocalModelId = "qwen3-0.6b" | "qwen3-1.7b";
+
+export type LocalModelStatus =
+  | "not_downloaded"
+  | "downloading"
+  | "verifying"
+  | "ready"
+  | "error"
+  | "cancelled";
+
+export type HardwareAccelerator = "cuda" | "metal" | "vulkan" | "cpu";
+
+export type HardwareTier = "insufficient" | "entry" | "standard" | "high";
+
+export interface HardwareCheckItem {
+  metric: "ram" | "free_ram" | "disk" | "cpu" | "arch";
+  label: string;
+  passed: boolean;
+  required: string;
+  actual: string;
+  message: string;
+}
+
+export interface LocalModelEligibility {
+  modelId: LocalModelId;
+  eligible: boolean;
+  tier: "recommended" | "compatible" | "incompatible";
+  estimatedTokensPerSec: number;
+  checks: HardwareCheckItem[];
+  blockingReasons: string[];
+  warnings: string[];
+}
+
+export interface HardwareEvaluationReport {
+  evaluatedAt: string;
+  cpu: {
+    model: string;
+    logicalCores: number;
+    physicalCores: number;
+    arch: string;
+    speedMhz: number;
+  };
+  memory: {
+    totalGb: number;
+    freeGb: number;
+    availableGb: number;
+  };
+  storage: {
+    targetDir: string;
+    freeGb: number;
+    totalGb: number;
+  };
+  gpu: {
+    detected: boolean;
+    name: string;
+    vramGb: number;
+    backend: HardwareAccelerator;
+    driverVersion?: string;
+  };
+  accelerator: HardwareAccelerator;
+  overallTier: HardwareTier;
+  modelEligibility: Record<LocalModelId, LocalModelEligibility>;
+}
+
+export interface LocalModelItem {
+  id: LocalModelId;
+  provider: "local";
+  displayName: string;
+  family: "qwen3";
+  parameterSize: "0.6B" | "1.7B";
+  quantization: string;
+  fileName: string;
+  downloadUrl: string;
+  sizeBytes: number;
+  downloadedBytes: number;
+  percent: number;
+  speedBps?: number;
+  etaSeconds?: number;
+  localPath: string | null;
+  status: LocalModelStatus;
+  errorMessage?: string;
+  installedAt?: string;
+  updatedAt: string;
+  requirements: {
+    minRamGb: number;
+    recommendedRamGb: number;
+    minFreeRamGb: number;
+    minDiskGb: number;
+    minCpuCores: number;
+    recommendedVramGb: number;
+  };
+  defaultParameters: ModelParameters;
+  eligibility: LocalModelEligibility;
+}
+
+export interface ModelManagerSnapshot {
+  connections: ModelConnection[];
+  modelConfigs: ModelConfigEntry[];
+  preferences: ModelManagerPreferences;
+  localModels: LocalModelItem[];
+  hardwareReport: HardwareEvaluationReport;
 }
 
 export interface MemoryItem {
@@ -394,7 +522,7 @@ export interface ChatMessage {
 
 export const AI_RUNTIME_PROTOCOL_VERSION = "1.0" as const;
 
-export type AIProviderId = "gemini" | "openai" | "anthropic";
+export type AIProviderId = "gemini" | "openai" | "anthropic" | "local";
 
 export type AIRuntimeMessageType =
   | "handshake"

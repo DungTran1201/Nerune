@@ -90,6 +90,12 @@ class OpenAIProviderAdapter(ProviderAdapter):
             payload["stream_options"] = {"include_usage": True}
         if req.max_tokens is not None:
             payload["max_tokens"] = req.max_tokens
+        if req.top_p is not None:
+            payload["top_p"] = req.top_p
+        if req.presence_penalty is not None:
+            payload["presence_penalty"] = req.presence_penalty
+        if req.frequency_penalty is not None:
+            payload["frequency_penalty"] = req.frequency_penalty
         if req.tools:
             payload["tools"] = [
                 {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, watch, onMounted, onUnmounted } from "vue";
 import { useAppStore } from "@vrm/app-core";
+import type { AIProviderId } from "@vrm/platform-contracts";
 import AppIcon from "../../components/AppIcon.vue";
 import ChatConversationSidebar from "../components/ChatConversationSidebar.vue";
 import { processSelectedFile } from "../chat/attachment-processor.js";
@@ -51,12 +52,16 @@ const CURATED_PROVIDER_MODELS: Record<
 };
 
 const modelGroups = computed(() => {
-  return store.state.modelConnections.map((conn) => {
-    const provider = conn.provider as "gemini" | "openai" | "anthropic";
+  const cloudGroups = store.state.modelConnections.map((conn) => {
+    const provider = conn.provider as AIProviderId;
     const hasKey = store.state.secrets.some((s) => s.provider === provider);
     const live = conn.availableModels || [];
     const curated =
-      live.length > 0 ? [] : CURATED_PROVIDER_MODELS[provider] || [];
+      live.length > 0
+        ? []
+        : CURATED_PROVIDER_MODELS[
+            provider as "gemini" | "openai" | "anthropic"
+          ] || [];
     const mergedModels = Array.from(
       new Set([
         ...live,
@@ -69,10 +74,25 @@ const modelGroups = computed(() => {
       provider,
       displayName: conn.displayName,
       hasKey,
+      statusLabel: hasKey ? "Key Linked" : "No Key",
       models: mergedModels,
       selectedModel: conn.selectedModel,
     };
   });
+
+  const readyLocal = store.state.localModels
+    .filter((m) => m.status === "ready")
+    .map((m) => m.id);
+  const localGroup = {
+    provider: "local" as AIProviderId,
+    displayName: "Local Offline (Qwen3)",
+    hasKey: readyLocal.length > 0,
+    statusLabel: readyLocal.length > 0 ? "Offline Ready" : "Not Downloaded",
+    models: readyLocal,
+    selectedModel: readyLocal[0] || "",
+  };
+
+  return readyLocal.length > 0 ? [...cloudGroups, localGroup] : cloudGroups;
 });
 
 const filteredModelGroups = computed(() => {
@@ -243,12 +263,14 @@ function formatAttachmentBytes(size?: number): string {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-async function selectModel(
-  model: string,
-  provider: "gemini" | "openai" | "anthropic",
-) {
+async function selectModel(model: string, provider: AIProviderId) {
   isModelMenuOpen.value = false;
   await store.setChatModel(model, provider);
+}
+
+function navigateToModelManager() {
+  isModelMenuOpen.value = false;
+  store.setTab("connections");
 }
 
 function onNativeSelectChange(event: Event) {
@@ -260,11 +282,6 @@ function onNativeSelectChange(event: Event) {
       return;
     }
   }
-}
-
-function navigateToKeys() {
-  isModelMenuOpen.value = false;
-  store.setTab("secrets");
 }
 
 function handleClickOutside(event: MouseEvent) {
@@ -539,7 +556,7 @@ async function copyMessage(id: string, text: string) {
                           group.hasKey ? 'status-linked' : 'status-unlinked'
                         "
                       >
-                        {{ group.hasKey ? "Key Linked" : "No Key" }}
+                        {{ group.statusLabel }}
                       </span>
                     </div>
 
@@ -587,16 +604,16 @@ async function copyMessage(id: string, text: string) {
                   </div>
                 </div>
 
-                <!-- Footer with key vault link -->
+                <!-- Footer with Model Manager link -->
                 <div class="dropdown-footer">
                   <button
                     id="chat-manage-keys-btn"
                     type="button"
                     class="manage-keys-link"
-                    @click="navigateToKeys"
+                    @click="navigateToModelManager"
                   >
-                    <AppIcon name="secrets" size="13" />
-                    <span>Configure API Keys in Vault &rarr;</span>
+                    <AppIcon name="connections" size="13" />
+                    <span>Open Model Manager &rarr;</span>
                   </button>
                 </div>
               </div>
@@ -844,20 +861,48 @@ async function copyMessage(id: string, text: string) {
         </div>
       </div>
 
+      <!-- Local Fallback Notice Banner -->
+      <div
+        v-if="store.state.lastFallbackNotice"
+        id="chat-fallback-notice"
+        class="chat-fallback-bar"
+        role="status"
+      >
+        <span>{{ store.state.lastFallbackNotice }}</span>
+        <button
+          type="button"
+          class="error-dismiss-btn"
+          aria-label="Dismiss fallback notice"
+          @click="store.state.lastFallbackNotice = null"
+        >
+          <AppIcon name="close" size="13" />
+        </button>
+      </div>
+
       <!-- Error Banner -->
       <div v-if="store.state.chatError" class="chat-error-bar" role="alert">
         <div class="error-content">
           <AppIcon name="alert" size="14" class="error-icon" />
           <span>{{ store.state.chatError }}</span>
         </div>
-        <button
-          class="error-dismiss-btn"
-          title="Dismiss error"
-          aria-label="Dismiss error"
-          @click="store.state.chatError = null"
-        >
-          <AppIcon name="close" size="13" />
-        </button>
+        <div class="tool-confirm-actions">
+          <button
+            id="chat-open-model-manager-btn"
+            type="button"
+            class="composer-send-btn"
+            @click="navigateToModelManager"
+          >
+            Model Manager
+          </button>
+          <button
+            class="error-dismiss-btn"
+            title="Dismiss error"
+            aria-label="Dismiss error"
+            @click="store.state.chatError = null"
+          >
+            <AppIcon name="close" size="13" />
+          </button>
+        </div>
       </div>
 
       <!-- Message Composer: Clean, centered, auto-growing + attachments + inline prompt links -->
@@ -1706,7 +1751,22 @@ async function copyMessage(id: string, text: string) {
   }
 }
 
-/* Error bar */
+/* Fallback & Error bar */
+.chat-fallback-bar {
+  max-width: 820px;
+  margin: 0 auto 8px auto;
+  width: calc(100% - 32px);
+  padding: 7px 12px;
+  background: rgba(16, 185, 129, 0.12);
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text-primary);
+}
+
 .chat-error-bar {
   max-width: 820px;
   margin: 0 auto 10px auto;

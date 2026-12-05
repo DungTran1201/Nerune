@@ -29,6 +29,13 @@ export interface ChatCompletionRequest {
   tools?: ToolDefinition[];
   temperature?: number;
   maxTokens?: number;
+  topP?: number;
+  topK?: number;
+  presencePenalty?: number;
+  frequencyPenalty?: number;
+  repeatPenalty?: number;
+  contextLength?: number;
+  modelPath?: string;
   signal?: AbortSignal;
 }
 
@@ -261,6 +268,12 @@ function buildGeminiPayload(req: ChatCompletionRequest): any {
   }
   if (typeof req.maxTokens === "number") {
     genConfig.maxOutputTokens = req.maxTokens;
+  }
+  if (typeof req.topP === "number") {
+    genConfig.topP = req.topP;
+  }
+  if (typeof req.topK === "number") {
+    genConfig.topK = req.topK;
   }
   if (Object.keys(genConfig).length > 0) {
     payload.generationConfig = genConfig;
@@ -1219,6 +1232,88 @@ async function throwMappedProviderError(
 }
 
 // ==========================================
+// LOCAL OFFLINE PROVIDER ADAPTER (Qwen3 GGUF / Local OpenAI-compatible Server)
+// ==========================================
+export class LocalAdapter implements ModelProviderAdapter {
+  public readonly provider = "local" as const;
+  private readonly baseUrl: string | undefined;
+
+  constructor(baseUrl = process.env.YCW_LOCAL_LLM_URL) {
+    this.baseUrl = baseUrl ? baseUrl.replace(/\/+$/, "") : undefined;
+  }
+
+  public async testConnection(
+    _apiKey: string,
+    signal?: AbortSignal,
+  ): Promise<ProviderTestResult> {
+    if (!this.baseUrl) {
+      return {
+        success: true,
+        availableModels: ["qwen3-0.6b", "qwen3-1.7b"],
+      };
+    }
+    try {
+      const res = await fetch(`${this.baseUrl}/v1/models`, {
+        method: "GET",
+        signal,
+      });
+      if (!res.ok) {
+        return {
+          success: false,
+          errorMessage: `Local inference server returned HTTP ${res.status}`,
+        };
+      }
+      return {
+        success: true,
+        availableModels: ["qwen3-0.6b", "qwen3-1.7b"],
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        errorMessage: err?.message || "Local inference endpoint is unreachable",
+      };
+    }
+  }
+
+  public async generateChatResponse(
+    _apiKey: string,
+    req: ChatCompletionRequest,
+  ): Promise<ChatCompletionResponse> {
+    if (!this.baseUrl) {
+      const err: any = new Error(
+        `Local model "${req.model}" requires the Python AI runtime with llama-cpp-python or a running local server (YCW_LOCAL_LLM_URL).`,
+      );
+      err.code = "local_runtime_missing";
+      err.httpStatus = 503;
+      throw err;
+    }
+
+    const payload = buildOpenAiPayload(req.model || "qwen3-0.6b", req, false);
+    const res = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: req.signal,
+    });
+    if (!res.ok) {
+      await throwMappedProviderError("Local Runtime", res, []);
+    }
+    const data = (await res.json()) as any;
+    const choice = data?.choices?.[0];
+    return {
+      content: String(choice?.message?.content || ""),
+      model: req.model,
+      finishReason: choice?.finish_reason,
+      usage: {
+        promptTokens: data?.usage?.prompt_tokens,
+        completionTokens: data?.usage?.completion_tokens,
+        totalTokens: data?.usage?.total_tokens,
+      },
+    };
+  }
+}
+
+// ==========================================
 // ADAPTER REGISTRY / ROUTER
 // ==========================================
 export class ModelProviderRouter {
@@ -1233,6 +1328,7 @@ export class ModelProviderRouter {
       this.adapters.set("gemini", new GeminiAdapter());
       this.adapters.set("openai", new OpenAIAdapter());
       this.adapters.set("anthropic", new AnthropicAdapter());
+      this.adapters.set("local", new LocalAdapter());
     }
   }
 

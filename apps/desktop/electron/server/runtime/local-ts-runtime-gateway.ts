@@ -108,7 +108,7 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
   public async testProviderConnection(params: {
     requestId: string;
     correlationId: string;
-    provider: "gemini" | "openai" | "anthropic";
+    provider: "gemini" | "openai" | "anthropic" | "local";
     apiKey: string;
     signal?: AbortSignal;
   }) {
@@ -153,6 +153,13 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
         tools: input.tools.length > 0 ? input.tools : undefined,
         temperature: input.temperature,
         maxTokens: input.maxTokens,
+        topP: input.topP,
+        topK: input.topK,
+        presencePenalty: input.presencePenalty,
+        frequencyPenalty: input.frequencyPenalty,
+        repeatPenalty: input.repeatPenalty,
+        contextLength: input.contextLength,
+        modelPath: input.modelPath,
         signal,
       };
 

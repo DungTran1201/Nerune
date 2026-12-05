@@ -39,6 +39,13 @@ class YcwProviderChatModel(BaseChatModel):
     provider_name: str
     temperature: float | None = None
     max_tokens: int | None = None
+    top_p: float | None = None
+    top_k: int | None = None
+    presence_penalty: float | None = None
+    frequency_penalty: float | None = None
+    repeat_penalty: float | None = None
+    context_length: int | None = None
+    model_path: str | None = None
     timeout_sec: float = 180.0
     base_url: str | None = None
     streaming_enabled: bool = True
@@ -60,6 +67,13 @@ class YcwProviderChatModel(BaseChatModel):
         tools: list[ToolSpec] | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
+        top_p: float | None = None,
+        top_k: int | None = None,
+        presence_penalty: float | None = None,
+        frequency_penalty: float | None = None,
+        repeat_penalty: float | None = None,
+        context_length: int | None = None,
+        model_path: str | None = None,
         timeout_sec: float = 180.0,
         base_url: str | None = None,
         streaming_enabled: bool = True,
@@ -70,6 +84,13 @@ class YcwProviderChatModel(BaseChatModel):
             provider_name=provider_name,
             temperature=temperature,
             max_tokens=max_tokens,
+            top_p=top_p,
+            top_k=top_k,
+            presence_penalty=presence_penalty,
+            frequency_penalty=frequency_penalty,
+            repeat_penalty=repeat_penalty,
+            context_length=context_length,
+            model_path=model_path,
             timeout_sec=timeout_sec,
             base_url=base_url,
             streaming_enabled=streaming_enabled,
@@ -119,6 +140,13 @@ class YcwProviderChatModel(BaseChatModel):
             tools=self._tools,
             temperature=self.temperature,
             max_tokens=self.max_tokens,
+            top_p=self.top_p,
+            top_k=self.top_k,
+            presence_penalty=self.presence_penalty,
+            frequency_penalty=self.frequency_penalty,
+            repeat_penalty=self.repeat_penalty,
+            context_length=self.context_length,
+            model_path=self.model_path,
             timeout_sec=self.timeout_sec,
             base_url=self.base_url,
         )

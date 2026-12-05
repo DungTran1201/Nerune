@@ -73,3 +73,140 @@ export const INITIAL_STAGE_STATUS = {
   clickThrough: false,
   alwaysOnTop: true,
 };
+
+export interface ModelParameterBounds {
+  temperature: number;
+  maxTokens: number;
+  topP: number;
+  topK?: number;
+  presencePenalty?: number;
+  frequencyPenalty?: number;
+  repeatPenalty?: number;
+  contextLength?: number;
+}
+
+export const DEFAULT_MODEL_PARAMETERS: ModelParameterBounds = {
+  temperature: 0.7,
+  maxTokens: 2048,
+  topP: 0.9,
+  topK: 40,
+  presencePenalty: 0,
+  frequencyPenalty: 0,
+  repeatPenalty: 1.1,
+  contextLength: 8192,
+};
+
+export const LOCAL_QWEN3_MODELS = [
+  {
+    id: "qwen3-0.6b" as const,
+    provider: "local" as const,
+    displayName: "Qwen3 0.6B (Offline Compact)",
+    family: "qwen3" as const,
+    parameterSize: "0.6B" as const,
+    quantization: "Q4_K_M",
+    fileName: "Qwen3-0.6B-Q4_K_M.gguf",
+    downloadUrl:
+      "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf",
+    sizeBytes: 484_000_000,
+    requirements: {
+      minRamGb: 4,
+      recommendedRamGb: 8,
+      minFreeRamGb: 1.5,
+      minDiskGb: 1.5,
+      minCpuCores: 2,
+      recommendedVramGb: 2,
+    },
+    defaultParameters: {
+      temperature: 0.7,
+      maxTokens: 1024,
+      topP: 0.8,
+      topK: 20,
+      repeatPenalty: 1.1,
+      contextLength: 4096,
+    } satisfies ModelParameterBounds,
+  },
+  {
+    id: "qwen3-1.7b" as const,
+    provider: "local" as const,
+    displayName: "Qwen3 1.7B (Offline Balanced)",
+    family: "qwen3" as const,
+    parameterSize: "1.7B" as const,
+    quantization: "Q4_K_M",
+    fileName: "Qwen3-1.7B-Q4_K_M.gguf",
+    downloadUrl:
+      "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
+    sizeBytes: 1_280_000_000,
+    requirements: {
+      minRamGb: 8,
+      recommendedRamGb: 16,
+      minFreeRamGb: 3.0,
+      minDiskGb: 3.0,
+      minCpuCores: 4,
+      recommendedVramGb: 4,
+    },
+    defaultParameters: {
+      temperature: 0.65,
+      maxTokens: 2048,
+      topP: 0.85,
+      topK: 20,
+      repeatPenalty: 1.1,
+      contextLength: 8192,
+    } satisfies ModelParameterBounds,
+  },
+] as const;
+
+export function sanitizeModelParameters(
+  raw: Partial<ModelParameterBounds> | null | undefined,
+  base: ModelParameterBounds = DEFAULT_MODEL_PARAMETERS,
+): ModelParameterBounds {
+  const clamp = (val: unknown, min: number, max: number, fallback: number) => {
+    if (typeof val !== "number" || !Number.isFinite(val)) return fallback;
+    return Math.min(max, Math.max(min, val));
+  };
+  const clampInt = (val: unknown, min: number, max: number, fallback: number) =>
+    Math.round(clamp(val, min, max, fallback));
+
+  const out: ModelParameterBounds = {
+    temperature: Number(
+      clamp(raw?.temperature, 0, 2, base.temperature).toFixed(2),
+    ),
+    maxTokens: clampInt(raw?.maxTokens, 64, 131072, base.maxTokens),
+    topP: Number(clamp(raw?.topP, 0.01, 1, base.topP).toFixed(2)),
+  };
+
+  if (raw?.topK !== undefined || base.topK !== undefined) {
+    out.topK = clampInt(raw?.topK, 1, 200, base.topK ?? 40);
+  }
+  if (
+    raw?.presencePenalty !== undefined ||
+    base.presencePenalty !== undefined
+  ) {
+    out.presencePenalty = Number(
+      clamp(raw?.presencePenalty, -2, 2, base.presencePenalty ?? 0).toFixed(2),
+    );
+  }
+  if (
+    raw?.frequencyPenalty !== undefined ||
+    base.frequencyPenalty !== undefined
+  ) {
+    out.frequencyPenalty = Number(
+      clamp(raw?.frequencyPenalty, -2, 2, base.frequencyPenalty ?? 0).toFixed(
+        2,
+      ),
+    );
+  }
+  if (raw?.repeatPenalty !== undefined || base.repeatPenalty !== undefined) {
+    out.repeatPenalty = Number(
+      clamp(raw?.repeatPenalty, 0.5, 2, base.repeatPenalty ?? 1.1).toFixed(2),
+    );
+  }
+  if (raw?.contextLength !== undefined || base.contextLength !== undefined) {
+    out.contextLength = clampInt(
+      raw?.contextLength,
+      512,
+      131072,
+      base.contextLength ?? 8192,
+    );
+  }
+  return out;
+}

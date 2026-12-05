@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { IngestionBatchDTO } from "@vrm/platform-contracts";
 import { app } from "electron";
 import type { IngestGrantReader } from "./ingest-grant-registry.js";
@@ -55,11 +56,13 @@ export async function startEmbeddedAuthServer(options?: {
       "https://vrm.app",
       "https://app.vrm.app",
     ];
+    const modelsDir = path.join(app.getPath("userData"), "models");
     const managed = createManagedServer({
       db,
       corsOrigins: desktopCorsOrigins,
       ingestGrantReader: options?.ingestGrantReader,
       onIngestionProgress: options?.onIngestionProgress,
+      modelsDir,
     });
     const server = managed.server;
     const port = parseInt(process.env["AUTH_PORT"] || "3000", 10);
@@ -102,6 +105,7 @@ export async function startEmbeddedAuthServer(options?: {
             corsOrigins: desktopCorsOrigins,
             ingestGrantReader: options?.ingestGrantReader,
             onIngestionProgress: options?.onIngestionProgress,
+            modelsDir,
           });
           const fallbackServer = fallbackManaged.server;
           fallbackServer.listen(0, "127.0.0.1", () => {

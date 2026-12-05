@@ -264,6 +264,15 @@ if errorlevel 1 (
     goto :cleanup
 )
 
+echo [INFO] Installing prebuilt local GGUF inference engine (llama-cpp-python CPU wheel)...
+"%VENV_PY%" -m pip install --only-binary=:all: llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu >nul 2>&1
+if errorlevel 1 (
+    echo [WARN] Could not install prebuilt llama-cpp-python wheel ^(offline or unsupported platform^).
+    echo        Local Qwen3 GGUF models can still use YCW_LOCAL_LLM_URL if configured.
+) else (
+    echo [OK] Local GGUF inference engine ^(llama-cpp-python^) installed.
+)
+
 echo [INFO] Verifying Python AI Sidecar health check...
 "%VENV_PY%" -m ycw_runtime.main --health-check
 if errorlevel 1 (

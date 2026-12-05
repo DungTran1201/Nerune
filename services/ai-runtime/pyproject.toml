@@ -28,6 +28,9 @@ ml = [
   "numpy>=1.26.0",
   "onnxruntime>=1.18.0",
 ]
+local = [
+  "llama-cpp-python>=0.3.16",
+]
 perf = [
   "orjson>=3.10.0",
   "psutil>=6.0.0",

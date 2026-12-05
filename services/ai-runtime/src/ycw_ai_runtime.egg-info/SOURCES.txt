@@ -14,6 +14,7 @@ src/ycw_runtime/compute/__init__.py
 src/ycw_runtime/compute/backend.py
 src/ycw_runtime/memory/__init__.py
 src/ycw_runtime/memory/attention_router.py
+src/ycw_runtime/memory/document_ingestor.py
 src/ycw_runtime/memory/embeddings.py
 src/ycw_runtime/memory/extractor.py
 src/ycw_runtime/memory/retriever.py
@@ -36,6 +37,7 @@ src/ycw_runtime/runtime/manager.py
 src/ycw_runtime/runtime/tool_bridge.py
 tests/test_agent_tool_calling_and_memory.py
 tests/test_autonomous_memory_router.py
+tests/test_document_ingestor.py
 tests/test_multimodal_attachments.py
 tests/test_ndjson_e2e_process.py
 tests/test_neural_memory_runtime.py

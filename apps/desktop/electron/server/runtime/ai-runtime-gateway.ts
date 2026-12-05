@@ -45,6 +45,13 @@ export interface ChatGatewayInput {
   stream: boolean;
   temperature?: number;
   maxTokens?: number;
+  topP?: number;
+  topK?: number;
+  presencePenalty?: number;
+  frequencyPenalty?: number;
+  repeatPenalty?: number;
+  contextLength?: number;
+  modelPath?: string;
   maxToolTurns?: number;
   timeoutMs?: number;
   confirmedToolCallIds?: string[];

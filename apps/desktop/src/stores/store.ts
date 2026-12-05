@@ -12,6 +12,7 @@ import type {
   AvatarConfig,
   StageStatus,
   AgentProfile,
+  AIProviderId,
   SkillItem,
   RuleItem,
   ToolItem,
@@ -19,6 +20,12 @@ import type {
   ToolExecutionResponse,
   ToolExecutionSummary,
   ModelConnection,
+  ModelConfigEntry,
+  ModelManagerPreferences,
+  ModelParameters,
+  LocalModelId,
+  LocalModelItem,
+  HardwareEvaluationReport,
   UserMemoryProfileDTO,
   AgentMemoryPolicyDTO,
   MemoryOverviewResponseDTO,
@@ -49,6 +56,9 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_AVATAR_CONFIG,
   INITIAL_STAGE_STATUS,
+  DEFAULT_MODEL_PARAMETERS,
+  LOCAL_QWEN3_MODELS,
+  sanitizeModelParameters,
 } from "@vrm/shared";
 import {
   detectPlatform,
@@ -108,6 +118,13 @@ export interface AppState {
   rules: RuleItem[];
   tools: ToolItem[];
   modelConnections: ModelConnection[];
+  modelConfigs: ModelConfigEntry[];
+  modelPreferences: ModelManagerPreferences;
+  localModels: LocalModelItem[];
+  hardwareReport: HardwareEvaluationReport | null;
+  modelManagerLoading: boolean;
+  modelManagerError: string | null;
+  lastFallbackNotice: string | null;
   // Read-Only Autonomous Memory Observatory state (AMEM-10)
   memoryOverview: MemoryOverviewResponseDTO | null;
   memoryTopics: TopicWithClaimsDTO[];
@@ -348,6 +365,42 @@ const state = reactive<AppState>({
       ],
     },
   ],
+  modelConfigs: [],
+  modelPreferences: {
+    autoFallbackToLocal: true,
+    preferredFallbackModelId: null,
+  },
+  localModels: LOCAL_QWEN3_MODELS.map((spec) => ({
+    id: spec.id,
+    provider: "local",
+    displayName: spec.displayName,
+    family: spec.family,
+    parameterSize: spec.parameterSize,
+    quantization: spec.quantization,
+    fileName: spec.fileName,
+    downloadUrl: spec.downloadUrl,
+    sizeBytes: spec.sizeBytes,
+    downloadedBytes: 0,
+    percent: 0,
+    localPath: null,
+    status: "not_downloaded",
+    updatedAt: new Date().toISOString(),
+    requirements: { ...spec.requirements },
+    defaultParameters: { ...spec.defaultParameters },
+    eligibility: {
+      modelId: spec.id,
+      eligible: false,
+      tier: "incompatible",
+      estimatedTokensPerSec: 0,
+      checks: [],
+      blockingReasons: ["Hardware evaluation pending"],
+      warnings: [],
+    },
+  })),
+  hardwareReport: null,
+  modelManagerLoading: false,
+  modelManagerError: null,
+  lastFallbackNotice: null,
   conversations: [
     {
       id: "conv_default",
@@ -1558,6 +1611,7 @@ export function useAppStore() {
       if (connsRes?.connections && connsRes.connections.length > 0) {
         state.modelConnections = connsRes.connections;
       }
+      fetchModelManagerState(false).catch(() => {});
       fetchMemoryOverview().catch(() => {});
 
       if (convsRes?.conversations && Array.isArray(convsRes.conversations)) {
@@ -1941,6 +1995,7 @@ export function useAppStore() {
     state.lastChatPrompt = content;
     state.chatSending = true;
     state.chatError = null;
+    state.lastFallbackNotice = null;
     state.activeToolStatus = null;
 
     const requestId = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -2005,9 +2060,18 @@ export function useAppStore() {
             const frame = buffer.slice(0, sep);
             buffer = buffer.slice(sep + 2);
             processSseEventBlock(frame, (ev, data) => {
-              if (ev === "meta" && data?.conversation) {
-                upsertConversationSummary(data.conversation);
-                state.activeConversationId = data.conversation.id;
+              if (ev === "meta") {
+                if (data?.conversation) {
+                  upsertConversationSummary(data.conversation);
+                  state.activeConversationId = data.conversation.id;
+                }
+                if (data?.fallbackInfo?.fallbackUsed) {
+                  const reasonLabel =
+                    data.fallbackInfo.reason === "rate_limit_exceeded"
+                      ? "quota limit reached"
+                      : "missing API key";
+                  state.lastFallbackNotice = `Auto-switched to offline model ${data.model} (${data.fallbackInfo.fromProvider} ${reasonLabel}).`;
+                }
               } else if (
                 ev === "delta" &&
                 data?.kind === "text_delta" &&
@@ -2138,21 +2202,21 @@ export function useAppStore() {
     );
   }
 
-  async function setChatModel(
-    model: string,
-    provider?: "gemini" | "openai" | "anthropic",
-  ) {
-    const resolvedProvider: "gemini" | "openai" | "anthropic" =
+  async function setChatModel(model: string, provider?: AIProviderId) {
+    const resolvedProvider: AIProviderId =
       provider ||
-      (model.startsWith("gemini")
-        ? "gemini"
-        : model.startsWith("gpt") ||
-            model.startsWith("o1") ||
-            model.startsWith("o3")
-          ? "openai"
-          : model.startsWith("claude")
-            ? "anthropic"
-            : "gemini");
+      (model.startsWith("qwen3") || model.startsWith("local:")
+        ? "local"
+        : model.startsWith("gemini")
+          ? "gemini"
+          : model.startsWith("gpt") ||
+              model.startsWith("o1") ||
+              model.startsWith("o3") ||
+              model.startsWith("o4")
+            ? "openai"
+            : model.startsWith("claude")
+              ? "anthropic"
+              : "gemini");
 
     const targetAgent =
       state.agents.find((a) => a.id === state.activeAgentId) || state.agents[0];
@@ -2391,7 +2455,266 @@ export function useAppStore() {
     })) as ToolExecutionResponse;
   }
 
-  // --- Real Model Connections Actions ---
+  // --- Real Model Manager Actions (Cloud Connections, Per-Model Parameters, Hardware Gate & Local Qwen3) ---
+  let localDownloadPollTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function scheduleLocalDownloadPoll() {
+    if (localDownloadPollTimer) {
+      clearTimeout(localDownloadPollTimer);
+      localDownloadPollTimer = null;
+    }
+    const hasActive = state.localModels.some(
+      (m) => m.status === "downloading" || m.status === "verifying",
+    );
+    if (!hasActive) return;
+    localDownloadPollTimer = setTimeout(async () => {
+      try {
+        const res = await apiRequest("/api/v1/models/local");
+        if (Array.isArray(res?.models)) {
+          state.localModels = res.models;
+        }
+        if (res?.hardwareReport) {
+          state.hardwareReport = res.hardwareReport;
+        }
+      } catch {
+        // stop polling silently on network error
+        return;
+      }
+      scheduleLocalDownloadPoll();
+    }, 650);
+  }
+
+  async function fetchModelManagerState(refreshHardware = false) {
+    if (!state.isAuthenticated || state.isGuest) return null;
+    state.modelManagerLoading = true;
+    state.modelManagerError = null;
+    try {
+      const res = await apiRequest("/api/v1/models/manager");
+      if (Array.isArray(res?.connections) && res.connections.length > 0) {
+        state.modelConnections = res.connections;
+      }
+      if (Array.isArray(res?.modelConfigs)) {
+        state.modelConfigs = res.modelConfigs;
+      }
+      if (res?.preferences) {
+        state.modelPreferences = res.preferences;
+      }
+      if (Array.isArray(res?.localModels)) {
+        state.localModels = res.localModels;
+      }
+      if (res?.hardwareReport) {
+        state.hardwareReport = res.hardwareReport;
+      }
+      if (refreshHardware) {
+        await evaluateHardware();
+      }
+      scheduleLocalDownloadPoll();
+      return res;
+    } catch (err: any) {
+      state.modelManagerError =
+        err?.message || "Failed to load Model Manager state";
+      return null;
+    } finally {
+      state.modelManagerLoading = false;
+    }
+  }
+
+  async function evaluateHardware(): Promise<HardwareEvaluationReport | null> {
+    state.modelManagerError = null;
+    try {
+      const res = await apiRequest("/api/v1/models/local?refresh=1");
+      if (Array.isArray(res?.models)) {
+        state.localModels = res.models;
+      }
+      if (res?.hardwareReport) {
+        state.hardwareReport = res.hardwareReport;
+        return res.hardwareReport as HardwareEvaluationReport;
+      }
+      return null;
+    } catch (err: any) {
+      state.modelManagerError =
+        err?.message || "Hardware compatibility check failed";
+      return null;
+    }
+  }
+
+  function getModelParameters(
+    provider: AIProviderId,
+    modelId: string,
+  ): ModelParameters {
+    const saved = state.modelConfigs.find(
+      (c) => c.provider === provider && c.modelId === modelId,
+    );
+    if (saved) return { ...saved.parameters };
+    if (provider === "local") {
+      const spec = LOCAL_QWEN3_MODELS.find((m) => m.id === modelId);
+      if (spec) return { ...spec.defaultParameters };
+    }
+    return { ...DEFAULT_MODEL_PARAMETERS };
+  }
+
+  async function saveModelConfig(
+    provider: AIProviderId,
+    modelId: string,
+    parameters: Partial<ModelParameters>,
+    displayName?: string,
+    isDefault = false,
+  ): Promise<ModelConfigEntry | null> {
+    const base = getModelParameters(provider, modelId);
+    const sanitized = sanitizeModelParameters(parameters, base);
+    state.modelManagerError = null;
+    const optimistic: ModelConfigEntry = {
+      provider,
+      modelId,
+      displayName,
+      parameters: sanitized,
+      isDefault,
+      updatedAt: new Date().toISOString(),
+    };
+    const prevConfigs = JSON.parse(JSON.stringify(state.modelConfigs));
+    const idx = state.modelConfigs.findIndex(
+      (c) => c.provider === provider && c.modelId === modelId,
+    );
+    if (idx !== -1) {
+      state.modelConfigs[idx] = optimistic;
+    } else {
+      state.modelConfigs.push(optimistic);
+    }
+
+    if (!state.isAuthenticated || state.isGuest) {
+      return optimistic;
+    }
+
+    try {
+      const res = await apiRequest("/api/v1/models/config", {
+        method: "PUT",
+        body: JSON.stringify({
+          provider,
+          modelId,
+          displayName,
+          parameters: sanitized,
+          isDefault,
+        }),
+      });
+      if (res?.config) {
+        const targetIdx = state.modelConfigs.findIndex(
+          (c) => c.provider === provider && c.modelId === modelId,
+        );
+        if (targetIdx !== -1) {
+          state.modelConfigs[targetIdx] = res.config;
+        }
+        return res.config as ModelConfigEntry;
+      }
+      return optimistic;
+    } catch (err: any) {
+      state.modelConfigs = prevConfigs;
+      state.modelManagerError =
+        err?.message || "Failed to save model parameters";
+      throw err;
+    }
+  }
+
+  async function resetModelConfig(provider: AIProviderId, modelId: string) {
+    state.modelManagerError = null;
+    const prevConfigs = JSON.parse(JSON.stringify(state.modelConfigs));
+    state.modelConfigs = state.modelConfigs.filter(
+      (c) => !(c.provider === provider && c.modelId === modelId),
+    );
+    if (!state.isAuthenticated || state.isGuest) return;
+    try {
+      await apiRequest(
+        `/api/v1/models/config?provider=${encodeURIComponent(provider)}&modelId=${encodeURIComponent(modelId)}`,
+        { method: "DELETE" },
+      );
+    } catch (err: any) {
+      state.modelConfigs = prevConfigs;
+      state.modelManagerError =
+        err?.message || "Failed to reset model parameters";
+      throw err;
+    }
+  }
+
+  async function updateModelManagerPreferences(
+    patch: Partial<ModelManagerPreferences>,
+  ): Promise<ModelManagerPreferences> {
+    const prev = { ...state.modelPreferences };
+    state.modelPreferences = { ...state.modelPreferences, ...patch };
+    if (!state.isAuthenticated || state.isGuest) {
+      return state.modelPreferences;
+    }
+    try {
+      const res = await apiRequest("/api/v1/models/preferences", {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+      if (res?.preferences) {
+        state.modelPreferences = res.preferences;
+      }
+      return state.modelPreferences;
+    } catch (err: any) {
+      state.modelPreferences = prev;
+      state.modelManagerError =
+        err?.message || "Failed to update fallback preferences";
+      throw err;
+    }
+  }
+
+  async function downloadLocalModel(modelId: LocalModelId) {
+    state.modelManagerError = null;
+    try {
+      const res = await apiRequest("/api/v1/models/local/download", {
+        method: "POST",
+        body: JSON.stringify({ modelId }),
+      });
+      if (res?.model) {
+        const idx = state.localModels.findIndex((m) => m.id === modelId);
+        if (idx !== -1) {
+          state.localModels[idx] = res.model;
+        }
+      }
+      scheduleLocalDownloadPoll();
+    } catch (err: any) {
+      state.modelManagerError =
+        err?.message || `Failed to start download for ${modelId}`;
+      throw err;
+    }
+  }
+
+  async function cancelLocalModelDownload(modelId: LocalModelId) {
+    state.modelManagerError = null;
+    try {
+      await apiRequest("/api/v1/models/local/cancel", {
+        method: "POST",
+        body: JSON.stringify({ modelId }),
+      });
+      const res = await apiRequest("/api/v1/models/local");
+      if (Array.isArray(res?.models)) {
+        state.localModels = res.models;
+      }
+    } catch (err: any) {
+      state.modelManagerError =
+        err?.message || `Failed to cancel download for ${modelId}`;
+      throw err;
+    }
+  }
+
+  async function deleteLocalModel(modelId: LocalModelId) {
+    state.modelManagerError = null;
+    try {
+      await apiRequest(`/api/v1/models/local/${encodeURIComponent(modelId)}`, {
+        method: "DELETE",
+      });
+      const res = await apiRequest("/api/v1/models/local");
+      if (Array.isArray(res?.models)) {
+        state.localModels = res.models;
+      }
+    } catch (err: any) {
+      state.modelManagerError =
+        err?.message || `Failed to delete local model ${modelId}`;
+      throw err;
+    }
+  }
+
   async function testConnection(provider: "gemini" | "openai" | "anthropic") {
     const conn = state.modelConnections.find((c) => c.provider === provider);
     if (!conn) return;
@@ -3272,6 +3595,15 @@ export function useAppStore() {
     updateTool,
     executeTool,
     testConnection,
+    fetchModelManagerState,
+    evaluateHardware,
+    getModelParameters,
+    saveModelConfig,
+    resetModelConfig,
+    updateModelManagerPreferences,
+    downloadLocalModel,
+    cancelLocalModelDownload,
+    deleteLocalModel,
     fetchMemoryOverview,
     updateGlobalMemoryPolicy,
     updateAgentMemoryPolicy,
