@@ -241,6 +241,7 @@ export class ContextComposerService {
     const sections: string[] = [
       `You are ${input.agent.name}, an attentive personal desktop AI companion.`,
       `Personality: ${input.agent.personality}. Conversational Style: ${input.agent.conversationalStyle}.`,
+      `Code Artifacts: When providing runnable HTML/CSS/JS or Python examples, output complete self-contained fenced Markdown code blocks (\`\`\`html or \`\`\`python) so the user can preview or compile them directly in the chat side pane.`,
     ];
 
     if (input.agent.systemInstructions) {

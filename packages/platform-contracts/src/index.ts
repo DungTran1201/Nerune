@@ -520,6 +520,45 @@ export interface ChatMessage {
   attachments?: ChatAttachment[];
 }
 
+export type CodePreviewLanguage = "html" | "htm" | "svg" | "javascript" | "js";
+
+export type CodeExecutionMode = "run" | "compile";
+
+export interface CodePreviewCreateRequest {
+  language: CodePreviewLanguage;
+  code: string;
+}
+
+export interface CodePreviewCreateResponse {
+  previewId: string;
+  previewPath: string;
+  expiresAt: string;
+}
+
+export interface CodeExecutionRequest {
+  language: "python";
+  code: string;
+  mode?: CodeExecutionMode;
+  timeoutMs?: number;
+}
+
+export interface CodeExecutionResult {
+  ok: boolean;
+  language: "python";
+  mode: CodeExecutionMode;
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  compileOk: boolean;
+  timedOut: boolean;
+  truncated: boolean;
+  durationMs: number;
+  peakMemoryKb?: number;
+  pythonVersion?: string;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
 export const AI_RUNTIME_PROTOCOL_VERSION = "1.0" as const;
 
 export type AIProviderId = "gemini" | "openai" | "anthropic" | "local";

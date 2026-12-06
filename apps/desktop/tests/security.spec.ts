@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { CSP_HEADER, validateIpcSender } from "../electron/main/security.js";
+import {
+  CSP_HEADER,
+  SANDBOX_PREVIEW_CSP_HEADER,
+  isIsolatedCodePreviewRequest,
+  validateIpcSender,
+} from "../electron/main/security.js";
 
 describe("Desktop Security Invariants", () => {
   it("enforces a strict Content Security Policy restricting script execution and allowing loopback API calls", async () => {
@@ -74,5 +79,36 @@ describe("Desktop Security Invariants", () => {
         resolve();
       });
     });
+  });
+
+  it("applies strict isolated CSP only to subFrame code preview requests without weakening main CSP", () => {
+    expect(SANDBOX_PREVIEW_CSP_HEADER).toContain("connect-src 'none'");
+    expect(SANDBOX_PREVIEW_CSP_HEADER).toContain("form-action 'none'");
+    expect(SANDBOX_PREVIEW_CSP_HEADER).not.toContain("'unsafe-eval'");
+
+    expect(
+      isIsolatedCodePreviewRequest(
+        "http://127.0.0.1:3000/api/v1/code/preview/0123456789abcdef0123456789abcdef",
+        "subFrame",
+      ),
+    ).toBe(true);
+    expect(
+      isIsolatedCodePreviewRequest(
+        "http://127.0.0.1:3000/api/v1/code/preview/0123456789abcdef0123456789abcdef",
+        "mainFrame",
+      ),
+    ).toBe(false);
+    expect(
+      isIsolatedCodePreviewRequest(
+        "http://127.0.0.1:3000/api/v1/chat/stream",
+        "subFrame",
+      ),
+    ).toBe(false);
+    expect(
+      isIsolatedCodePreviewRequest(
+        "https://evil.example/api/v1/code/preview/0123456789abcdef0123456789abcdef",
+        "subFrame",
+      ),
+    ).toBe(false);
   });
 });

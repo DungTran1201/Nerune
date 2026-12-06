@@ -29,6 +29,7 @@ import { PythonSidecarGateway } from "./runtime/python-sidecar-gateway.js";
 import { RequestRegistry } from "./runtime/request-registry.js";
 import { RuntimeLifecycleManager } from "./runtime/runtime-lifecycle.js";
 import { ContextComposerService } from "./services/context-composer.service.js";
+import { CodeSandboxService } from "./services/code-sandbox.service.js";
 import { ConversationService } from "./services/conversation.service.js";
 import { HardwareEvaluatorService } from "./services/hardware-evaluator.service.js";
 import { LocalModelManagerService } from "./services/local-model-manager.service.js";
@@ -39,6 +40,10 @@ import { handleUserAndSecretsRoutes } from "./routes/users-secrets.routes.js";
 import { handleProvidersRoutes } from "./routes/providers.routes.js";
 import { handleChatRoutes } from "./routes/chat.routes.js";
 import { handleConversationsRoutes } from "./routes/conversations.routes.js";
+import {
+  handleCodeSandboxRoutes,
+  handlePublicCodePreviewRoute,
+} from "./routes/code-sandbox.routes.js";
 import { handleCompanionCrudRoutes } from "./routes/companion.routes.js";
 import { handleMemoryGraphRoutes } from "./routes/memory-graph.routes.js";
 import { handleMemoryObservatoryRoutes } from "./routes/memory-observatory.routes.js";
@@ -225,6 +230,7 @@ export function createManagedServer(
     toolExecutor,
   );
   const conversationService = new ConversationService(companionRepo);
+  const codeSandbox = new CodeSandboxService();
   const resolvedModelsDir =
     options.modelsDir ||
     process.env.YCW_MODELS_DIR ||
@@ -406,6 +412,10 @@ export function createManagedServer(
       return;
     }
 
+    if (handlePublicCodePreviewRoute(baseCtx, codeSandbox)) {
+      return;
+    }
+
     if (["POST", "PATCH", "PUT"].includes(method)) {
       try {
         const isLargePayloadRoute =
@@ -414,13 +424,18 @@ export function createManagedServer(
           pathname === "/api/v1/memory/restore";
         const isAvatarProfileRoute =
           method === "PATCH" && pathname === "/api/v1/users/me";
+        const isCodeSandboxRoute =
+          pathname === "/api/v1/code/preview" ||
+          pathname === "/api/v1/code/execute";
         baseCtx.body = await readJsonBody(
           req,
           isLargePayloadRoute
             ? 8 * 1024 * 1024
             : isAvatarProfileRoute
               ? 1024 * 1024
-              : undefined,
+              : isCodeSandboxRoute
+                ? 256 * 1024
+                : undefined,
         );
       } catch (bodyErr: any) {
         if (bodyErr?.message === "payload_too_large") {
@@ -522,6 +537,9 @@ export function createManagedServer(
       if (await handleConversationsRoutes(baseCtx, companionRepo)) {
         return;
       }
+      if (await handleCodeSandboxRoutes(baseCtx, codeSandbox)) {
+        return;
+      }
       if (await handleToolsRoutes(baseCtx, companionRepo, toolExecutor)) {
         return;
       }
@@ -543,6 +561,7 @@ export function createManagedServer(
   server.requestTimeout = 610_000;
 
   server.on("close", () => {
+    codeSandbox.dispose();
     void autonomousMemory.stop();
     void runtimeLifecycle.shutdown();
   });
@@ -553,6 +572,7 @@ export function createManagedServer(
     companionRepo,
     adminToken,
     dispose: async () => {
+      codeSandbox.dispose();
       await autonomousMemory.stop();
       await runtimeLifecycle.shutdown();
       await new Promise<void>((resolve) => {

@@ -503,6 +503,18 @@ const iconSize = computed(() =>
       <line x1="3" x2="21" y1="10" y2="10" />
     </template>
 
+    <!-- Code / Brackets -->
+    <template v-else-if="name === 'code'">
+      <polyline points="16 18 22 12 16 6" />
+      <polyline points="8 6 2 12 8 18" />
+    </template>
+
+    <!-- Terminal / Console -->
+    <template v-else-if="name === 'terminal'">
+      <polyline points="4 17 10 11 4 5" />
+      <line x1="12" x2="20" y1="19" y2="19" />
+    </template>
+
     <!-- Box / Package -->
     <template v-else>
       <path

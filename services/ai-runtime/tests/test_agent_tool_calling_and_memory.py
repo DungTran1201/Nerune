@@ -302,3 +302,81 @@ def test_agent_runner_normalizes_missing_tool_ids_and_stops_exhausted_recall_loo
         assert "couldn't find" in out["content"]
 
     asyncio.run(run())
+
+
+def test_agent_runner_preserves_streamed_text_when_post_tool_turn_returns_empty():
+    class TurnOneTextThenEmptyToolFollowupAdapter(ProviderAdapter):
+        provider = "openai"
+
+        def __init__(self) -> None:
+            self.turn = 0
+
+        async def test_connection(self, client, api_key, *, base_url=None, timeout_sec=15.0):
+            return {"success": True, "availableModels": ["gpt-4o-mini"]}
+
+        async def generate_chat(
+            self, client, api_key, request, *, stream=True, on_delta=None
+        ) -> ProviderChatResponse:
+            self.turn += 1
+            if self.turn == 1:
+                text = "```html\n<div>Neural Graph Flow</div>\n```"
+                if on_delta and stream:
+                    await on_delta(text, None)
+                return ProviderChatResponse(
+                    content=text,
+                    model=request.model,
+                    tool_calls=[
+                        StructuredToolCall(
+                            callId="call_mem_1",
+                            name="memory_recall",
+                            arguments={"query": "Graph Memory Neural"},
+                        )
+                    ],
+                )
+            return ProviderChatResponse(
+                content="",
+                model=request.model,
+                finish_reason="stop",
+            )
+
+    async def run():
+        transport = RecordingTransport()
+        bridge = ToolBridge(transport)
+        adapter = TurnOneTextThenEmptyToolFollowupAdapter()
+        router = ProviderRouter(adapters=[adapter])
+        runner = AgentRunner(router, transport, bridge)
+
+        async def respond_tool():
+            while not any(m["type"] == "tool_call_request" for m in transport.emitted):
+                await asyncio.sleep(0.005)
+            tr = next(m for m in transport.emitted if m["type"] == "tool_call_request")
+            bridge.resolve_tool_result(
+                tr["requestId"],
+                ToolCallResultPayload(
+                    callId=tr["payload"]["callId"],
+                    toolId="tool_memory_recall",
+                    success=True,
+                    result={"query": "Graph Memory Neural", "count": 0, "memories": []},
+                    executionTimeMs=1.0,
+                ),
+            )
+
+        req_payload = ChatRequestPayload(
+            provider="openai",
+            model="gpt-4o-mini",
+            apiKey="sk-test-dummy-1234567890",
+            userMessage="Draw HTML flow",
+            history=[ChatMessageItem(role="user", content="Draw HTML flow")],
+            agent=AgentSpec(id="a1", name="Aiko"),
+            tools=[ToolSpec(id="tool_memory_recall", name="memory_recall")],
+            stream=True,
+        )
+        responder = asyncio.create_task(respond_tool())
+        out = await runner.run_chat("req-preserve-1", "corr-preserve-1", req_payload)
+        await responder
+        await router.aclose()
+
+        assert out["finishReason"] == "stop"
+        assert "<div>Neural Graph Flow</div>" in out["content"]
+
+    asyncio.run(run())

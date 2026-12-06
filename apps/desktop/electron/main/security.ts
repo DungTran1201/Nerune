@@ -1,14 +1,32 @@
 import { session, shell, type WebContents, type BrowserWindow } from "electron";
 
 export const CSP_HEADER =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* blob: data:;";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* blob: data:; frame-src 'self' http://localhost:* http://127.0.0.1:* data: blob:;";
+
+export const SANDBOX_PREVIEW_CSP_HEADER =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self' http://localhost:* http://127.0.0.1:* file:;";
+
+const CODE_PREVIEW_URL_RE =
+  /^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/api\/v1\/code\/preview\/[a-f0-9]+$/i;
+
+export function isIsolatedCodePreviewRequest(
+  url: string,
+  resourceType?: string,
+): boolean {
+  if (!url) return false;
+  if (resourceType && resourceType !== "subFrame") return false;
+  return CODE_PREVIEW_URL_RE.test(url);
+}
 
 export function configureSessionSecurity(): void {
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    const csp = isIsolatedCodePreviewRequest(details.url, details.resourceType)
+      ? SANDBOX_PREVIEW_CSP_HEADER
+      : CSP_HEADER;
     callback({
       responseHeaders: {
         ...details.responseHeaders,
-        "Content-Security-Policy": [CSP_HEADER],
+        "Content-Security-Policy": [csp],
       },
     });
   });

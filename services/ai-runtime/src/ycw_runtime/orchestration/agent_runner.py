@@ -106,6 +106,7 @@ class _GraphRunContext:
     correlation_id: str
     req: ChatRequestPayload
     model_runnable: Runnable[Any, Any]
+    base_llm: Runnable[Any, Any] | None = None
     uses_native_lc_model: bool = False
     delta_seq: int = 0
     total_usage: TokenUsage | None = None
@@ -114,6 +115,7 @@ class _GraphRunContext:
     cleanup_callbacks: list[Any] = field(default_factory=list)
     seen_recall_queries: set[str] = field(default_factory=set)
     recall_exhausted: bool = False
+    streamed_text_parts: list[str] = field(default_factory=list)
 
 
 class AgentGraphState(TypedDict):
@@ -184,6 +186,8 @@ class AgentRunner:
         text: str | None,
         usage: TokenUsage | None,
     ) -> None:
+        if text:
+            ctx.streamed_text_parts.append(text)
         if not ctx.req.stream:
             return
         if text:
@@ -235,8 +239,12 @@ class AgentRunner:
         }
 
     async def _invoke_native_lc_runnable(
-        self, ctx: _GraphRunContext, messages: list[BaseMessage]
+        self,
+        ctx: _GraphRunContext,
+        messages: list[BaseMessage],
+        runnable_override: Runnable[Any, Any] | None = None,
     ) -> AIMessage:
+        target_runnable = runnable_override or ctx.model_runnable
         emitted_text = False
 
         def _should_retry(exc: BaseException) -> bool:
@@ -262,7 +270,8 @@ class AgentRunner:
                 with attempt:
                     if ctx.req.stream:
                         merged: AIMessageChunk | None = None
-                        async for chunk in ctx.model_runnable.astream(messages):
+                        streamed_parts: list[str] = []
+                        async for chunk in target_runnable.astream(messages):
                             assert isinstance(chunk, AIMessageChunk)
                             merged = chunk if merged is None else merged + chunk
                             delta_text = chunk.text or extract_visible_text(
@@ -283,20 +292,33 @@ class AgentRunner:
                                 )
                             if delta_text:
                                 emitted_text = True
+                                streamed_parts.append(delta_text)
                             if delta_text or delta_usage is not None:
                                 await self._emit_delta(
                                     ctx, delta_text or None, delta_usage
                                 )
                         if merged is None:
-                            return AIMessage(content="")
-                        return AIMessage(
+                            return AIMessage(content="".join(streamed_parts))
+                        merged_msg = AIMessage(
                             content=merged.content,
                             tool_calls=merged.tool_calls,
                             additional_kwargs=merged.additional_kwargs,
                             response_metadata=merged.response_metadata,
                             usage_metadata=merged.usage_metadata,
                         )
-                    res = await ctx.model_runnable.ainvoke(messages)
+                        merged_visible = merged_msg.text or extract_visible_text(
+                            merged_msg.content
+                        )
+                        if not merged_visible and streamed_parts:
+                            merged_msg = AIMessage(
+                                content="".join(streamed_parts),
+                                tool_calls=merged.tool_calls,
+                                additional_kwargs=merged.additional_kwargs,
+                                response_metadata=merged.response_metadata,
+                                usage_metadata=merged.usage_metadata,
+                            )
+                        return merged_msg
+                    res = await target_runnable.ainvoke(messages)
                     assert isinstance(res, AIMessage)
                     return res
         except Exception as exc:
@@ -342,6 +364,25 @@ class AgentRunner:
             tc.model_dump(exclude_none=True) for tc in structured_calls
         ]
 
+        # Post-tool turn safety: if model emitted empty text and no tool calls after
+        # receiving tool output, retry once without tool bindings so a final reply is synthesized.
+        if (
+            state["turn"] > 0
+            and not pending_calls
+            and not text_content.strip()
+            and not (state.get("final_content") or "").strip()
+            and not ctx.streamed_text_parts
+            and ctx.uses_native_lc_model
+            and ctx.base_llm is not None
+        ):
+            fallback_msg = await self._invoke_native_lc_runnable(
+                ctx, state["messages"], runnable_override=ctx.base_llm
+            )
+            text_content = fallback_msg.text or extract_visible_text(
+                fallback_msg.content
+            )
+            ai_msg = fallback_msg
+
         model_used = str(
             ai_msg.additional_kwargs.get("model") or state["final_model"]
         ).removeprefix("models/")
@@ -353,12 +394,19 @@ class AgentRunner:
         ):
             raw_finish = str(ai_msg.response_metadata["finish_reason"])
 
+        streamed_joined = "".join(ctx.streamed_text_parts)
+        accumulated_content = (
+            streamed_joined
+            if (ctx.req.stream and len(streamed_joined) > len(text_content))
+            else (text_content if text_content.strip() else (state.get("final_content") or streamed_joined))
+        )
+
         if not pending_calls:
             finish_reason = (
                 "length" if raw_finish.lower() in ("max_tokens", "length") else "stop"
             )
             return {
-                "final_content": text_content,
+                "final_content": accumulated_content,
                 "final_model": model_used,
                 "finish_reason": finish_reason,
                 "pending_calls": [],
@@ -366,7 +414,7 @@ class AgentRunner:
 
         if state["turn"] >= state["max_tool_turns"]:
             return {
-                "final_content": text_content,
+                "final_content": accumulated_content,
                 "final_model": model_used,
                 "finish_reason": "max_tool_turns",
                 "pending_calls": [],
@@ -374,7 +422,7 @@ class AgentRunner:
 
         return {
             "messages": [*state["messages"], ai_msg],
-            "final_content": text_content,
+            "final_content": accumulated_content,
             "final_model": model_used,
             "pending_calls": pending_calls,
         }
@@ -616,6 +664,7 @@ class AgentRunner:
         cleanup_callbacks: list[Any] = []
         try:
             create_native = getattr(adapter, "create_chat_model", None)
+            base_llm: Runnable[Any, Any] | None = None
             if callable(create_native):
                 llm, bound_runnable = create_native(
                     api_key=req.apiKey,
@@ -630,6 +679,7 @@ class AgentRunner:
                     client=self._router.client,
                     tools=req.tools,
                 )
+                base_llm = llm
 
                 async def _close_native() -> None:
                     try:
@@ -683,6 +733,7 @@ class AgentRunner:
                 correlation_id=correlation_id,
                 req=req,
                 model_runnable=bound_runnable,
+                base_llm=base_llm,
                 uses_native_lc_model=uses_native,
                 cleanup_callbacks=cleanup_callbacks,
             )

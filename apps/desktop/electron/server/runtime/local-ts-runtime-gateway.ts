@@ -135,6 +135,7 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
     let totalUsage: TokenUsage | undefined;
     let deltaSeq = 0;
     let finalContent = "";
+    let streamedContent = "";
     let finalModel = input.model;
     let finishReason: ChatFinishReason = "stop";
     const toolExecutions: ToolExecutionSummary[] = [];
@@ -170,6 +171,7 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
           reqPayload,
           (chunk) => {
             if (chunk.text) {
+              streamedContent += chunk.text;
               callbacks.onDelta?.({
                 sequence: deltaSeq++,
                 kind: "text_delta",
@@ -191,6 +193,7 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
           reqPayload,
         );
         if (input.stream && completion.content) {
+          streamedContent += completion.content;
           callbacks.onDelta?.({
             sequence: deltaSeq++,
             kind: "text_delta",
@@ -201,6 +204,9 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
 
       finalModel = completion.model || input.model;
       totalUsage = mergeUsage(totalUsage, completion.usage);
+      if (completion.content.trim()) {
+        finalContent = completion.content;
+      }
 
       // Prefer native structured tool calls; allow legacy Markdown fallback only if none returned
       let requestedCalls = completion.toolCalls || [];
@@ -214,7 +220,12 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
       }
 
       if (requestedCalls.length === 0) {
-        finalContent = completion.content;
+        finalContent =
+          input.stream && streamedContent.length > completion.content.length
+            ? streamedContent
+            : completion.content.trim()
+              ? completion.content
+              : finalContent || streamedContent;
         finishReason =
           completion.finishReason === "max_tokens" ||
           completion.finishReason === "length"
@@ -224,7 +235,12 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
       }
 
       if (turn >= maxToolTurns) {
-        finalContent = completion.content;
+        finalContent =
+          input.stream && streamedContent.length > completion.content.length
+            ? streamedContent
+            : completion.content.trim()
+              ? completion.content
+              : finalContent || streamedContent;
         finishReason = "max_tool_turns";
         break;
       }

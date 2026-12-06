@@ -64,6 +64,13 @@ diagrams:
     status: verified
     owner: vue-ui-engineer
     path: diagrams/companion/D-COM-004-store-state-rollback.md
+  - id: D-COM-005
+    title: "Chat Code Artifact Side Pane & Isolated Compilation"
+    domain: companion
+    type: sequence
+    status: verified
+    owner: system-architect
+    path: diagrams/companion/D-COM-005-chat-code-sandbox.md
   - id: D-DATA-001
     title: "SQLite Companion & Autonomous Memory Engine ERD (Migration 005)"
     domain: data

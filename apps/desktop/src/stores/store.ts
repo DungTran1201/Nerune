@@ -51,6 +51,10 @@ import type {
   WorkspaceWindowState,
   MenubarDockPosition,
   MenubarDragInput,
+  CodePreviewLanguage,
+  CodePreviewCreateResponse,
+  CodeExecutionRequest,
+  CodeExecutionResult,
 } from "@vrm/platform-contracts";
 import {
   DEFAULT_SETTINGS,
@@ -463,12 +467,12 @@ const state = reactive<AppState>({
 let cachedApiBaseUrl: string | null = null;
 
 export async function resolveApiBaseUrl(): Promise<string> {
+  if (typeof window !== "undefined" && (window as any).VITE_API_BASE_URL) {
+    cachedApiBaseUrl = (window as any).VITE_API_BASE_URL;
+    return cachedApiBaseUrl!;
+  }
   if (cachedApiBaseUrl) return cachedApiBaseUrl;
   if (typeof window !== "undefined") {
-    if ((window as any).VITE_API_BASE_URL) {
-      cachedApiBaseUrl = (window as any).VITE_API_BASE_URL;
-      return cachedApiBaseUrl!;
-    }
     if (window.desktopAPI?.getApiBaseUrl) {
       try {
         const url = await window.desktopAPI.getApiBaseUrl();
@@ -2045,10 +2049,74 @@ export function useAppStore() {
       const contentType = res.headers.get("content-type") || "";
       if (res.ok && contentType.includes("text/event-stream") && res.body) {
         state.messages.push(assistantBubble);
+        const liveBubble = state.messages[state.messages.length - 1]!;
         const reader = res.body.getReader();
         const decoder = new TextDecoder("utf-8");
         let buffer = "";
         let completed = false;
+
+        const handleSseFrame = (frame: string) => {
+          processSseEventBlock(frame, (ev, data) => {
+            if (ev === "meta") {
+              if (data?.conversation) {
+                upsertConversationSummary(data.conversation);
+                state.activeConversationId = data.conversation.id;
+              }
+              if (data?.fallbackInfo?.fallbackUsed) {
+                const reasonLabel =
+                  data.fallbackInfo.reason === "rate_limit_exceeded"
+                    ? "quota limit reached"
+                    : "missing API key";
+                state.lastFallbackNotice = `Auto-switched to offline model ${data.model} (${data.fallbackInfo.fromProvider} ${reasonLabel}).`;
+              }
+            } else if (
+              ev === "delta" &&
+              data?.kind === "text_delta" &&
+              data.text
+            ) {
+              state.activeToolStatus = null;
+              liveBubble.content += String(data.text);
+            } else if (ev === "delta" && data?.kind === "tool_status") {
+              const toolName = String(data?.toolName || "");
+              const isRecall =
+                toolName === "memory_recall" ||
+                toolName === "tool_memory_recall";
+              if (data?.toolStatus === "executing") {
+                state.activeToolStatus = isRecall
+                  ? "Recalling from neural memory"
+                  : `Running ${toolName || "tool"}`;
+              } else if (
+                data?.toolStatus === "completed" ||
+                data?.toolStatus === "failed"
+              ) {
+                state.activeToolStatus = null;
+              }
+            } else if (ev === "tool_confirmation_required") {
+              state.pendingToolConfirmations = data?.pendingConfirmations || [];
+            } else if (ev === "done" && data?.message) {
+              completed = true;
+              const incomingContent =
+                typeof data.message.content === "string"
+                  ? data.message.content
+                  : "";
+              liveBubble.id = data.message.id;
+              if (incomingContent.length > 0 || !liveBubble.content) {
+                liveBubble.content = incomingContent;
+              }
+              liveBubble.timestamp = data.message.timestamp;
+              liveBubble.status = "complete";
+              if (data.conversation) {
+                upsertConversationSummary(data.conversation);
+              }
+              if (data.pendingConfirmations) {
+                state.pendingToolConfirmations = data.pendingConfirmations;
+              }
+              void applyToolStageReactions(data.toolExecutions);
+            } else if (ev === "error") {
+              throw new Error(data?.message || "Streaming generation failed");
+            }
+          });
+        };
 
         while (true) {
           const { value, done } = await reader.read();
@@ -2059,66 +2127,16 @@ export function useAppStore() {
           while (sep !== -1) {
             const frame = buffer.slice(0, sep);
             buffer = buffer.slice(sep + 2);
-            processSseEventBlock(frame, (ev, data) => {
-              if (ev === "meta") {
-                if (data?.conversation) {
-                  upsertConversationSummary(data.conversation);
-                  state.activeConversationId = data.conversation.id;
-                }
-                if (data?.fallbackInfo?.fallbackUsed) {
-                  const reasonLabel =
-                    data.fallbackInfo.reason === "rate_limit_exceeded"
-                      ? "quota limit reached"
-                      : "missing API key";
-                  state.lastFallbackNotice = `Auto-switched to offline model ${data.model} (${data.fallbackInfo.fromProvider} ${reasonLabel}).`;
-                }
-              } else if (
-                ev === "delta" &&
-                data?.kind === "text_delta" &&
-                data.text
-              ) {
-                state.activeToolStatus = null;
-                assistantBubble.content += String(data.text);
-              } else if (ev === "delta" && data?.kind === "tool_status") {
-                const toolName = String(data?.toolName || "");
-                const isRecall =
-                  toolName === "memory_recall" ||
-                  toolName === "tool_memory_recall";
-                if (data?.toolStatus === "executing") {
-                  state.activeToolStatus = isRecall
-                    ? "Recalling from neural memory"
-                    : `Running ${toolName || "tool"}`;
-                } else if (
-                  data?.toolStatus === "completed" ||
-                  data?.toolStatus === "failed"
-                ) {
-                  state.activeToolStatus = null;
-                }
-              } else if (ev === "tool_confirmation_required") {
-                state.pendingToolConfirmations =
-                  data?.pendingConfirmations || [];
-              } else if (ev === "done" && data?.message) {
-                completed = true;
-                assistantBubble.id = data.message.id;
-                assistantBubble.content = data.message.content;
-                assistantBubble.timestamp = data.message.timestamp;
-                assistantBubble.status = "complete";
-                if (data.conversation) {
-                  upsertConversationSummary(data.conversation);
-                }
-                if (data.pendingConfirmations) {
-                  state.pendingToolConfirmations = data.pendingConfirmations;
-                }
-                void applyToolStageReactions(data.toolExecutions);
-              } else if (ev === "error") {
-                throw new Error(data?.message || "Streaming generation failed");
-              }
-            });
+            handleSseFrame(frame);
             sep = buffer.indexOf("\n\n");
           }
         }
-        if (!completed && assistantBubble.status === "streaming") {
-          assistantBubble.status = "complete";
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+          handleSseFrame(buffer);
+        }
+        if (!completed && liveBubble.status === "streaming") {
+          liveBubble.status = "complete";
         }
       } else if (res.status === 404) {
         // Fallback to non-streaming JSON completions if server does not expose SSE
@@ -2143,16 +2161,17 @@ export function useAppStore() {
       }
     } catch (err: any) {
       const idx = state.messages.findIndex((m) => m.id === assistantBubble.id);
+      const target = idx !== -1 ? state.messages[idx] : undefined;
       if (err?.name === "AbortError") {
-        if (idx !== -1 && !assistantBubble.content) {
+        if (idx !== -1 && (!target || !target.content)) {
           state.messages.splice(idx, 1);
-        } else if (idx !== -1) {
-          assistantBubble.status = "complete";
+        } else if (target) {
+          target.status = "complete";
         }
         return;
       }
 
-      if (idx !== -1 && !assistantBubble.content) {
+      if (idx !== -1 && (!target || !target.content)) {
         state.messages.splice(idx, 1);
       }
       state.chatError = err.message || "Failed to generate response";
@@ -2272,6 +2291,65 @@ export function useAppStore() {
     if (convId) {
       localConversationMessages.set(convId, [...state.messages]);
     }
+  }
+
+  async function createCodePreview(
+    language: CodePreviewLanguage,
+    code: string,
+  ): Promise<{ previewId: string; previewUrl: string; expiresAt: string }> {
+    const baseUrl = await resolveApiBaseUrl();
+    const res = (await apiRequest("/api/v1/code/preview", {
+      method: "POST",
+      body: JSON.stringify({ language, code }),
+    })) as CodePreviewCreateResponse;
+    return {
+      previewId: res.previewId,
+      previewUrl: `${baseUrl}${res.previewPath}`,
+      expiresAt: res.expiresAt,
+    };
+  }
+
+  async function deleteCodePreview(previewId: string): Promise<void> {
+    if (!previewId) return;
+    await apiRequest(`/api/v1/code/preview/${encodeURIComponent(previewId)}`, {
+      method: "DELETE",
+    }).catch(() => {});
+  }
+
+  async function executeCodeSnippet(
+    request: CodeExecutionRequest,
+    signal?: AbortSignal,
+  ): Promise<CodeExecutionResult> {
+    const baseUrl = await resolveApiBaseUrl();
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (state.csrfToken) headers["X-CSRF-Token"] = state.csrfToken;
+    if (state.sessionToken)
+      headers["Authorization"] = `Bearer ${state.sessionToken}`;
+
+    const res = await fetch(`${baseUrl}/api/v1/code/execute`, {
+      method: "POST",
+      headers,
+      credentials: "include",
+      body: JSON.stringify(request),
+      signal,
+    });
+    const csrfHeader = res.headers.get("x-csrf-token");
+    if (csrfHeader) {
+      state.csrfToken = csrfHeader;
+    }
+
+    const data = (await res.json().catch(() => null)) as any;
+    if (data && typeof data.compileOk === "boolean") {
+      return data as CodeExecutionResult;
+    }
+    if (!res.ok) {
+      throw new Error(
+        data?.message || `Code execution failed with status ${res.status}`,
+      );
+    }
+    return data as CodeExecutionResult;
   }
 
   // --- Agent & Personalization Actions ---
@@ -3582,6 +3660,9 @@ export function useAppStore() {
     confirmToolExecution,
     dismissToolConfirmation,
     clearChatMessages,
+    createCodePreview,
+    deleteCodePreview,
+    executeCodeSnippet,
     setChatModel,
     updateAgent,
     setActiveAgent,

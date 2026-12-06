@@ -4,13 +4,153 @@ import { useAppStore } from "@vrm/app-core";
 import type { AIProviderId } from "@vrm/platform-contracts";
 import AppIcon from "../../components/AppIcon.vue";
 import ChatConversationSidebar from "../components/ChatConversationSidebar.vue";
+import ChatCodeSandboxPane from "../components/ChatCodeSandboxPane.vue";
 import { processSelectedFile } from "../chat/attachment-processor.js";
+import {
+  getCodeLanguageLabel,
+  parseMessageArtifacts,
+  type CodeArtifactBlock,
+  type ParsedMessagePart,
+} from "../chat/code-artifact-parser.js";
+import { tokenizeCodeSyntax } from "../chat/code-syntax-highlighter.js";
+import {
+  clampSandboxWidth,
+  clampSidebarWidth,
+  computeEffectiveModuleOrder,
+  DEFAULT_CHAT_LAYOUT_PREFS,
+  loadChatLayoutPrefs,
+  SANDBOX_DEFAULT_WIDTH,
+  saveChatLayoutPrefs,
+  SIDEBAR_DEFAULT_WIDTH,
+  sanitizeChatLayoutPrefs,
+  type ChatLayoutPreferences,
+  type ChatModuleId,
+} from "../chat/chat-layout-prefs.js";
 
 const store = useAppStore();
 const messageContainer = ref<HTMLDivElement | null>(null);
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const copiedMsgId = ref<string | null>(null);
+const copiedArtifactId = ref<string | null>(null);
+const activeCodeArtifact = ref<CodeArtifactBlock | null>(null);
+const activeCodeOwnerMsgId = ref<string | null>(null);
+const dismissedAutoMessageIds = new Set<string>();
+let lastAutoOpenedMsgId: string | null = null;
+
+// --- Chat Panel Layout, Module Order & Edge Resize State ---
+const layoutPrefs = ref<ChatLayoutPreferences>(loadChatLayoutPrefs());
+const activeResizeTarget = ref<"sidebar" | "sandbox" | null>(null);
+let resizeStartX = 0;
+let resizeStartWidth = 0;
+let resizeDirection = 1;
+
+const effectiveModuleOrder = computed(() =>
+  computeEffectiveModuleOrder(
+    layoutPrefs.value,
+    activeCodeArtifact.value !== null,
+  ),
+);
+
+function moduleOrderIndex(id: ChatModuleId): number {
+  const idx = effectiveModuleOrder.value.indexOf(id);
+  return idx === -1 ? 0 : idx;
+}
+
+const isSandboxCentered = computed(
+  () => activeCodeArtifact.value !== null && moduleOrderIndex("sandbox") === 1,
+);
+
+const sidebarResizerSide = computed<"left" | "right">(() => {
+  const convIdx = moduleOrderIndex("conversations");
+  if (activeCodeArtifact.value === null) {
+    return convIdx > moduleOrderIndex("chat") ? "left" : "right";
+  }
+  return convIdx === effectiveModuleOrder.value.length - 1 ? "left" : "right";
+});
+
+const sandboxResizerSide = computed<"left" | "right" | "both">(() => {
+  const idx = moduleOrderIndex("sandbox");
+  if (idx === 0) return "right";
+  if (idx === 1) return "both";
+  return "left";
+});
+
+function updateLayoutPrefs(patch: Partial<ChatLayoutPreferences>): void {
+  const next = sanitizeChatLayoutPrefs({
+    ...layoutPrefs.value,
+    ...patch,
+  });
+  layoutPrefs.value = next;
+  saveChatLayoutPrefs(next);
+}
+
+function resetLayoutPrefs(): void {
+  const next = sanitizeChatLayoutPrefs(DEFAULT_CHAT_LAYOUT_PREFS);
+  layoutPrefs.value = next;
+  saveChatLayoutPrefs(next);
+}
+
+function handleResizeMouseMove(event: MouseEvent): void {
+  if (!activeResizeTarget.value) return;
+  const deltaX = (event.clientX - resizeStartX) * resizeDirection;
+  if (activeResizeTarget.value === "sidebar") {
+    layoutPrefs.value.sidebarWidth = clampSidebarWidth(
+      resizeStartWidth + deltaX,
+    );
+  } else {
+    layoutPrefs.value.sandboxWidth = clampSandboxWidth(
+      resizeStartWidth + deltaX,
+    );
+  }
+}
+
+function stopActiveResize(): void {
+  if (activeResizeTarget.value) {
+    activeResizeTarget.value = null;
+    saveChatLayoutPrefs(layoutPrefs.value);
+  }
+  if (typeof window !== "undefined") {
+    window.removeEventListener("mousemove", handleResizeMouseMove);
+    window.removeEventListener("mouseup", stopActiveResize);
+  }
+}
+
+function startSidebarResize(event: MouseEvent): void {
+  stopActiveResize();
+  activeResizeTarget.value = "sidebar";
+  resizeStartX = event.clientX;
+  resizeStartWidth = layoutPrefs.value.sidebarWidth;
+  resizeDirection = sidebarResizerSide.value === "left" ? -1 : 1;
+  if (typeof window !== "undefined") {
+    window.addEventListener("mousemove", handleResizeMouseMove);
+    window.addEventListener("mouseup", stopActiveResize);
+  }
+}
+
+function startSandboxResize(event: MouseEvent, side: "left" | "right"): void {
+  stopActiveResize();
+  activeResizeTarget.value = "sandbox";
+  resizeStartX = event.clientX;
+  resizeStartWidth = layoutPrefs.value.sandboxWidth;
+  resizeDirection = side === "right" ? 1 : -1;
+  if (typeof window !== "undefined") {
+    window.addEventListener("mousemove", handleResizeMouseMove);
+    window.addEventListener("mouseup", stopActiveResize);
+  }
+}
+
+function stepSidebarWidth(deltaPx: number): void {
+  updateLayoutPrefs({
+    sidebarWidth: clampSidebarWidth(layoutPrefs.value.sidebarWidth + deltaPx),
+  });
+}
+
+function stepSandboxWidth(deltaPx: number): void {
+  updateLayoutPrefs({
+    sandboxWidth: clampSandboxWidth(layoutPrefs.value.sandboxWidth + deltaPx),
+  });
+}
 
 // --- Attachment & Drag-Drop / Link State ---
 const isDraggingFiles = ref(false);
@@ -306,8 +446,12 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  stopActiveResize();
   document.removeEventListener("click", handleClickOutside);
   document.removeEventListener("keydown", handleGlobalKeydown);
+  activeCodeArtifact.value = null;
+  activeCodeOwnerMsgId.value = null;
+  dismissedAutoMessageIds.clear();
 });
 
 const quickPrompts = [
@@ -387,654 +531,954 @@ async function copyMessage(id: string, text: string) {
     // Clipboard permission fallback
   }
 }
+
+function getMessageParts(msg: {
+  id: string;
+  role: string;
+  content: string;
+  status?: string;
+}): ParsedMessagePart[] {
+  if (msg.role !== "assistant") {
+    return msg.content ? [{ type: "text", text: msg.content }] : [];
+  }
+  return parseMessageArtifacts(msg.content, {
+    messageId: msg.id,
+    cacheable: msg.status !== "streaming",
+  });
+}
+
+const latestRunnableArtifact = computed<{
+  messageId: string;
+  artifact: CodeArtifactBlock;
+} | null>(() => {
+  for (let i = store.state.messages.length - 1; i >= 0; i -= 1) {
+    const msg = store.state.messages[i];
+    if (!msg || msg.role !== "assistant" || msg.status === "streaming") {
+      continue;
+    }
+    const parts = getMessageParts(msg);
+    for (let j = parts.length - 1; j >= 0; j -= 1) {
+      const part = parts[j];
+      if (part?.type === "code" && part.artifact.isRunnable) {
+        return { messageId: msg.id, artifact: part.artifact };
+      }
+    }
+  }
+  return null;
+});
+
+function openCodeArtifact(artifact: CodeArtifactBlock, messageId: string) {
+  activeCodeArtifact.value = artifact;
+  activeCodeOwnerMsgId.value = messageId;
+}
+
+function closeCodePane() {
+  if (activeCodeOwnerMsgId.value) {
+    if (dismissedAutoMessageIds.size > 100) {
+      dismissedAutoMessageIds.clear();
+    }
+    dismissedAutoMessageIds.add(activeCodeOwnerMsgId.value);
+  }
+  activeCodeArtifact.value = null;
+  activeCodeOwnerMsgId.value = null;
+}
+
+function toggleCodePane() {
+  if (activeCodeArtifact.value) {
+    closeCodePane();
+    return;
+  }
+  if (latestRunnableArtifact.value) {
+    openCodeArtifact(
+      latestRunnableArtifact.value.artifact,
+      latestRunnableArtifact.value.messageId,
+    );
+  }
+}
+
+async function copyCodeArtifact(artifact: CodeArtifactBlock) {
+  try {
+    await navigator.clipboard.writeText(artifact.code);
+    copiedArtifactId.value = artifact.id;
+    setTimeout(() => {
+      if (copiedArtifactId.value === artifact.id) {
+        copiedArtifactId.value = null;
+      }
+    }, 1600);
+  } catch {
+    // Clipboard fallback
+  }
+}
+
+watch(
+  () => store.state.activeConversationId,
+  () => {
+    activeCodeArtifact.value = null;
+    activeCodeOwnerMsgId.value = null;
+    lastAutoOpenedMsgId = null;
+    dismissedAutoMessageIds.clear();
+  },
+);
+
+watch(
+  [
+    () => store.state.messages.length,
+    () => store.state.messages[store.state.messages.length - 1]?.id,
+    () => store.state.messages[store.state.messages.length - 1]?.status,
+    () => store.state.messages[store.state.messages.length - 1]?.content,
+  ],
+  () => {
+    if (store.state.messages.length === 0) {
+      activeCodeArtifact.value = null;
+      activeCodeOwnerMsgId.value = null;
+      lastAutoOpenedMsgId = null;
+      dismissedAutoMessageIds.clear();
+      return;
+    }
+
+    const latest = store.state.messages[store.state.messages.length - 1];
+    if (
+      !latest ||
+      latest.role !== "assistant" ||
+      latest.status === "streaming" ||
+      latest.id === lastAutoOpenedMsgId ||
+      dismissedAutoMessageIds.has(latest.id)
+    ) {
+      return;
+    }
+
+    if (!layoutPrefs.value.autoOpenCodePane) {
+      return;
+    }
+    const parts = getMessageParts(latest);
+    const runnable = parts.filter(
+      (p): p is Extract<ParsedMessagePart, { type: "code" }> =>
+        p.type === "code" && p.artifact.isComplete && p.artifact.isRunnable,
+    );
+    if (runnable.length > 0) {
+      const target = runnable[runnable.length - 1]!.artifact;
+      lastAutoOpenedMsgId = latest.id;
+      openCodeArtifact(target, latest.id);
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
-  <div class="chat-workspace">
-    <!-- Left Conversation Manager Menubar -->
-    <ChatConversationSidebar
-      :conversations="store.state.conversations"
-      :active-conversation-id="store.state.activeConversationId"
-      :open="store.state.conversationSidebarOpen"
-      @new-conversation="store.createConversation()"
-      @select-conversation="store.selectConversation"
-      @rename-conversation="store.renameConversation"
-      @toggle-pin="store.togglePinConversation"
-      @delete-conversation="store.deleteConversation"
-      @close="store.toggleConversationSidebar(false)"
-    />
-
-    <!-- Right Main Conversation Surface (supports drag & drop files) -->
-    <div
-      class="chat-main-pane"
-      @dragenter.prevent="handleDragEnter"
-      @dragover.prevent="handleDragOver"
-      @dragleave="handleDragLeave"
-      @drop.prevent="handleDrop"
-    >
-      <!-- Drag & Drop Visual Overlay -->
-      <div v-if="isDraggingFiles" class="chat-drop-overlay" role="status">
-        <div class="chat-drop-card">
-          <AppIcon name="paperclip" size="24" />
-          <span class="drop-title">Drop files to attach to conversation</span>
-          <span class="drop-sub"
-            >Supports text, code, documents, images, and audio clips</span
-          >
-        </div>
-      </div>
-
-      <!-- Minimalist Header -->
-      <header class="chat-header">
-        <div class="header-left">
-          <button
-            id="chat-sidebar-toggle-btn"
-            type="button"
-            class="chat-action-btn chat-sidebar-toggle"
-            :title="
-              store.state.conversationSidebarOpen
-                ? 'Hide Conversations'
-                : 'Show Conversations'
-            "
-            aria-label="Toggle Conversations Menubar"
-            @click="store.toggleConversationSidebar()"
-          >
-            <AppIcon name="sidebar" size="15" />
-          </button>
-
-          <button
-            v-if="!store.state.conversationSidebarOpen"
-            id="chat-header-new-btn"
-            type="button"
-            class="chat-action-btn"
-            title="New Conversation"
-            aria-label="New Conversation"
-            @click="store.createConversation()"
-          >
-            <AppIcon name="plus" size="14" />
-          </button>
-
-          <div class="agent-avatar-badge" aria-hidden="true">
-            <AppIcon name="bot" size="15" />
-          </div>
-          <div class="agent-meta">
-            <div class="agent-headline">
-              <span class="agent-name">{{ activeAgent.name }}</span>
-              <span class="agent-status-dot" title="Active"></span>
-            </div>
-            <span class="agent-subtitle">{{ activeAgent.personality }}</span>
-          </div>
-
-          <!-- Interactive Model Selector -->
-          <div ref="modelDropdownRef" class="model-selector-container">
-            <button
-              id="chat-model-selector-btn"
-              type="button"
-              class="model-selector-trigger"
-              :class="{ 'is-open': isModelMenuOpen }"
-              :title="`Active model: ${activeAgent.preferredModel}. Click to switch.`"
-              aria-haspopup="listbox"
-              :aria-expanded="isModelMenuOpen"
-              @click.stop="toggleModelDropdown"
-            >
-              <span
-                class="provider-dot"
-                :class="`dot-${activeAgent.preferredProvider || 'gemini'}`"
-              ></span>
-              <span class="model-name-text">{{
-                activeAgent.preferredModel
-              }}</span>
-              <span
-                class="model-chevron"
-                :class="{ 'chevron-rotated': isModelMenuOpen }"
-              >
-                <AppIcon name="chevron-down" size="12" />
-              </span>
-            </button>
-
-            <!-- Accessible native select for testing & keyboard navigation -->
-            <select
-              id="chat-model-select"
-              class="model-native-select"
-              :value="activeAgent.preferredModel"
-              aria-label="Select AI Model"
-              @change="onNativeSelectChange"
-            >
-              <optgroup
-                v-for="group in modelGroups"
-                :key="group.provider"
-                :label="`${group.displayName} ${group.hasKey ? '(Key Ready)' : '(No Key)'}`"
-              >
-                <option v-for="m in group.models" :key="m" :value="m">
-                  {{ m }}
-                </option>
-              </optgroup>
-            </select>
-
-            <!-- Custom Floating Dropdown Menu -->
-            <transition name="dropdown-fade">
-              <div
-                v-if="isModelMenuOpen"
-                id="chat-model-dropdown-menu"
-                class="model-dropdown-menu"
-                role="listbox"
-                @click.stop
-              >
-                <div class="dropdown-header">
-                  <span class="dropdown-header-title">Active AI Model</span>
-                  <span class="dropdown-header-hint">Provider catalog</span>
-                </div>
-
-                <div class="dropdown-search-wrap">
-                  <AppIcon
-                    name="search"
-                    size="12"
-                    class="dropdown-search-ico"
-                  />
-                  <input
-                    id="chat-model-search-input"
-                    v-model="modelSearchQuery"
-                    type="text"
-                    class="dropdown-search-input"
-                    placeholder="Filter models..."
-                    aria-label="Filter supported models"
-                  />
-                </div>
-
-                <div class="dropdown-groups">
-                  <div
-                    v-for="group in filteredModelGroups"
-                    :key="group.provider"
-                    class="model-provider-group"
-                  >
-                    <div class="provider-group-header">
-                      <span class="provider-group-name">{{
-                        group.displayName
-                      }}</span>
-                      <span
-                        class="provider-key-status"
-                        :class="
-                          group.hasKey ? 'status-linked' : 'status-unlinked'
-                        "
-                      >
-                        {{ group.statusLabel }}
-                      </span>
-                    </div>
-
-                    <div class="provider-models-list">
-                      <button
-                        v-for="m in group.models"
-                        :key="m"
-                        :id="'model-option-' + m.replace(/\./g, '-')"
-                        type="button"
-                        class="model-option-btn"
-                        :class="{
-                          'is-selected': activeAgent.preferredModel === m,
-                        }"
-                        role="option"
-                        :aria-selected="activeAgent.preferredModel === m"
-                        @click="selectModel(m, group.provider)"
-                      >
-                        <div class="model-option-content">
-                          <span class="model-id">{{ m }}</span>
-                          <span
-                            v-if="m.includes('flash') && !m.includes('lite')"
-                            class="model-badge badge-recommended"
-                            >Recommended</span
-                          >
-                          <span
-                            v-else-if="
-                              m.includes('pro') ||
-                              m.includes('sonnet') ||
-                              m.includes('4o') ||
-                              m.includes('4.1') ||
-                              m === 'o3'
-                            "
-                            class="model-badge badge-pro"
-                            >Reasoning</span
-                          >
-                        </div>
-                        <AppIcon
-                          v-if="activeAgent.preferredModel === m"
-                          name="check"
-                          size="13"
-                          class="check-icon"
-                        />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Footer with Model Manager link -->
-                <div class="dropdown-footer">
-                  <button
-                    id="chat-manage-keys-btn"
-                    type="button"
-                    class="manage-keys-link"
-                    @click="navigateToModelManager"
-                  >
-                    <AppIcon name="connections" size="13" />
-                    <span>Open Model Manager &rarr;</span>
-                  </button>
-                </div>
-              </div>
-            </transition>
-          </div>
-        </div>
-
-        <div class="header-actions">
-          <button
-            id="chat-clear-history-btn"
-            class="chat-action-btn"
-            title="Clear Conversation History"
-            @click="store.clearChatMessages()"
-          >
-            <AppIcon name="trash" size="13" />
-            <span>Clear History</span>
-          </button>
-        </div>
-      </header>
-
-      <!-- Message Stream Area: max-width centered column -->
-      <div
-        ref="messageContainer"
-        class="chat-messages"
-        role="log"
-        aria-live="polite"
-      >
-        <div class="chat-stream-column">
-          <!-- Empty State with Quick Prompts -->
-          <div
-            v-if="store.state.messages.length === 0"
-            class="chat-empty-state"
-          >
-            <div class="empty-icon-shield" aria-hidden="true">
-              <AppIcon name="chat" size="28" stroke-width="1.5" />
-            </div>
-            <h2 class="empty-title">
-              Conversation with {{ activeAgent.name }}
-            </h2>
-            <p class="empty-description">
-              Your personal companion is ready. Active model:
-              <button
-                id="empty-state-model-btn"
-                type="button"
-                class="model-code-btn"
-                title="Click to switch model"
-                @click.stop="toggleModelDropdown"
-              >
-                <code class="model-code">{{ activeAgent.preferredModel }}</code>
-                <AppIcon name="chevron-down" size="11" />
-              </button>
-            </p>
-
-            <div class="quick-prompts-container">
-              <button
-                v-for="prompt in quickPrompts"
-                :key="prompt"
-                class="quick-prompt-chip"
-                @click="setQuickPrompt(prompt)"
-              >
-                {{ prompt }}
-              </button>
-            </div>
-          </div>
-
-          <!-- Messages List -->
-          <div
-            v-for="msg in store.state.messages"
-            :key="msg.id"
-            :class="[
-              'message-row',
-              msg.role === 'user' ? 'user-row' : 'assistant-row',
-            ]"
-          >
-            <div class="message-bubble">
-              <div class="message-meta">
-                <span class="role-label">{{
-                  msg.role === "user" ? "You" : activeAgent.name
-                }}</span>
-                <div class="meta-right">
-                  <span class="time-label">{{
-                    formatTime(msg.timestamp)
-                  }}</span>
-                  <button
-                    class="copy-msg-btn"
-                    :title="
-                      copiedMsgId === msg.id
-                        ? 'Copied to clipboard'
-                        : 'Copy message'
-                    "
-                    :aria-label="
-                      copiedMsgId === msg.id ? 'Copied' : 'Copy message'
-                    "
-                    @click="copyMessage(msg.id, msg.content)"
-                  >
-                    <AppIcon
-                      :name="copiedMsgId === msg.id ? 'check' : 'copy'"
-                      size="13"
-                    />
-                    <span v-if="copiedMsgId === msg.id" class="copied-label"
-                      >Copied</span
-                    >
-                  </button>
-                </div>
-              </div>
-              <div
-                v-if="msg.attachments && msg.attachments.length > 0"
-                class="msg-attachments"
-              >
-                <div
-                  v-for="att in msg.attachments"
-                  :key="att.id"
-                  class="msg-attachment-item"
-                >
-                  <img
-                    v-if="
-                      att.kind === 'image' && att.dataBase64 && att.mimeType
-                    "
-                    :src="`data:${att.mimeType};base64,${att.dataBase64}`"
-                    :alt="att.name"
-                    class="msg-image-preview"
-                  />
-                  <div
-                    v-else-if="
-                      att.kind === 'audio' && att.dataBase64 && att.mimeType
-                    "
-                    class="msg-audio-wrap"
-                  >
-                    <div class="msg-att-chip">
-                      <AppIcon name="audio" size="12" />
-                      <span>{{ att.name }}</span>
-                    </div>
-                    <audio
-                      controls
-                      preload="metadata"
-                      :src="`data:${att.mimeType};base64,${att.dataBase64}`"
-                      class="msg-audio-player"
-                    ></audio>
-                  </div>
-                  <div v-else class="msg-att-chip">
-                    <AppIcon
-                      :name="
-                        att.kind === 'url'
-                          ? 'link'
-                          : att.kind === 'image'
-                            ? 'image'
-                            : att.kind === 'audio'
-                              ? 'audio'
-                              : 'file-text'
-                      "
-                      size="12"
-                    />
-                    <span class="att-chip-name">{{ att.name }}</span>
-                    <a
-                      v-if="att.url && isSafeHttpUrl(att.url)"
-                      :href="att.url"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="att-chip-url chat-inline-link"
-                      >{{ att.url }}</a
-                    >
-                  </div>
-                </div>
-              </div>
-              <div class="message-content">
-                <template
-                  v-for="(seg, idx) in tokenizeMessageLinks(msg.content)"
-                  :key="idx"
-                >
-                  <a
-                    v-if="seg.type === 'link' && seg.href"
-                    :href="seg.href"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="chat-inline-link"
-                    >{{ seg.text }}</a
-                  >
-                  <template v-else>{{ seg.text }}</template>
-                </template>
-              </div>
-            </div>
-          </div>
-
-          <!-- Sending / Thinking State -->
-          <div v-if="store.state.chatSending" class="message-row assistant-row">
-            <div class="message-bubble loading-bubble">
-              <span class="loading-label">{{
-                store.state.activeToolStatus ||
-                `${activeAgent.name} is thinking`
-              }}</span>
-              <div class="typing-dots" aria-hidden="true">
-                <span class="typing-dot"></span>
-                <span class="typing-dot"></span>
-                <span class="typing-dot"></span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Tool Confirmation Prompt (when TypeScript ToolExecutor requires user approval) -->
-      <div
-        v-if="store.state.pendingToolConfirmations.length > 0"
-        class="chat-error-bar tool-confirm-bar"
-        role="dialog"
-        aria-label="Tool Confirmation Required"
-      >
-        <div class="error-content">
-          <AppIcon name="shield" size="14" />
-          <span>
-            Tool
-            <strong>{{
-              store.state.pendingToolConfirmations[0]?.toolName
-            }}</strong>
-            requires confirmation:
-            {{ store.state.pendingToolConfirmations[0]?.reason }}
-          </span>
-        </div>
-        <div class="tool-confirm-actions">
-          <button
-            id="chat-confirm-tool-btn"
-            type="button"
-            class="composer-send-btn"
-            @click="
-              store.confirmToolExecution(
-                store.state.pendingToolConfirmations[0]!,
-              )
-            "
-          >
-            Allow
-          </button>
-          <button
-            id="chat-dismiss-tool-btn"
-            type="button"
-            class="error-dismiss-btn"
-            aria-label="Dismiss tool confirmation"
-            @click="
-              store.dismissToolConfirmation(
-                store.state.pendingToolConfirmations[0]!.callId,
-              )
-            "
-          >
-            <AppIcon name="close" size="13" />
-          </button>
-        </div>
-      </div>
-
-      <!-- Local Fallback Notice Banner -->
-      <div
-        v-if="store.state.lastFallbackNotice"
-        id="chat-fallback-notice"
-        class="chat-fallback-bar"
-        role="status"
-      >
-        <span>{{ store.state.lastFallbackNotice }}</span>
+  <div
+    class="chat-workspace"
+    :class="{
+      'has-code-pane': activeCodeArtifact !== null,
+      'is-code-centered': isSandboxCentered,
+      'is-compact': layoutPrefs.compactMode,
+      'is-resizing': activeResizeTarget !== null,
+    }"
+  >
+    <!-- Unified Full-Width Top Header above Conversations, Chat & Code Runner -->
+    <header class="chat-header chat-unified-header">
+      <div class="header-left">
         <button
+          id="chat-sidebar-toggle-btn"
           type="button"
-          class="error-dismiss-btn"
-          aria-label="Dismiss fallback notice"
-          @click="store.state.lastFallbackNotice = null"
+          class="chat-action-btn chat-sidebar-toggle"
+          :title="
+            store.state.conversationSidebarOpen
+              ? 'Hide Conversations'
+              : 'Show Conversations'
+          "
+          aria-label="Toggle Conversations Menubar"
+          @click="store.toggleConversationSidebar()"
         >
-          <AppIcon name="close" size="13" />
+          <AppIcon name="sidebar" size="15" />
+        </button>
+
+        <button
+          v-if="!store.state.conversationSidebarOpen"
+          id="chat-header-new-btn"
+          type="button"
+          class="chat-action-btn"
+          title="New Conversation"
+          aria-label="New Conversation"
+          @click="store.createConversation()"
+        >
+          <AppIcon name="plus" size="14" />
+        </button>
+
+        <div class="agent-avatar-badge" aria-hidden="true">
+          <AppIcon name="bot" size="15" />
+        </div>
+        <div class="agent-meta">
+          <div class="agent-headline">
+            <span class="agent-name">{{ activeAgent.name }}</span>
+            <span class="agent-status-dot" title="Active"></span>
+          </div>
+          <span class="agent-subtitle">{{ activeAgent.personality }}</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button
+          v-if="activeCodeArtifact"
+          id="chat-center-code-quick-btn"
+          type="button"
+          class="chat-action-btn"
+          :class="{ 'is-active': layoutPrefs.centerCodeOnArtifact }"
+          title="Center Code Runner between Conversations and Chat"
+          @click="
+            updateLayoutPrefs({
+              centerCodeOnArtifact: !layoutPrefs.centerCodeOnArtifact,
+            })
+          "
+        >
+          <AppIcon name="layers" size="13" />
+          <span>{{
+            layoutPrefs.centerCodeOnArtifact ? "Centered" : "Center Code"
+          }}</span>
+        </button>
+
+        <button
+          v-if="latestRunnableArtifact || activeCodeArtifact"
+          id="chat-code-pane-toggle-btn"
+          type="button"
+          class="chat-action-btn"
+          :class="{ 'is-active': activeCodeArtifact !== null }"
+          :title="activeCodeArtifact ? 'Close Code Runner' : 'Open Code Runner'"
+          @click="toggleCodePane"
+        >
+          <AppIcon name="code" size="13" />
+          <span>{{ activeCodeArtifact ? "Hide Code" : "Code Runner" }}</span>
+        </button>
+
+        <button
+          id="chat-clear-history-btn"
+          class="chat-action-btn"
+          title="Clear Conversation History"
+          @click="store.clearChatMessages()"
+        >
+          <AppIcon name="trash" size="13" />
+          <span>Clear History</span>
         </button>
       </div>
+    </header>
 
-      <!-- Error Banner -->
-      <div v-if="store.state.chatError" class="chat-error-bar" role="alert">
-        <div class="error-content">
-          <AppIcon name="alert" size="14" class="error-icon" />
-          <span>{{ store.state.chatError }}</span>
+    <!-- 3-Module Reorderable & Horizontally Resizable Stage -->
+    <div class="chat-panes-stage">
+      <!-- Module 1: Conversation Manager Sidebar (with Bottom Display Settings) -->
+      <ChatConversationSidebar
+        :conversations="store.state.conversations"
+        :active-conversation-id="store.state.activeConversationId"
+        :open="store.state.conversationSidebarOpen"
+        :layout-prefs="layoutPrefs"
+        :resizer-side="sidebarResizerSide"
+        :width-px="layoutPrefs.sidebarWidth"
+        :module-order-index="moduleOrderIndex('conversations')"
+        @new-conversation="store.createConversation()"
+        @select-conversation="store.selectConversation"
+        @rename-conversation="store.renameConversation"
+        @toggle-pin="store.togglePinConversation"
+        @delete-conversation="store.deleteConversation"
+        @close="store.toggleConversationSidebar(false)"
+        @update-layout-prefs="updateLayoutPrefs"
+        @reset-layout-prefs="resetLayoutPrefs"
+        @resize-start="startSidebarResize"
+        @resize-reset="
+          updateLayoutPrefs({ sidebarWidth: SIDEBAR_DEFAULT_WIDTH })
+        "
+        @resize-step="stepSidebarWidth"
+      />
+
+      <!-- Module 2: Main Conversation Surface (supports drag & drop files) -->
+      <div
+        class="chat-main-pane"
+        :style="{ order: moduleOrderIndex('chat') }"
+        @dragenter.prevent="handleDragEnter"
+        @dragover.prevent="handleDragOver"
+        @dragleave="handleDragLeave"
+        @drop.prevent="handleDrop"
+      >
+        <!-- Drag & Drop Visual Overlay -->
+        <div v-if="isDraggingFiles" class="chat-drop-overlay" role="status">
+          <div class="chat-drop-card">
+            <AppIcon name="paperclip" size="24" />
+            <span class="drop-title">Drop files to attach to conversation</span>
+            <span class="drop-sub"
+              >Supports text, code, documents, images, and audio clips</span
+            >
+          </div>
         </div>
-        <div class="tool-confirm-actions">
+
+        <!-- Message Stream Area: max-width centered column -->
+        <div
+          ref="messageContainer"
+          class="chat-messages"
+          role="log"
+          aria-live="polite"
+        >
+          <div class="chat-stream-column">
+            <!-- Empty State with Quick Prompts -->
+            <div
+              v-if="store.state.messages.length === 0"
+              class="chat-empty-state"
+            >
+              <div class="empty-icon-shield" aria-hidden="true">
+                <AppIcon name="chat" size="28" stroke-width="1.5" />
+              </div>
+              <h2 class="empty-title">
+                Conversation with {{ activeAgent.name }}
+              </h2>
+              <p class="empty-description">
+                Your personal companion is ready. Active model:
+                <button
+                  id="empty-state-model-btn"
+                  type="button"
+                  class="model-code-btn"
+                  title="Click to switch model"
+                  @click.stop="toggleModelDropdown"
+                >
+                  <code class="model-code">{{
+                    activeAgent.preferredModel
+                  }}</code>
+                  <AppIcon name="chevron-down" size="11" />
+                </button>
+              </p>
+
+              <div class="quick-prompts-container">
+                <button
+                  v-for="prompt in quickPrompts"
+                  :key="prompt"
+                  class="quick-prompt-chip"
+                  @click="setQuickPrompt(prompt)"
+                >
+                  {{ prompt }}
+                </button>
+              </div>
+            </div>
+
+            <!-- Messages List -->
+            <div
+              v-for="msg in store.state.messages"
+              :key="msg.id"
+              :class="[
+                'message-row',
+                msg.role === 'user' ? 'user-row' : 'assistant-row',
+              ]"
+            >
+              <div class="message-bubble">
+                <div class="message-meta">
+                  <span class="role-label">{{
+                    msg.role === "user" ? "You" : activeAgent.name
+                  }}</span>
+                  <div class="meta-right">
+                    <span class="time-label">{{
+                      formatTime(msg.timestamp)
+                    }}</span>
+                    <button
+                      class="copy-msg-btn"
+                      :title="
+                        copiedMsgId === msg.id
+                          ? 'Copied to clipboard'
+                          : 'Copy message'
+                      "
+                      :aria-label="
+                        copiedMsgId === msg.id ? 'Copied' : 'Copy message'
+                      "
+                      @click="copyMessage(msg.id, msg.content)"
+                    >
+                      <AppIcon
+                        :name="copiedMsgId === msg.id ? 'check' : 'copy'"
+                        size="13"
+                      />
+                      <span v-if="copiedMsgId === msg.id" class="copied-label"
+                        >Copied</span
+                      >
+                    </button>
+                  </div>
+                </div>
+                <div
+                  v-if="msg.attachments && msg.attachments.length > 0"
+                  class="msg-attachments"
+                >
+                  <div
+                    v-for="att in msg.attachments"
+                    :key="att.id"
+                    class="msg-attachment-item"
+                  >
+                    <img
+                      v-if="
+                        att.kind === 'image' && att.dataBase64 && att.mimeType
+                      "
+                      :src="`data:${att.mimeType};base64,${att.dataBase64}`"
+                      :alt="att.name"
+                      class="msg-image-preview"
+                    />
+                    <div
+                      v-else-if="
+                        att.kind === 'audio' && att.dataBase64 && att.mimeType
+                      "
+                      class="msg-audio-wrap"
+                    >
+                      <div class="msg-att-chip">
+                        <AppIcon name="audio" size="12" />
+                        <span>{{ att.name }}</span>
+                      </div>
+                      <audio
+                        controls
+                        preload="metadata"
+                        :src="`data:${att.mimeType};base64,${att.dataBase64}`"
+                        class="msg-audio-player"
+                      ></audio>
+                    </div>
+                    <div v-else class="msg-att-chip">
+                      <AppIcon
+                        :name="
+                          att.kind === 'url'
+                            ? 'link'
+                            : att.kind === 'image'
+                              ? 'image'
+                              : att.kind === 'audio'
+                                ? 'audio'
+                                : 'file-text'
+                        "
+                        size="12"
+                      />
+                      <span class="att-chip-name">{{ att.name }}</span>
+                      <a
+                        v-if="att.url && isSafeHttpUrl(att.url)"
+                        :href="att.url"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="att-chip-url chat-inline-link"
+                        >{{ att.url }}</a
+                      >
+                    </div>
+                  </div>
+                </div>
+                <div class="message-content">
+                  <template
+                    v-for="(part, pIdx) in getMessageParts(msg)"
+                    :key="`${msg.id}_p_${pIdx}`"
+                  >
+                    <div
+                      v-if="part.type === 'code'"
+                      class="chat-code-card"
+                      :class="{
+                        'is-active-artifact':
+                          activeCodeArtifact?.id === part.artifact.id,
+                      }"
+                    >
+                      <div class="code-card-header">
+                        <div class="code-card-meta">
+                          <span class="code-card-lang">{{
+                            getCodeLanguageLabel(part.artifact.language)
+                          }}</span>
+                          <span class="code-card-title">{{
+                            part.artifact.title
+                          }}</span>
+                          <span class="code-card-lines"
+                            >{{ part.artifact.lineCount }} lines</span
+                          >
+                        </div>
+                        <div class="code-card-actions">
+                          <button
+                            type="button"
+                            class="code-card-btn"
+                            :title="
+                              copiedArtifactId === part.artifact.id
+                                ? 'Copied'
+                                : 'Copy code'
+                            "
+                            @click="copyCodeArtifact(part.artifact)"
+                          >
+                            <AppIcon
+                              :name="
+                                copiedArtifactId === part.artifact.id
+                                  ? 'check'
+                                  : 'copy'
+                              "
+                              size="11"
+                            />
+                            <span>{{
+                              copiedArtifactId === part.artifact.id
+                                ? "Copied"
+                                : "Copy"
+                            }}</span>
+                          </button>
+                          <button
+                            type="button"
+                            class="code-card-btn code-card-run-btn"
+                            :data-artifact-id="part.artifact.id"
+                            @click="openCodeArtifact(part.artifact, msg.id)"
+                          >
+                            <AppIcon
+                              :name="part.artifact.isRunnable ? 'play' : 'code'"
+                              size="11"
+                            />
+                            <span>{{
+                              activeCodeArtifact?.id === part.artifact.id
+                                ? "Viewing"
+                                : part.artifact.isRunnable
+                                  ? "Open & Run"
+                                  : "View Code"
+                            }}</span>
+                          </button>
+                        </div>
+                      </div>
+                      <pre class="code-card-preview"><code><span
+                        v-for="(tok, tIdx) in tokenizeCodeSyntax(part.artifact.code, part.artifact.language)"
+                        :key="tIdx"
+                        :class="`tok-${tok.type}`"
+                      >{{ tok.text }}</span></code></pre>
+                    </div>
+
+                    <template v-else>
+                      <template
+                        v-for="(seg, idx) in tokenizeMessageLinks(part.text)"
+                        :key="`${msg.id}_t_${pIdx}_${idx}`"
+                      >
+                        <a
+                          v-if="seg.type === 'link' && seg.href"
+                          :href="seg.href"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="chat-inline-link"
+                          >{{ seg.text }}</a
+                        >
+                        <template v-else>{{ seg.text }}</template>
+                      </template>
+                    </template>
+                  </template>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sending / Thinking State -->
+            <div
+              v-if="store.state.chatSending"
+              class="message-row assistant-row"
+            >
+              <div class="message-bubble loading-bubble">
+                <span class="loading-label">{{
+                  store.state.activeToolStatus ||
+                  `${activeAgent.name} is thinking`
+                }}</span>
+                <div class="typing-dots" aria-hidden="true">
+                  <span class="typing-dot"></span>
+                  <span class="typing-dot"></span>
+                  <span class="typing-dot"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tool Confirmation Prompt (when TypeScript ToolExecutor requires user approval) -->
+        <div
+          v-if="store.state.pendingToolConfirmations.length > 0"
+          class="chat-error-bar tool-confirm-bar"
+          role="dialog"
+          aria-label="Tool Confirmation Required"
+        >
+          <div class="error-content">
+            <AppIcon name="shield" size="14" />
+            <span>
+              Tool
+              <strong>{{
+                store.state.pendingToolConfirmations[0]?.toolName
+              }}</strong>
+              requires confirmation:
+              {{ store.state.pendingToolConfirmations[0]?.reason }}
+            </span>
+          </div>
+          <div class="tool-confirm-actions">
+            <button
+              id="chat-confirm-tool-btn"
+              type="button"
+              class="composer-send-btn"
+              @click="
+                store.confirmToolExecution(
+                  store.state.pendingToolConfirmations[0]!,
+                )
+              "
+            >
+              Allow
+            </button>
+            <button
+              id="chat-dismiss-tool-btn"
+              type="button"
+              class="error-dismiss-btn"
+              aria-label="Dismiss tool confirmation"
+              @click="
+                store.dismissToolConfirmation(
+                  store.state.pendingToolConfirmations[0]!.callId,
+                )
+              "
+            >
+              <AppIcon name="close" size="13" />
+            </button>
+          </div>
+        </div>
+
+        <!-- Local Fallback Notice Banner -->
+        <div
+          v-if="store.state.lastFallbackNotice"
+          id="chat-fallback-notice"
+          class="chat-fallback-bar"
+          role="status"
+        >
+          <span>{{ store.state.lastFallbackNotice }}</span>
           <button
-            id="chat-open-model-manager-btn"
             type="button"
-            class="composer-send-btn"
-            @click="navigateToModelManager"
-          >
-            Model Manager
-          </button>
-          <button
             class="error-dismiss-btn"
-            title="Dismiss error"
-            aria-label="Dismiss error"
-            @click="store.state.chatError = null"
+            aria-label="Dismiss fallback notice"
+            @click="store.state.lastFallbackNotice = null"
           >
             <AppIcon name="close" size="13" />
           </button>
         </div>
-      </div>
 
-      <!-- Message Composer: Clean, centered, auto-growing + attachments + inline prompt links -->
-      <div class="chat-composer-container">
-        <div class="composer-column">
-          <div class="composer-box">
-            <!-- Inline Detected Prompt URLs -->
-            <div
-              v-if="detectedPromptUrls.length > 0"
-              id="chat-detected-links"
-              class="prompt-link-hints"
+        <!-- Error Banner -->
+        <div v-if="store.state.chatError" class="chat-error-bar" role="alert">
+          <div class="error-content">
+            <AppIcon name="alert" size="14" class="error-icon" />
+            <span>{{ store.state.chatError }}</span>
+          </div>
+          <div class="tool-confirm-actions">
+            <button
+              id="chat-open-model-manager-btn"
+              type="button"
+              class="composer-send-btn"
+              @click="navigateToModelManager"
             >
-              <AppIcon name="link" size="12" class="prompt-link-icon" />
-              <a
-                v-for="href in detectedPromptUrls"
-                :key="href"
-                :href="href"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="prompt-link-pill chat-inline-link"
-                >{{ href }}</a
-              >
-            </div>
+              Model Manager
+            </button>
+            <button
+              class="error-dismiss-btn"
+              title="Dismiss error"
+              aria-label="Dismiss error"
+              @click="store.state.chatError = null"
+            >
+              <AppIcon name="close" size="13" />
+            </button>
+          </div>
+        </div>
 
-            <!-- Pending Attachment Chips -->
-            <div
-              v-if="store.state.pendingAttachments.length > 0"
-              id="chat-pending-attachments"
-              class="pending-attachments-row"
-            >
+        <!-- Message Composer: Clean, centered, auto-growing + attachments + inline prompt links -->
+        <div class="chat-composer-container">
+          <div class="composer-column">
+            <div class="composer-box">
+              <!-- Inline Detected Prompt URLs -->
               <div
-                v-for="att in store.state.pendingAttachments"
-                :key="att.id"
-                class="pending-att-chip"
+                v-if="detectedPromptUrls.length > 0"
+                id="chat-detected-links"
+                class="prompt-link-hints"
               >
-                <AppIcon
-                  :name="
-                    att.kind === 'url'
-                      ? 'link'
-                      : att.kind === 'image'
-                        ? 'image'
-                        : att.kind === 'audio'
-                          ? 'audio'
-                          : 'file-text'
-                  "
-                  size="12"
-                />
-                <span class="pending-att-name">{{ att.name }}</span>
-                <span v-if="att.sizeBytes" class="pending-att-size">
-                  {{ formatAttachmentBytes(att.sizeBytes) }}
-                </span>
-                <button
-                  type="button"
-                  class="pending-att-remove"
-                  :aria-label="`Remove ${att.name}`"
-                  @click="store.removeChatAttachment(att.id)"
+                <AppIcon name="link" size="12" class="prompt-link-icon" />
+                <a
+                  v-for="href in detectedPromptUrls"
+                  :key="href"
+                  :href="href"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="prompt-link-pill chat-inline-link"
+                  >{{ href }}</a
                 >
-                  <AppIcon name="close" size="11" />
-                </button>
-              </div>
-            </div>
-
-            <textarea
-              id="chat-composer-input"
-              ref="textareaRef"
-              v-model="store.state.chatInput"
-              class="composer-textarea"
-              rows="1"
-              placeholder="Type your message, paste links directly, or drop files... (Enter to send)"
-              :disabled="store.state.chatSending"
-              @input="handleInput"
-              @keydown="handleKeydown"
-              @paste="handleComposerPaste"
-            ></textarea>
-
-            <input
-              id="chat-file-input"
-              ref="fileInputRef"
-              type="file"
-              multiple
-              class="hidden-file-input"
-              accept="text/*,image/*,audio/*,.md,.json,.csv,.ts,.js,.py,.yaml,.yml,.txt,.log,.wav,.mp3,.ogg,.m4a,.webp,.png,.jpg,.jpeg"
-              @change="onFileInputChange"
-            />
-
-            <div class="composer-bottom-bar">
-              <div class="composer-left-tools">
-                <button
-                  id="chat-attach-file-btn"
-                  type="button"
-                  class="composer-tool-btn"
-                  title="Attach text, image, or audio file"
-                  aria-label="Attach file"
-                  :disabled="store.state.chatSending"
-                  @click="triggerFilePicker"
-                >
-                  <AppIcon name="paperclip" size="13" />
-                  <span>File</span>
-                </button>
-                <span class="toolbar-hint">
-                  <kbd>Enter</kbd> send &bull; Paste links &amp; drop files
-                  anytime
-                </span>
               </div>
 
-              <button
-                v-if="store.state.chatSending"
-                id="chat-cancel-btn"
-                type="button"
-                class="composer-send-btn composer-cancel-btn"
-                aria-label="Stop generation"
-                @click="store.cancelChatGeneration()"
+              <!-- Pending Attachment Chips -->
+              <div
+                v-if="store.state.pendingAttachments.length > 0"
+                id="chat-pending-attachments"
+                class="pending-attachments-row"
               >
-                <AppIcon name="close" size="14" />
-                <span>Stop</span>
-              </button>
+                <div
+                  v-for="att in store.state.pendingAttachments"
+                  :key="att.id"
+                  class="pending-att-chip"
+                >
+                  <AppIcon
+                    :name="
+                      att.kind === 'url'
+                        ? 'link'
+                        : att.kind === 'image'
+                          ? 'image'
+                          : att.kind === 'audio'
+                            ? 'audio'
+                            : 'file-text'
+                    "
+                    size="12"
+                  />
+                  <span class="pending-att-name">{{ att.name }}</span>
+                  <span v-if="att.sizeBytes" class="pending-att-size">
+                    {{ formatAttachmentBytes(att.sizeBytes) }}
+                  </span>
+                  <button
+                    type="button"
+                    class="pending-att-remove"
+                    :aria-label="`Remove ${att.name}`"
+                    @click="store.removeChatAttachment(att.id)"
+                  >
+                    <AppIcon name="close" size="11" />
+                  </button>
+                </div>
+              </div>
 
-              <button
-                v-else
-                id="chat-send-btn"
-                class="composer-send-btn"
-                :disabled="!canSendMessage"
-                aria-label="Send message"
-                @click="store.sendChatMessage()"
-              >
-                <AppIcon name="send" size="14" />
-                <span>Send</span>
-              </button>
+              <textarea
+                id="chat-composer-input"
+                ref="textareaRef"
+                v-model="store.state.chatInput"
+                class="composer-textarea"
+                rows="1"
+                placeholder="Type your message, paste links directly, or drop files... (Enter to send)"
+                :disabled="store.state.chatSending"
+                @input="handleInput"
+                @keydown="handleKeydown"
+                @paste="handleComposerPaste"
+              ></textarea>
+
+              <input
+                id="chat-file-input"
+                ref="fileInputRef"
+                type="file"
+                multiple
+                class="hidden-file-input"
+                accept="text/*,image/*,audio/*,.md,.json,.csv,.ts,.js,.py,.yaml,.yml,.txt,.log,.wav,.mp3,.ogg,.m4a,.webp,.png,.jpg,.jpeg"
+                @change="onFileInputChange"
+              />
+
+              <div class="composer-bottom-bar">
+                <div class="composer-left-tools">
+                  <button
+                    id="chat-attach-file-btn"
+                    type="button"
+                    class="composer-tool-btn"
+                    title="Attach text, image, or audio file"
+                    aria-label="Attach file"
+                    :disabled="store.state.chatSending"
+                    @click="triggerFilePicker"
+                  >
+                    <AppIcon name="paperclip" size="13" />
+                    <span>File</span>
+                  </button>
+
+                  <!-- Interactive Model Selector (Composer Bottom Bar) -->
+                  <div ref="modelDropdownRef" class="model-selector-container">
+                    <button
+                      id="chat-model-selector-btn"
+                      type="button"
+                      class="model-selector-trigger"
+                      :class="{ 'is-open': isModelMenuOpen }"
+                      :title="`Active model: ${activeAgent.preferredModel}. Click to switch.`"
+                      aria-haspopup="listbox"
+                      :aria-expanded="isModelMenuOpen"
+                      @click.stop="toggleModelDropdown"
+                    >
+                      <span
+                        class="provider-dot"
+                        :class="`dot-${activeAgent.preferredProvider || 'gemini'}`"
+                      ></span>
+                      <span class="model-name-text">{{
+                        activeAgent.preferredModel
+                      }}</span>
+                      <span
+                        class="model-chevron"
+                        :class="{ 'chevron-rotated': isModelMenuOpen }"
+                      >
+                        <AppIcon name="chevron-down" size="12" />
+                      </span>
+                    </button>
+
+                    <!-- Accessible native select for testing & keyboard navigation -->
+                    <select
+                      id="chat-model-select"
+                      class="model-native-select"
+                      :value="activeAgent.preferredModel"
+                      aria-label="Select AI Model"
+                      @change="onNativeSelectChange"
+                    >
+                      <optgroup
+                        v-for="group in modelGroups"
+                        :key="group.provider"
+                        :label="`${group.displayName} ${group.hasKey ? '(Key Ready)' : '(No Key)'}`"
+                      >
+                        <option v-for="m in group.models" :key="m" :value="m">
+                          {{ m }}
+                        </option>
+                      </optgroup>
+                    </select>
+
+                    <!-- Custom Floating Dropdown Menu (opens upward above composer) -->
+                    <transition name="dropdown-fade">
+                      <div
+                        v-if="isModelMenuOpen"
+                        id="chat-model-dropdown-menu"
+                        class="model-dropdown-menu"
+                        role="listbox"
+                        @click.stop
+                      >
+                        <div class="dropdown-header">
+                          <span class="dropdown-header-title"
+                            >Active AI Model</span
+                          >
+                          <span class="dropdown-header-hint"
+                            >Provider catalog</span
+                          >
+                        </div>
+
+                        <div class="dropdown-search-wrap">
+                          <AppIcon
+                            name="search"
+                            size="12"
+                            class="dropdown-search-ico"
+                          />
+                          <input
+                            id="chat-model-search-input"
+                            v-model="modelSearchQuery"
+                            type="text"
+                            class="dropdown-search-input"
+                            placeholder="Filter models..."
+                            aria-label="Filter supported models"
+                          />
+                        </div>
+
+                        <div class="dropdown-groups">
+                          <div
+                            v-for="group in filteredModelGroups"
+                            :key="group.provider"
+                            class="model-provider-group"
+                          >
+                            <div class="provider-group-header">
+                              <span class="provider-group-name">{{
+                                group.displayName
+                              }}</span>
+                              <span
+                                class="provider-key-status"
+                                :class="
+                                  group.hasKey
+                                    ? 'status-linked'
+                                    : 'status-unlinked'
+                                "
+                              >
+                                {{ group.statusLabel }}
+                              </span>
+                            </div>
+
+                            <div class="provider-models-list">
+                              <button
+                                v-for="m in group.models"
+                                :key="m"
+                                :id="'model-option-' + m.replace(/\./g, '-')"
+                                type="button"
+                                class="model-option-btn"
+                                :class="{
+                                  'is-selected':
+                                    activeAgent.preferredModel === m,
+                                }"
+                                role="option"
+                                :aria-selected="
+                                  activeAgent.preferredModel === m
+                                "
+                                @click="selectModel(m, group.provider)"
+                              >
+                                <div class="model-option-content">
+                                  <span class="model-id">{{ m }}</span>
+                                  <span
+                                    v-if="
+                                      m.includes('flash') && !m.includes('lite')
+                                    "
+                                    class="model-badge badge-recommended"
+                                    >Recommended</span
+                                  >
+                                  <span
+                                    v-else-if="
+                                      m.includes('pro') ||
+                                      m.includes('sonnet') ||
+                                      m.includes('4o') ||
+                                      m.includes('4.1') ||
+                                      m === 'o3'
+                                    "
+                                    class="model-badge badge-pro"
+                                    >Reasoning</span
+                                  >
+                                </div>
+                                <AppIcon
+                                  v-if="activeAgent.preferredModel === m"
+                                  name="check"
+                                  size="13"
+                                  class="check-icon"
+                                />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <!-- Footer with Model Manager link -->
+                        <div class="dropdown-footer">
+                          <button
+                            id="chat-manage-keys-btn"
+                            type="button"
+                            class="manage-keys-link"
+                            @click="navigateToModelManager"
+                          >
+                            <AppIcon name="connections" size="13" />
+                            <span>Open Model Manager &rarr;</span>
+                          </button>
+                        </div>
+                      </div>
+                    </transition>
+                  </div>
+
+                  <span class="toolbar-hint">
+                    <kbd>Enter</kbd> send &bull; Paste links &amp; drop files
+                    anytime
+                  </span>
+                </div>
+
+                <button
+                  v-if="store.state.chatSending"
+                  id="chat-cancel-btn"
+                  type="button"
+                  class="composer-send-btn composer-cancel-btn"
+                  aria-label="Stop generation"
+                  @click="store.cancelChatGeneration()"
+                >
+                  <AppIcon name="close" size="14" />
+                  <span>Stop</span>
+                </button>
+
+                <button
+                  v-else
+                  id="chat-send-btn"
+                  class="composer-send-btn"
+                  :disabled="!canSendMessage"
+                  aria-label="Send message"
+                  @click="store.sendChatMessage()"
+                >
+                  <AppIcon name="send" size="14" />
+                  <span>Send</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
       </div>
+
+      <!-- Module 3: Lazy Code Artifact & Compilation Pane -->
+      <ChatCodeSandboxPane
+        v-if="activeCodeArtifact"
+        :artifact="activeCodeArtifact"
+        :authenticated="store.state.isAuthenticated && !store.state.isGuest"
+        :width-px="layoutPrefs.sandboxWidth"
+        :resizer-side="sandboxResizerSide"
+        :module-order-index="moduleOrderIndex('sandbox')"
+        :is-centered="isSandboxCentered"
+        @close="closeCodePane"
+        @resize-start="startSandboxResize"
+        @resize-reset="
+          updateLayoutPrefs({ sandboxWidth: SANDBOX_DEFAULT_WIDTH })
+        "
+        @resize-step="stepSandboxWidth"
+      />
     </div>
   </div>
 </template>
@@ -1042,7 +1486,7 @@ async function copyMessage(id: string, text: string) {
 <style scoped>
 .chat-workspace {
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   height: 100%;
   flex: 1;
   background-color: transparent;
@@ -1052,12 +1496,31 @@ async function copyMessage(id: string, text: string) {
   position: relative;
 }
 
+.chat-workspace.is-resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+
+.chat-workspace.is-resizing :deep(.sandbox-iframe) {
+  pointer-events: none;
+}
+
+.chat-panes-stage {
+  display: flex;
+  flex-direction: row;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+}
+
 .chat-main-pane {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   height: 100%;
-  min-width: 0;
+  min-width: 260px;
   min-height: 0;
   position: relative;
 }
@@ -1096,13 +1559,13 @@ async function copyMessage(id: string, text: string) {
 }
 
 .chat-header {
-  height: 54px;
+  height: 52px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 104px 0 18px;
-  border-bottom: none;
-  background: transparent;
+  padding: 6px 108px 6px 14px;
+  border-bottom: 1px solid var(--liquid-glass-border);
+  background: var(--glass-surface-subtle);
   flex-shrink: 0;
   position: relative;
   z-index: 50;
@@ -1190,17 +1653,19 @@ async function copyMessage(id: string, text: string) {
 .model-selector-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  height: 26px;
   padding: 3px 9px;
   background: var(--bg-surface);
-  border: none;
+  border: 1px solid var(--liquid-glass-border);
   border-radius: var(--radius-sm);
   color: var(--text-primary);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-family: var(--font-family-mono);
   cursor: pointer;
   transition: all var(--transition-fast);
   user-select: none;
+  max-width: 220px;
 }
 
 .model-selector-trigger:hover {
@@ -1240,6 +1705,9 @@ async function copyMessage(id: string, text: string) {
   font-size: 0.72rem;
   font-weight: 500;
   letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .model-chevron {
@@ -1264,17 +1732,18 @@ async function copyMessage(id: string, text: string) {
   pointer-events: none;
 }
 
-/* Floating Dropdown */
+/* Floating Dropdown (opens upward above chat composer) */
 .model-dropdown-menu {
   position: absolute;
-  top: calc(100% + 8px);
+  bottom: calc(100% + 8px);
+  top: auto;
   left: 0;
   width: 310px;
   max-width: calc(100vw - 32px);
-  max-height: min(420px, calc(100vh - 140px));
+  max-height: min(380px, calc(100vh - 180px));
   overflow-y: auto;
-  background: rgba(18, 22, 29, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--notch-surface);
+  border: 1px solid var(--liquid-glass-border);
   border-radius: var(--radius-md);
   box-shadow: var(--glass-specular), var(--glass-shadow);
   padding: 10px;
@@ -1287,7 +1756,7 @@ async function copyMessage(id: string, text: string) {
 @keyframes dropdownIn {
   from {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -1305,7 +1774,7 @@ async function copyMessage(id: string, text: string) {
 .dropdown-fade-enter-from,
 .dropdown-fade-leave-to {
   opacity: 0;
-  transform: translateY(-6px);
+  transform: translateY(6px);
 }
 
 .dropdown-header {
@@ -2117,6 +2586,164 @@ async function copyMessage(id: string, text: string) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.chat-workspace.is-compact .chat-stream-column {
+  gap: 8px;
+}
+
+.chat-workspace.is-compact .message-bubble {
+  padding: 8px 12px;
+  font-size: 0.81rem;
+}
+
+.chat-action-btn.is-active {
+  color: var(--text-primary);
+  background: var(--bg-selected);
+}
+
+.chat-code-card {
+  margin: 8px 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--liquid-glass-border);
+  background: var(--bg-tertiary);
+  overflow: hidden;
+  white-space: normal;
+}
+
+.chat-code-card.is-active-artifact {
+  border-color: var(--accent-cyan);
+  box-shadow: 0 0 0 1px var(--accent-cyan-glow);
+}
+
+.code-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--liquid-glass-border);
+  flex-wrap: wrap;
+}
+
+.code-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.code-card-lang {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--btn-info-bg);
+  color: var(--btn-info-fg);
+  border: 1px solid var(--btn-info-border);
+}
+
+.code-card-title {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-card-lines {
+  font-size: 0.66rem;
+  color: var(--text-muted);
+}
+
+.code-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.code-card-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--btn-surface-border);
+  background: var(--btn-surface-bg);
+  color: var(--btn-surface-text);
+  font-size: 0.68rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.code-card-btn:hover {
+  background: var(--btn-surface-hover-bg);
+  border-color: var(--btn-surface-hover-border);
+}
+
+.code-card-run-btn {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border-color: transparent;
+}
+
+.code-card-run-btn:hover {
+  background: var(--btn-primary-bg);
+  opacity: 0.9;
+}
+
+.code-card-preview {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 140px;
+  overflow: auto;
+  font-family: var(--font-family-mono);
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--text-primary);
+  white-space: pre;
+}
+
+.code-card-preview .tok-plain {
+  color: var(--text-primary);
+}
+
+.code-card-preview .tok-keyword {
+  color: var(--syntax-keyword, #c586c0);
+  font-weight: 500;
+}
+
+.code-card-preview .tok-builtin {
+  color: var(--syntax-builtin, #4fc1ff);
+}
+
+.code-card-preview .tok-string {
+  color: var(--syntax-string, #ce9178);
+}
+
+.code-card-preview .tok-comment {
+  color: var(--syntax-comment, #6a9955);
+  font-style: italic;
+}
+
+.code-card-preview .tok-number {
+  color: var(--syntax-number, #b5cea8);
+}
+
+.code-card-preview .tok-tag {
+  color: var(--syntax-tag, #569cd6);
+}
+
+.code-card-preview .tok-attr {
+  color: var(--syntax-attr, #9cdcfe);
+}
+
+.code-card-preview .tok-operator {
+  color: var(--syntax-operator, #d4d4d4);
 }
 
 /* Chat Responsive Media Queries */

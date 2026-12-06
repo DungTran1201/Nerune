@@ -2,12 +2,34 @@
 import { ref, computed, nextTick } from "vue";
 import type { ConversationSummary } from "@vrm/platform-contracts";
 import AppIcon from "../../components/AppIcon.vue";
+import {
+  DEFAULT_CHAT_LAYOUT_PREFS,
+  moveChatModule,
+  reorderChatModuleTo,
+  type ChatLayoutPreferences,
+  type ChatModuleId,
+} from "../chat/chat-layout-prefs.js";
 
-const props = defineProps<{
-  conversations: ConversationSummary[];
-  activeConversationId: string | null;
-  open: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    conversations: ConversationSummary[];
+    activeConversationId: string | null;
+    open: boolean;
+    layoutPrefs?: ChatLayoutPreferences;
+    resizerSide?: "left" | "right";
+    widthPx?: number;
+    moduleOrderIndex?: number;
+  }>(),
+  {
+    layoutPrefs: () => ({
+      ...DEFAULT_CHAT_LAYOUT_PREFS,
+      moduleOrder: [...DEFAULT_CHAT_LAYOUT_PREFS.moduleOrder],
+    }),
+    resizerSide: "right",
+    widthPx: 248,
+    moduleOrderIndex: 0,
+  },
+);
 
 const emit = defineEmits<{
   (e: "new-conversation"): void;
@@ -16,6 +38,11 @@ const emit = defineEmits<{
   (e: "toggle-pin", id: string): void;
   (e: "delete-conversation", id: string): void;
   (e: "close"): void;
+  (e: "update-layout-prefs", patch: Partial<ChatLayoutPreferences>): void;
+  (e: "reset-layout-prefs"): void;
+  (e: "resize-start", event: MouseEvent): void;
+  (e: "resize-reset"): void;
+  (e: "resize-step", deltaPx: number): void;
 }>();
 
 const searchQuery = ref("");
@@ -23,6 +50,88 @@ const editingId = ref<string | null>(null);
 const editingTitle = ref("");
 const confirmingDeleteId = ref<string | null>(null);
 const renameInputRef = ref<HTMLInputElement | null>(null);
+const isDisplaySettingsOpen = ref(false);
+const draggingModuleId = ref<ChatModuleId | null>(null);
+
+const MODULE_LABELS: Record<ChatModuleId, { label: string; icon: string }> = {
+  conversations: { label: "Conversations", icon: "sidebar" },
+  chat: { label: "Chat Stream", icon: "chat" },
+  sandbox: { label: "Code Runner", icon: "code" },
+};
+
+const activeLayoutBadge = computed(() => {
+  if (props.layoutPrefs.centerCodeOnArtifact) return "Code Center";
+  const isDefaultOrder =
+    props.layoutPrefs.moduleOrder.join(",") ===
+    DEFAULT_CHAT_LAYOUT_PREFS.moduleOrder.join(",");
+  return isDefaultOrder ? "Standard" : "Custom";
+});
+
+function toggleDisplaySettings(): void {
+  isDisplaySettingsOpen.value = !isDisplaySettingsOpen.value;
+}
+
+function updatePref<K extends keyof ChatLayoutPreferences>(
+  key: K,
+  value: ChatLayoutPreferences[K],
+): void {
+  emit("update-layout-prefs", { [key]: value });
+}
+
+function applyPreset(preset: "standard" | "code-center"): void {
+  if (preset === "code-center") {
+    emit("update-layout-prefs", {
+      moduleOrder: ["conversations", "sandbox", "chat"],
+      centerCodeOnArtifact: true,
+      autoOpenCodePane: true,
+    });
+    return;
+  }
+  emit("update-layout-prefs", {
+    moduleOrder: ["conversations", "chat", "sandbox"],
+    centerCodeOnArtifact: false,
+  });
+}
+
+function stepModule(moduleId: ChatModuleId, direction: -1 | 1): void {
+  const nextOrder = moveChatModule(
+    props.layoutPrefs.moduleOrder,
+    moduleId,
+    direction,
+  );
+  emit("update-layout-prefs", { moduleOrder: nextOrder });
+}
+
+function handleModuleDragStart(moduleId: ChatModuleId, event: DragEvent): void {
+  draggingModuleId.value = moduleId;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", moduleId);
+  }
+}
+
+function handleModuleDrop(targetId: ChatModuleId): void {
+  const sourceId = draggingModuleId.value;
+  draggingModuleId.value = null;
+  if (!sourceId || sourceId === targetId) return;
+  const nextOrder = reorderChatModuleTo(
+    props.layoutPrefs.moduleOrder,
+    sourceId,
+    targetId,
+  );
+  emit("update-layout-prefs", { moduleOrder: nextOrder });
+}
+
+function handleResizerKeydown(event: KeyboardEvent): void {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  event.preventDefault();
+  const step = event.shiftKey ? 24 : 12;
+  const sign = event.key === "ArrowRight" ? 1 : -1;
+  emit(
+    "resize-step",
+    props.resizerSide === "left" ? -sign * step : sign * step,
+  );
+}
 
 const filteredConversations = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
@@ -96,8 +205,29 @@ function formatRelativeTime(iso: string): string {
     v-if="open"
     id="chat-conversation-sidebar"
     class="conv-sidebar"
+    :class="[
+      `resizer-${resizerSide}`,
+      { 'is-compact-list': !layoutPrefs.showConversationPreviews },
+    ]"
+    :style="{
+      width: `${widthPx}px`,
+      order: moduleOrderIndex,
+    }"
     aria-label="Conversation Manager"
   >
+    <div
+      id="chat-sidebar-resizer"
+      class="pane-resizer"
+      :class="`edge-${resizerSide}`"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize conversations sidebar"
+      tabindex="0"
+      title="Drag to resize Conversations panel (double-click to reset)"
+      @mousedown.prevent="emit('resize-start', $event)"
+      @dblclick="emit('resize-reset')"
+      @keydown="handleResizerKeydown"
+    ></div>
     <div class="conv-sidebar-header">
       <span class="conv-sidebar-title">Conversations</span>
       <div class="conv-sidebar-header-actions">
@@ -180,7 +310,13 @@ function formatRelativeTime(iso: string): string {
                   formatRelativeTime(conv.updatedAt)
                 }}</span>
               </div>
-              <span v-if="conv.lastMessagePreview" class="conv-item-preview">
+              <span
+                v-if="
+                  layoutPrefs.showConversationPreviews &&
+                  conv.lastMessagePreview
+                "
+                class="conv-item-preview"
+              >
                 {{ conv.lastMessagePreview }}
               </span>
             </div>
@@ -285,7 +421,13 @@ function formatRelativeTime(iso: string): string {
                   formatRelativeTime(conv.updatedAt)
                 }}</span>
               </div>
-              <span v-if="conv.lastMessagePreview" class="conv-item-preview">
+              <span
+                v-if="
+                  layoutPrefs.showConversationPreviews &&
+                  conv.lastMessagePreview
+                "
+                class="conv-item-preview"
+              >
                 {{ conv.lastMessagePreview }}
               </span>
             </div>
@@ -346,22 +488,275 @@ function formatRelativeTime(iso: string): string {
         </div>
       </section>
     </div>
+
+    <!-- Bottom Display & Custom Layout Settings Dock -->
+    <footer class="conv-sidebar-footer">
+      <div
+        v-if="isDisplaySettingsOpen"
+        id="chat-display-settings-panel"
+        class="display-settings-panel"
+        role="region"
+        aria-label="Chat Display and Custom Layout Settings"
+      >
+        <!-- Highlighted Custom Display Studio -->
+        <div class="layout-featured-card">
+          <div class="featured-card-top">
+            <span class="featured-badge">
+              <AppIcon name="sparkles" size="11" />
+              <span>Custom Display</span>
+            </span>
+            <span class="featured-mode-label">{{ activeLayoutBadge }}</span>
+          </div>
+
+          <div class="preset-pills-row">
+            <button
+              id="layout-preset-standard-btn"
+              type="button"
+              class="preset-pill-btn"
+              :class="{
+                'is-active':
+                  !layoutPrefs.centerCodeOnArtifact &&
+                  layoutPrefs.moduleOrder.join(',') ===
+                    'conversations,chat,sandbox',
+              }"
+              @click="applyPreset('standard')"
+            >
+              Side Runner
+            </button>
+            <button
+              id="layout-preset-center-btn"
+              type="button"
+              class="preset-pill-btn"
+              :class="{ 'is-active': layoutPrefs.centerCodeOnArtifact }"
+              @click="applyPreset('code-center')"
+            >
+              Center Runner
+            </button>
+          </div>
+
+          <label class="setting-switch-row highlight-row">
+            <div class="setting-copy">
+              <span class="setting-title">Center Code on Code Reply</span>
+              <span class="setting-hint"
+                >Place compiler in the middle when agent returns code</span
+              >
+            </div>
+            <input
+              id="pref-center-code-toggle"
+              type="checkbox"
+              class="setting-checkbox"
+              :checked="layoutPrefs.centerCodeOnArtifact"
+              @change="
+                updatePref(
+                  'centerCodeOnArtifact',
+                  ($event.target as HTMLInputElement).checked,
+                )
+              "
+            />
+          </label>
+
+          <div class="module-order-section">
+            <div class="module-order-header">
+              <span>Module Order (Left &rarr; Right)</span>
+              <span class="module-order-hint">Drag or step</span>
+            </div>
+            <div id="chat-module-order-list" class="module-order-list">
+              <div
+                v-for="(modId, idx) in layoutPrefs.moduleOrder"
+                :key="modId"
+                :data-module-id="modId"
+                class="module-order-chip"
+                draggable="true"
+                @dragstart="handleModuleDragStart(modId, $event)"
+                @dragover.prevent
+                @drop.prevent="handleModuleDrop(modId)"
+                @dragend="draggingModuleId = null"
+              >
+                <div class="module-chip-label">
+                  <AppIcon name="grip" size="11" class="module-grip" />
+                  <AppIcon :name="MODULE_LABELS[modId].icon" size="12" />
+                  <span>{{ MODULE_LABELS[modId].label }}</span>
+                </div>
+                <div class="module-step-btns">
+                  <button
+                    :id="`move-module-${modId}-left`"
+                    type="button"
+                    class="step-btn"
+                    :disabled="idx === 0"
+                    :aria-label="`Move ${MODULE_LABELS[modId].label} left`"
+                    @click="stepModule(modId, -1)"
+                  >
+                    <AppIcon name="chevron-left" size="11" />
+                  </button>
+                  <button
+                    :id="`move-module-${modId}-right`"
+                    type="button"
+                    class="step-btn"
+                    :disabled="idx === layoutPrefs.moduleOrder.length - 1"
+                    :aria-label="`Move ${MODULE_LABELS[modId].label} right`"
+                    @click="stepModule(modId, 1)"
+                  >
+                    <AppIcon name="chevron-right" size="11" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Conversation List & General Interface Display Controls -->
+        <div class="display-general-section">
+          <label class="setting-switch-row">
+            <div class="setting-copy">
+              <span class="setting-title">Auto-Open Code Runner</span>
+              <span class="setting-hint"
+                >Open compiler automatically on code reply</span
+              >
+            </div>
+            <input
+              id="pref-auto-open-code-toggle"
+              type="checkbox"
+              class="setting-checkbox"
+              :checked="layoutPrefs.autoOpenCodePane"
+              @change="
+                updatePref(
+                  'autoOpenCodePane',
+                  ($event.target as HTMLInputElement).checked,
+                )
+              "
+            />
+          </label>
+
+          <label class="setting-switch-row">
+            <div class="setting-copy">
+              <span class="setting-title">Conversation Previews</span>
+              <span class="setting-hint">Show snippet line in list</span>
+            </div>
+            <input
+              id="pref-show-previews-toggle"
+              type="checkbox"
+              class="setting-checkbox"
+              :checked="layoutPrefs.showConversationPreviews"
+              @change="
+                updatePref(
+                  'showConversationPreviews',
+                  ($event.target as HTMLInputElement).checked,
+                )
+              "
+            />
+          </label>
+
+          <label class="setting-switch-row">
+            <div class="setting-copy">
+              <span class="setting-title">Compact Chat Density</span>
+              <span class="setting-hint">Tighter bubble spacing</span>
+            </div>
+            <input
+              id="pref-compact-mode-toggle"
+              type="checkbox"
+              class="setting-checkbox"
+              :checked="layoutPrefs.compactMode"
+              @change="
+                updatePref(
+                  'compactMode',
+                  ($event.target as HTMLInputElement).checked,
+                )
+              "
+            />
+          </label>
+
+          <button
+            id="pref-reset-layout-btn"
+            type="button"
+            class="reset-layout-btn"
+            @click="emit('reset-layout-prefs')"
+          >
+            <AppIcon name="rotate-ccw" size="11" />
+            <span>Reset Layout &amp; Widths</span>
+          </button>
+        </div>
+      </div>
+
+      <button
+        id="chat-display-settings-btn"
+        type="button"
+        class="display-settings-trigger"
+        :class="{ 'is-open': isDisplaySettingsOpen }"
+        :aria-expanded="isDisplaySettingsOpen"
+        aria-controls="chat-display-settings-panel"
+        @click="toggleDisplaySettings"
+      >
+        <div class="trigger-left">
+          <AppIcon name="sliders" size="13" />
+          <span>Display &amp; Layout</span>
+        </div>
+        <div class="trigger-right">
+          <span class="layout-status-pill">{{ activeLayoutBadge }}</span>
+          <AppIcon
+            :name="isDisplaySettingsOpen ? 'chevron-down' : 'chevron-right'"
+            size="12"
+          />
+        </div>
+      </button>
+    </footer>
   </aside>
 </template>
 
 <style scoped>
 .conv-sidebar {
-  width: 244px;
+  position: relative;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: rgba(14, 16, 20, 0.34);
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
-  padding: 12px 10px 10px;
-  gap: 10px;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--liquid-glass-border);
+  padding: 10px 10px 8px;
+  gap: 8px;
   min-height: 0;
+  min-width: 200px;
   -webkit-app-region: no-drag;
+}
+
+.conv-sidebar.resizer-left {
+  border-right: none;
+  border-left: 1px solid var(--liquid-glass-border);
+}
+
+.pane-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  z-index: 25;
+  cursor: col-resize;
+  transition: background-color var(--transition-fast);
+}
+
+.pane-resizer.edge-right {
+  right: -3px;
+}
+
+.pane-resizer.edge-left {
+  left: -3px;
+}
+
+.pane-resizer::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 2px;
+  height: 36px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color var(--transition-fast);
+}
+
+.pane-resizer:hover::after,
+.pane-resizer:focus-visible::after {
+  background: var(--accent-cyan);
 }
 
 .conv-sidebar-header {
@@ -420,8 +815,8 @@ function formatRelativeTime(iso: string): string {
 
 .conv-search-input {
   width: 100%;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--glass-input);
+  border: 1px solid var(--liquid-glass-border);
   border-radius: var(--radius-sm);
   padding: 6px 8px 6px 28px;
   font-size: 0.74rem;
@@ -431,7 +826,8 @@ function formatRelativeTime(iso: string): string {
 }
 
 .conv-search-input:focus {
-  border-color: rgba(255, 255, 255, 0.22);
+  border-color: var(--border-focus);
+  background: var(--glass-input-focus);
 }
 
 .conv-scroll-area {
@@ -476,12 +872,12 @@ function formatRelativeTime(iso: string): string {
 }
 
 .conv-item:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--bg-hover);
 }
 
 .conv-item.is-active {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.1);
+  background: var(--bg-selected);
+  border-color: var(--liquid-glass-border);
 }
 
 .conv-item-main {
@@ -595,6 +991,289 @@ function formatRelativeTime(iso: string): string {
 
 .conv-mobile-close {
   display: none;
+}
+
+.conv-sidebar.is-compact-list .conv-item {
+  padding: 6px 8px;
+}
+
+/* Bottom Display & Custom Layout Settings Dock */
+.conv-sidebar-footer {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--liquid-glass-border);
+}
+
+.display-settings-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--liquid-glass-border);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.73rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.display-settings-trigger:hover,
+.display-settings-trigger.is-open {
+  background: var(--bg-hover);
+  border-color: var(--btn-info-border);
+}
+
+.trigger-left,
+.trigger-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.layout-status-pill {
+  font-size: 0.62rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--btn-info-bg);
+  color: var(--btn-info-fg);
+  border: 1px solid var(--btn-info-border);
+}
+
+.display-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  background: var(--glass-surface-strong);
+  border: 1px solid var(--liquid-glass-border);
+  box-shadow: var(--glass-shadow-sm);
+}
+
+.layout-featured-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--btn-info-bg);
+  border: 1px solid var(--btn-info-border);
+}
+
+.featured-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.featured-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--btn-info-fg);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.featured-mode-label {
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.preset-pills-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.preset-pill-btn {
+  border: 1px solid var(--liquid-glass-border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border-radius: 5px;
+  padding: 4px 6px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.preset-pill-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.preset-pill-btn.is-active {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  border-color: transparent;
+}
+
+.setting-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.setting-switch-row.highlight-row {
+  padding-top: 2px;
+}
+
+.setting-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.setting-title {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.setting-hint {
+  font-size: 0.62rem;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.setting-checkbox {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent-cyan);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.module-order-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 4px;
+  border-top: 1px solid var(--liquid-glass-border);
+}
+
+.module-order-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.module-order-hint {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.module-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.module-order-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--liquid-glass-border);
+  cursor: grab;
+}
+
+.module-order-chip:active {
+  cursor: grabbing;
+}
+
+.module-chip-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  min-width: 0;
+}
+
+.module-grip {
+  color: var(--text-muted);
+}
+
+.module-step-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.step-btn {
+  width: 19px;
+  height: 19px;
+  border-radius: 4px;
+  border: 1px solid var(--liquid-glass-border);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.step-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.step-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.display-general-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 4px 2px 2px;
+}
+
+.reset-layout-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--btn-surface-border);
+  background: var(--btn-surface-bg);
+  color: var(--btn-surface-text);
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.reset-layout-btn:hover {
+  background: var(--btn-surface-hover-bg);
 }
 
 @media (max-width: 720px) {
