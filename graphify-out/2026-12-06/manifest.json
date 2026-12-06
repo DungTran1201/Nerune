@@ -582,10 +582,10 @@
     "semantic_hash": "8e3feec1e87fb9d1ea1e49b440e4697c"
   },
   "apps/desktop/src/assets/tokens.css": {
-    "mtime": 1796378458.43203,
-    "seen": 1796562348.4382873,
-    "ast_hash": "f3575f3ff8ee182a8e4e5b3a62e7e434",
-    "semantic_hash": "f3575f3ff8ee182a8e4e5b3a62e7e434"
+    "mtime": 1796568704.5085993,
+    "seen": 1796569014.0423634,
+    "ast_hash": "d2c43710e08eea3b07bf2d4934c979e7",
+    "semantic_hash": ""
   },
   "apps/desktop/src/avatar-stage/blink-controller.ts": {
     "mtime": 1792941562.320438,
@@ -810,9 +810,9 @@
     "semantic_hash": "5d8fcf3cb218cf9ad3680ee05aee8940"
   },
   "apps/desktop/src/workspace/views/ChatView.vue": {
-    "mtime": 1796568066.1847262,
-    "seen": 1796568127.2493706,
-    "ast_hash": "51b26d159b72a9d0a88d8b18de4ef485",
+    "mtime": 1796568785.8638403,
+    "seen": 1796569014.0423634,
+    "ast_hash": "e1187913a1f21d5ca7895048aea16cf3",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/ConnectionsView.vue": {
@@ -3486,9 +3486,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/code-sandbox.service.ts": {
-    "mtime": 1796565889.6459038,
-    "seen": 1796565909.6856716,
-    "ast_hash": "49f15861472e35fe79e0a263e741cdfd",
+    "mtime": 1796568596.804294,
+    "seen": 1796569014.0423634,
+    "ast_hash": "5b4dd0ab665f6e8d5c9c0caa362de6ff",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/chat/code-artifact-parser.ts": {
@@ -3498,15 +3498,15 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/ChatCodeSandboxPane.vue": {
-    "mtime": 1796567974.1112962,
-    "seen": 1796568127.2493706,
-    "ast_hash": "10f50c898eb1f438615cf624dcf7d56b",
+    "mtime": 1796568715.7626505,
+    "seen": 1796569014.0423634,
+    "ast_hash": "e9dcc0a9f1724072eb88aad86d30b8a9",
     "semantic_hash": ""
   },
   "apps/desktop/tests/chat-code-sandbox.spec.ts": {
-    "mtime": 1796568067.0671246,
-    "seen": 1796568127.2493706,
-    "ast_hash": "f9e72673f9db0ccb682e801960ead72d",
+    "mtime": 1796568937.8392422,
+    "seen": 1796569014.0423634,
+    "ast_hash": "186a1d31e24d74636cef45c9d9d6d50f",
     "semantic_hash": ""
   },
   "diagrams/companion/D-COM-005-chat-code-sandbox.md": {
@@ -3525,6 +3525,12 @@
     "mtime": 1796568065.4914782,
     "seen": 1796568127.2493706,
     "ast_hash": "45b70cdb22d3e1af5c98829bfaf5fe6c",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/chat/code-syntax-highlighter.ts": {
+    "mtime": 1796568574.6932058,
+    "seen": 1796569014.0423634,
+    "ast_hash": "7032cd00e1292cfbcd3683f43c2c19b4",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {

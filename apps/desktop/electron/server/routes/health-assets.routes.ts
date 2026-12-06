@@ -7,7 +7,10 @@ import type { HttpRequestContext } from "../http/http-helpers.js";
 /**
  * Handles landing status, unauthenticated health check, and default VRM asset streaming.
  */
-export function handleHealthAndAssetsRoute(ctx: HttpRequestContext): boolean {
+export function handleHealthAndAssetsRoute(
+  ctx: HttpRequestContext,
+  instanceId?: string,
+): boolean {
   const { req, res, method, pathname, timestamp, sendJson, sendError } = ctx;
 
   if (method === "GET" && pathname === "/") {
@@ -63,6 +66,7 @@ export function handleHealthAndAssetsRoute(ctx: HttpRequestContext): boolean {
       status: "healthy",
       version: APP_METADATA.version,
       timestamp,
+      ...(instanceId ? { instanceId } : {}),
     });
     return true;
   }

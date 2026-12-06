@@ -46,6 +46,7 @@ export class LocalModelManagerService {
     LocalModelId,
     ActiveDownloadState
   >();
+  private disposed = false;
 
   constructor(
     private readonly db: DatabaseSync,
@@ -57,6 +58,31 @@ export class LocalModelManagerService {
       fetch(url, init),
   ) {
     this.ensureCatalogSeeded();
+  }
+
+  private safeDbWrite(fn: () => void): void {
+    if (this.disposed) return;
+    try {
+      fn();
+    } catch (err: any) {
+      const code = err?.code;
+      const msg = String(err?.message || "");
+      if (
+        code === "ERR_INVALID_STATE" ||
+        msg.includes("database is not open")
+      ) {
+        return;
+      }
+      throw err;
+    }
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    for (const active of this.activeDownloads.values()) {
+      active.controller.abort();
+    }
+    this.activeDownloads.clear();
   }
 
   public isSupportedModelId(modelId: string): modelId is LocalModelId {
@@ -366,16 +392,18 @@ export class LocalModelManagerService {
           const nowMs = Date.now();
           if (nowMs - lastDbSync > 400) {
             lastDbSync = nowMs;
-            this.db
-              .prepare(
-                "UPDATE local_models SET downloaded_bytes = ?, size_bytes = ?, updated_at = ? WHERE id = ?",
-              )
-              .run(
-                state.downloadedBytes,
-                state.totalBytes,
-                new Date().toISOString(),
-                modelId,
-              );
+            this.safeDbWrite(() => {
+              this.db
+                .prepare(
+                  "UPDATE local_models SET downloaded_bytes = ?, size_bytes = ?, updated_at = ? WHERE id = ?",
+                )
+                .run(
+                  state.downloadedBytes,
+                  state.totalBytes,
+                  new Date().toISOString(),
+                  modelId,
+                );
+            });
           }
         }
       } finally {
@@ -387,11 +415,13 @@ export class LocalModelManagerService {
       }
 
       if (expectedSha256) {
-        this.db
-          .prepare(
-            "UPDATE local_models SET status = 'verifying', updated_at = ? WHERE id = ?",
-          )
-          .run(new Date().toISOString(), modelId);
+        this.safeDbWrite(() => {
+          this.db
+            .prepare(
+              "UPDATE local_models SET status = 'verifying', updated_at = ? WHERE id = ?",
+            )
+            .run(new Date().toISOString(), modelId);
+        });
         const digest = hash.digest("hex");
         if (digest.toLowerCase() !== expectedSha256.trim().toLowerCase()) {
           throw new Error(
@@ -402,22 +432,24 @@ export class LocalModelManagerService {
 
       await fsp.rename(partPath, targetPath);
       const finishedAt = new Date().toISOString();
-      this.db
-        .prepare(
-          `UPDATE local_models
-           SET status = 'ready', local_path = ?, downloaded_bytes = ?, size_bytes = ?,
-               sha256 = ?, error_message = NULL, installed_at = ?, updated_at = ?
-           WHERE id = ?`,
-        )
-        .run(
-          targetPath,
-          state.downloadedBytes,
-          state.downloadedBytes,
-          expectedSha256 || null,
-          finishedAt,
-          finishedAt,
-          modelId,
-        );
+      this.safeDbWrite(() => {
+        this.db
+          .prepare(
+            `UPDATE local_models
+             SET status = 'ready', local_path = ?, downloaded_bytes = ?, size_bytes = ?,
+                 sha256 = ?, error_message = NULL, installed_at = ?, updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(
+            targetPath,
+            state.downloadedBytes,
+            state.downloadedBytes,
+            expectedSha256 || null,
+            finishedAt,
+            finishedAt,
+            modelId,
+          );
+      });
 
       logger.info("local_model_ready", {
         system: "TS-ControlPlane",
@@ -427,19 +459,23 @@ export class LocalModelManagerService {
     } catch (err: any) {
       await fsp.unlink(partPath).catch(() => {});
       const aborted =
-        state.controller.signal.aborted || err?.name === "AbortError";
+        this.disposed ||
+        state.controller.signal.aborted ||
+        err?.name === "AbortError";
       const nextStatus: LocalModelStatus = aborted ? "cancelled" : "error";
       const errMsg = aborted
         ? "Download cancelled by user"
         : err?.message || "Local model download failed";
 
-      this.db
-        .prepare(
-          `UPDATE local_models
-           SET status = ?, downloaded_bytes = 0, error_message = ?, updated_at = ?
-           WHERE id = ?`,
-        )
-        .run(nextStatus, errMsg, new Date().toISOString(), modelId);
+      this.safeDbWrite(() => {
+        this.db
+          .prepare(
+            `UPDATE local_models
+             SET status = ?, downloaded_bytes = 0, error_message = ?, updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(nextStatus, errMsg, new Date().toISOString(), modelId);
+      });
 
       logger.warn("local_model_download_stopped", {
         system: "TS-ControlPlane",
