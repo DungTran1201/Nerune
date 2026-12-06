@@ -22,15 +22,58 @@ from .base import (
 )
 
 _GGUF_MAGIC = b"GGUF"
+_WIN_ILLEGAL_INSTRUCTION = -1073741795  # 0xC000001D (STATUS_ILLEGAL_INSTRUCTION)
+
+
+def _is_illegal_instruction_error(exc: BaseException) -> bool:
+    if getattr(exc, "winerror", None) == _WIN_ILLEGAL_INSTRUCTION:
+        return True
+    msg = str(exc).lower()
+    return "0xc000001d" in msg or str(_WIN_ILLEGAL_INSTRUCTION) in msg
+
+
+def _illegal_instruction_message() -> str:
+    return (
+        "Local GGUF inference failed with Windows Illegal Instruction (0xc000001d): "
+        "the installed llama-cpp-python binary uses CPU instructions (such as AVX-512 or AVX2) "
+        "unsupported by this processor. Reinstall the compatible CPU wheel (llama-cpp-python==0.3.36) "
+        "via setup.bat or configure an external YCW_LOCAL_LLM_URL server."
+    )
+
+
+def _probe_llama_cpp() -> tuple[bool, str | None, str | None]:
+    try:
+        import llama_cpp  # type: ignore
+    except Exception:
+        return (
+            False,
+            "local_runtime_missing",
+            "Local GGUF inference engine (llama-cpp-python) is not installed in the Python runtime, and no YCW_LOCAL_LLM_URL server is configured.",
+        )
+
+    backend_init = getattr(llama_cpp, "llama_backend_init", None)
+    if callable(backend_init):
+        try:
+            backend_init()
+        except Exception as exc:
+            if _is_illegal_instruction_error(exc):
+                return (
+                    False,
+                    "local_runtime_incompatible",
+                    _illegal_instruction_message(),
+                )
+            return (
+                False,
+                "model_generation_failed",
+                f"Local GGUF runtime initialization failed: {exc}",
+            )
+
+    return (True, None, None)
 
 
 def _has_llama_cpp() -> bool:
-    try:
-        import llama_cpp  # type: ignore  # noqa: F401
-
-        return True
-    except Exception:
-        return False
+    ok, _code, _msg = _probe_llama_cpp()
+    return ok
 
 
 def _validate_gguf_file(model_path: str) -> Path:
@@ -119,6 +162,13 @@ class LocalProviderAdapter(ProviderAdapter):
                     "success": False,
                     "errorMessage": f"Local inference server unreachable: {exc}",
                 }
+
+        ok, err_code, err_msg = _probe_llama_cpp()
+        if not ok and err_code == "local_runtime_incompatible" and err_msg:
+            return {
+                "success": False,
+                "errorMessage": err_msg,
+            }
 
         return {
             "success": True,
@@ -282,6 +332,15 @@ class LocalProviderAdapter(ProviderAdapter):
                     break
                 elif kind == "error":
                     await worker_task
+                    if isinstance(payload, BaseException) and _is_illegal_instruction_error(
+                        payload
+                    ):
+                        raise ProviderError(
+                            "local_runtime_incompatible",
+                            _illegal_instruction_message(),
+                            http_status=503,
+                            retryable=False,
+                        )
                     raise ProviderError(
                         "model_generation_failed",
                         f"Local GGUF inference failed: {payload}",
@@ -418,6 +477,14 @@ class LocalProviderAdapter(ProviderAdapter):
 
         model_path = _validate_gguf_file(req.model_path)
         if not _has_llama_cpp():
+            ok, err_code, err_msg = _probe_llama_cpp()
+            if not ok and err_code and err_msg:
+                raise ProviderError(
+                    err_code,
+                    err_msg,
+                    http_status=503,
+                    retryable=False,
+                )
             raise ProviderError(
                 "local_runtime_missing",
                 "Local GGUF inference engine (llama-cpp-python) is not installed in the Python runtime, and no YCW_LOCAL_LLM_URL server is configured.",

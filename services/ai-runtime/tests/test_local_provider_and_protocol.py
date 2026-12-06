@@ -371,3 +371,67 @@ async def test_local_http_endpoint_maps_http_errors_cleanly() -> None:
     assert exc_info.value.code == "model_generation_failed"
     assert "Local server out of memory" in exc_info.value.message
 
+
+@pytest.mark.anyio
+async def test_local_provider_surfaces_illegal_instruction_on_backend_init_and_model_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gguf_file = tmp_path / "Qwen3-0.6B-Q4_K_M.gguf"
+    gguf_file.write_bytes(b"GGUF\x03\x00\x00\x00test_weights")
+
+    def _raise_illegal_instruction() -> None:
+        raise OSError(22, "Windows Error 0xc000001d", None, -1073741795, None)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "llama_cpp",
+        SimpleNamespace(llama_backend_init=_raise_illegal_instruction),
+    )
+
+    adapter = LocalProviderAdapter()
+    async with httpx.AsyncClient() as client:
+        conn = await adapter.test_connection(client, "")
+        assert conn["success"] is False
+        assert "0xc000001d" in conn["errorMessage"]
+
+        with pytest.raises(ProviderError) as init_exc:
+            await adapter.generate_chat(
+                client,
+                "",
+                ProviderChatRequest(
+                    model="qwen3-0.6b",
+                    messages=[],
+                    model_path=str(gguf_file),
+                ),
+            )
+    assert init_exc.value.code == "local_runtime_incompatible"
+    assert init_exc.value.http_status == 503
+    assert "0xc000001d" in init_exc.value.message
+    assert "0.3.36" in init_exc.value.message
+
+    class FailingLoadLlama:
+        def __init__(self, **_kwargs) -> None:
+            raise OSError(22, "Windows Error 0xc000001d", None, -1073741795, None)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "llama_cpp",
+        SimpleNamespace(llama_backend_init=lambda: None, Llama=FailingLoadLlama),
+    )
+
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(ProviderError) as load_exc:
+            await adapter.generate_chat(
+                client,
+                "",
+                ProviderChatRequest(
+                    model="qwen3-0.6b",
+                    messages=[],
+                    model_path=str(gguf_file),
+                ),
+            )
+    assert load_exc.value.code == "local_runtime_incompatible"
+    assert load_exc.value.http_status == 503
+    assert "0xc000001d" in load_exc.value.message
+
+

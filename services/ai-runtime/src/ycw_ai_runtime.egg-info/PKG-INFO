@@ -18,6 +18,8 @@ Requires-Dist: uvicorn<1.0.0,>=0.30.0; extra == "api"
 Provides-Extra: ml
 Requires-Dist: numpy>=1.26.0; extra == "ml"
 Requires-Dist: onnxruntime>=1.18.0; extra == "ml"
+Provides-Extra: local
+Requires-Dist: llama-cpp-python>=0.3.16; extra == "local"
 Provides-Extra: perf
 Requires-Dist: orjson>=3.10.0; extra == "perf"
 Requires-Dist: psutil>=6.0.0; extra == "perf"

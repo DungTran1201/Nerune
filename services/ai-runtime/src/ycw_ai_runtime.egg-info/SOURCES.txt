@@ -30,6 +30,7 @@ src/ycw_runtime/providers/__init__.py
 src/ycw_runtime/providers/anthropic.py
 src/ycw_runtime/providers/base.py
 src/ycw_runtime/providers/gemini.py
+src/ycw_runtime/providers/local.py
 src/ycw_runtime/providers/openai.py
 src/ycw_runtime/providers/router.py
 src/ycw_runtime/runtime/__init__.py
@@ -38,6 +39,7 @@ src/ycw_runtime/runtime/tool_bridge.py
 tests/test_agent_tool_calling_and_memory.py
 tests/test_autonomous_memory_router.py
 tests/test_document_ingestor.py
+tests/test_local_provider_and_protocol.py
 tests/test_multimodal_attachments.py
 tests/test_ndjson_e2e_process.py
 tests/test_neural_memory_runtime.py
