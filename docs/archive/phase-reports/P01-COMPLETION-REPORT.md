@@ -19,14 +19,14 @@ Define complete product scope, Neuron & Synapse models, 15-stage Memory Lifecycl
 
 | ID | Description | Status | Evidence |
 |---|---|---|---|
-| `REQ-001` | Product Analysis & Neuron/Synapse Domain Specification | `DONE` | [`NEURAL-MEMORY-REQUIREMENTS.md`](../features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md) Sections 1–2 |
-| `REQ-002` | 15-Stage Memory Lifecycle, Epistemic States & 12 Core Use Cases | `DONE` | [`NEURAL-MEMORY-REQUIREMENTS.md`](../features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md) Sections 3–4 |
-| `REQ-003` | Measurable NFRs, Privacy Controls, Glossary & Traceability Matrix | `DONE` | [`NEURAL-MEMORY-REQUIREMENTS.md`](../features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md) Sections 5–7, [`SRS.md`](../requirements/system/SRS.md) |
+| `REQ-001` | Product Analysis & Neuron/Synapse Domain Specification | `DONE` | [`NEURAL-MEMORY-REQUIREMENTS.md`](../../features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md) Sections 1–2 |
+| `REQ-002` | 15-Stage Memory Lifecycle, Epistemic States & 12 Core Use Cases | `DONE` | [`NEURAL-MEMORY-REQUIREMENTS.md`](../../features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md) Sections 3–4 |
+| `REQ-003` | Measurable NFRs, Privacy Controls, Glossary & Traceability Matrix | `DONE` | [`NEURAL-MEMORY-REQUIREMENTS.md`](../../features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md) Sections 5–7, [`SRS.md`](../../requirements/system/SRS.md) |
 
 ## Deliverables
-- [`docs/features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md`](../features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md) (`FEAT-007-NEURAL-REQ`)
-- Updated [`docs/features/F07-memory/SPEC.md`](../features/F07-memory/SPEC.md) (`FEAT-007`) & [`docs/requirements/system/SRS.md`](../requirements/system/SRS.md) (`REQ-SRS-001`)
-- Updated [`docs/planning/WORK-ITEMS-CATALOG.md`](WORK-ITEMS-CATALOG.md)
+- [`docs/features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md`](../../features/F07-memory/NEURAL-MEMORY-REQUIREMENTS.md) (`FEAT-007-NEURAL-REQ`)
+- Updated [`docs/features/F07-memory/SPEC.md`](../../features/F07-memory/SPEC.md) (`FEAT-007`) & [`docs/requirements/system/SRS.md`](../../requirements/system/SRS.md) (`REQ-SRS-001`)
+- Updated [`docs/planning/WORK-ITEMS-CATALOG.md`](../../planning/WORK-ITEMS-CATALOG.md)
 
 ## Architecture Decisions
 - Maintain strict local-first privacy and backward compatibility with `MemoryItem` (`preference`, `fact`, `habit`, `interaction` extended with `goal`, `relationship`, `constraint`).

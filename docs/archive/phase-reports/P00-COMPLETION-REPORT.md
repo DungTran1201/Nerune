@@ -38,13 +38,13 @@ Audit the current repository on `HEAD`, document the exact baseline state (code,
 |---|---|---|---|
 | `GOV-001` | Full repository, SQLite migration & Memory baseline audit | `DONE` | Documented in Section 1 above |
 | `GOV-002` | Unify SemVer `0.4.0` across manifests, `APP_METADATA`, health route & Python sidecar | `DONE` | `package.json`, `constants.ts`, `health-assets.routes.ts`, `pyproject.toml`, `CHANGELOG.md` |
-| `GOV-003` | Author GitHub Flow, Conventional Commits, PR & Versioning Governance | `DONE` | [`docs/engineering/DEVELOPMENT-AND-GIT-GOVERNANCE.md`](../engineering/DEVELOPMENT-AND-GIT-GOVERNANCE.md) |
+| `GOV-003` | Author GitHub Flow, Conventional Commits, PR & Versioning Governance | `DONE` | [`docs/engineering/DEVELOPMENT-AND-GIT-GOVERNANCE.md`](../../engineering/DEVELOPMENT-AND-GIT-GOVERNANCE.md) |
 | `GOV-004` | Add PR Template, Issue Templates (Feature/Bug/Task) & `SECURITY.md` | `DONE` | `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/*.md`, `.github/SECURITY.md` |
-| `GOV-005` | Align `.agents` DoR/DoD, `WORK-ITEM.md` template & `WORK-ITEMS-CATALOG.md` | `DONE` | `.agents/templates/WORK-ITEM.md`, [`WORK-ITEMS-CATALOG.md`](WORK-ITEMS-CATALOG.md) |
+| `GOV-005` | Align `.agents` DoR/DoD, `WORK-ITEM.md` template & `WORK-ITEMS-CATALOG.md` | `DONE` | `.agents/templates/WORK-ITEM.md`, [`WORK-ITEMS-CATALOG.md`](../../planning/WORK-ITEMS-CATALOG.md) |
 
 ## Deliverables
-- [`docs/engineering/README.md`](../engineering/README.md) & [`docs/engineering/DEVELOPMENT-AND-GIT-GOVERNANCE.md`](../engineering/DEVELOPMENT-AND-GIT-GOVERNANCE.md)
-- [`docs/planning/README.md`](README.md), [`docs/planning/WORK-ITEMS-CATALOG.md`](WORK-ITEMS-CATALOG.md), & this report
+- [`docs/engineering/README.md`](../../engineering/README.md) & [`docs/engineering/DEVELOPMENT-AND-GIT-GOVERNANCE.md`](../../engineering/DEVELOPMENT-AND-GIT-GOVERNANCE.md)
+- [`docs/planning/README.md`](../../planning/README.md), [`docs/planning/WORK-ITEMS-CATALOG.md`](../../planning/WORK-ITEMS-CATALOG.md), & this report
 - `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/{feature_request,bug_report,technical_task}.md`, `.github/SECURITY.md`
 - `.agents/templates/WORK-ITEM.md` & updated `.agents/workflows/DEFINITION-OF-READY-AND-DONE.md`
 

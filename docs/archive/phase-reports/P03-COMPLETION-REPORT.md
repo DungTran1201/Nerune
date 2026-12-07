@@ -19,8 +19,8 @@ Deliver the complete persistence, domain invariant, repository, hybrid indexing,
 
 | ID | Description | Status | Evidence |
 |---|---|---|---|
-| `DATA-001` | Typed Neuron/Synapse Domain Models, Invariants & Additive Migration `004` | `DONE` | [`neural-memory.ts`](../../packages/platform-contracts/src/neural-memory.ts), [`domain.ts`](../../apps/desktop/electron/server/memory/domain.ts), [`database.ts`](../../apps/desktop/electron/server/database.ts) |
-| `DATA-002` | Repositories, Domain Services, Rebuildable Indexers, Outbox Reconciliation & Foundation Tests | `DONE` | [`repositories.ts`](../../apps/desktop/electron/server/memory/repositories.ts), [`indexers.ts`](../../apps/desktop/electron/server/memory/indexers.ts), [`services.ts`](../../apps/desktop/electron/server/memory/services.ts), [`neural-memory-foundation.spec.ts`](../../apps/desktop/tests/neural-memory-foundation.spec.ts) |
+| `DATA-001` | Typed Neuron/Synapse Domain Models, Invariants & Additive Migration `004` | `DONE` | [`neural-memory.ts`](../../../packages/platform-contracts/src/neural-memory.ts), [`domain.ts`](../../../apps/desktop/electron/server/memory/domain.ts), [`database.ts`](../../../apps/desktop/electron/server/database.ts) |
+| `DATA-002` | Repositories, Domain Services, Rebuildable Indexers, Outbox Reconciliation & Foundation Tests | `DONE` | [`repositories.ts`](../../../apps/desktop/electron/server/memory/repositories.ts), [`indexers.ts`](../../../apps/desktop/electron/server/memory/indexers.ts), [`services.ts`](../../../apps/desktop/electron/server/memory/services.ts), [`neural-memory-foundation.spec.ts`](../../../apps/desktop/tests/neural-memory-foundation.spec.ts) |
 
 ## Deliverables
 - Shared TypeScript contracts in `@vrm/platform-contracts` (`neural-memory.ts`).

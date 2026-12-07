@@ -65,6 +65,12 @@ export default defineConfig({
         test: {
           name: "jsdom",
           environment: "jsdom",
+          environmentOptions: {
+            jsdom: {
+              url: "http://localhost/",
+            },
+          },
+          setupFiles: ["apps/desktop/tests/setup-jsdom.ts"],
           include: JSDOM_TESTS,
         },
       },

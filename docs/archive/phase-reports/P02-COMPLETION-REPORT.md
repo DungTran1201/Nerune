@@ -19,9 +19,9 @@ Translate all `P01` Neural Memory Graph requirements into an executable, local-f
 
 | ID | Description | Status | Evidence |
 |---|---|---|---|
-| `ARC-001` | Target Read/Write Architecture & ADRs (`ADR-0005`, `ADR-0006`) | `DONE` | [`ADR-0005`](../architecture/decisions/ADR-0005-sqlite-neural-memory-graph-and-hybrid-indexing.md), [`ADR-0006`](../architecture/decisions/ADR-0006-memory-extraction-capsule-and-prompt-injection-boundary.md) |
-| `ARC-002` | SQLite Migration `004` Schema, Transactional Outbox & NDJSON/HTTP Contracts | `DONE` | [`NEURAL-MEMORY-ARCHITECTURE.md`](../architecture/domains/NEURAL-MEMORY-ARCHITECTURE.md), [`neural-memory.schema.json`](../../schemas/ai-runtime/neural-memory.schema.json) |
-| `ARC-003` | Embedded Markdown Mermaid Diagrams (`D-MEM-001`..`D-MEM-004`) & Threat Model | `DONE` | [`D-MEM-001`](../../diagrams/data/D-MEM-001-memory-write-sequence.md) .. [`D-MEM-004`](../../diagrams/data/D-MEM-004-neuron-synapse-graph-model.md), [`threat-model.md`](../security/threat-model.md) |
+| `ARC-001` | Target Read/Write Architecture & ADRs (`ADR-0005`, `ADR-0006`) | `DONE` | [`ADR-0005`](../../architecture/decisions/ADR-0005-sqlite-neural-memory-graph-and-hybrid-indexing.md), [`ADR-0006`](../../architecture/decisions/ADR-0006-memory-extraction-capsule-and-prompt-injection-boundary.md) |
+| `ARC-002` | SQLite Migration `004` Schema, Transactional Outbox & NDJSON/HTTP Contracts | `DONE` | [`NEURAL-MEMORY-ARCHITECTURE.md`](../../architecture/domains/NEURAL-MEMORY-ARCHITECTURE.md), [`neural-memory.schema.json`](../../../schemas/ai-runtime/neural-memory.schema.json) |
+| `ARC-003` | Embedded Markdown Mermaid Diagrams (`D-MEM-001`..`D-MEM-004`) & Threat Model | `DONE` | [`D-MEM-001`](../../../diagrams/data/D-MEM-001-memory-write-sequence.md) .. [`D-MEM-004`](../../../diagrams/data/D-MEM-004-neuron-synapse-graph-model.md), [`threat-model.md`](../../security/threat-model.md) |
 
 ## Deliverables
 - ADRs: `ADR-0005` (SQLite authoritative graph + rebuildable hybrid indexes + Outbox) and `ADR-0006` (Epistemic extraction + provider-independent `MemoryCapsule` + prompt-injection boundary).

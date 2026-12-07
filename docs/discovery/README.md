@@ -17,11 +17,9 @@ Centralizes repository-wide audits, documentation/diagram inventories, dependenc
 Covers all tracked and untracked code, docs, diagrams, schemas, tests, CI workflows, and `.agents/` governance artifacts in `YourCustomWaifu`.
 
 ## Directory Structure
-- `repository-audit.md`: Complete component-by-component audit with lifecycle status (`ACTIVE`, `IMPLEMENTED`, `PROPOSED`, `DEPRECATED`, `HISTORICAL`, `DUPLICATED`, `ORPHANED`).
-- `documentation-inventory.md`: Full audit of all files in `docs/` and `diagrams/`, flagging `` residue, Web-app drift, `.mmd` conversion targets, and migration actions.
-- `dependency-inventory.md`: Inventory of Node/pnpm workspaces, Electron, Three.js/VRM, SQLite, Python AI sidecar dependencies, and future Rust/PyO3 extension seams.
-- `technical-debt-register.md`: Prioritized register of confirmed defects, duplications, and structural debt with evidence and remediation targets.
-- `restructuring-plan.md`: Master phased execution blueprint (`P01` through `P05`) with complete migration mapping and quality gates.
+- [`feature-inventory.md`](feature-inventory.md): Live feature classification matrix synchronized with the `0.5.0+` codebase.
+- [`dependency-inventory.md`](dependency-inventory.md): Inventory of Node/pnpm workspaces, Electron, Three.js/VRM, SQLite, Python AI sidecar dependencies, and future Rust/PyO3 extension seams.
+- **Archived Nov-2026 Restructuring Records (`docs/archive/2026-11-restructure/`):** [`repository-audit.md`](../archive/2026-11-restructure/repository-audit.md), [`documentation-inventory.md`](../archive/2026-11-restructure/documentation-inventory.md), [`technical-debt-register.md`](../archive/2026-11-restructure/technical-debt-register.md), [`restructuring-plan.md`](../archive/2026-11-restructure/restructuring-plan.md), and [`restructuring-final-report.md`](../archive/2026-11-restructure/restructuring-final-report.md).
 
 ## Ownership & Lifecycle
 - **Owner**: System Architect / Engineering Orchestrator

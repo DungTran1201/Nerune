@@ -72,6 +72,7 @@ const activePreviewId = ref<string | null>(null);
 const consoleLogs = ref<ConsoleLogEntry[]>([]);
 const pythonResult = ref<CodeExecutionResult | null>(null);
 const runnerError = ref<string | null>(null);
+const needsUnsandboxedConfirm = ref(false);
 
 let logSeq = 0;
 let activeExecController: AbortController | null = null;
@@ -211,7 +212,10 @@ async function renderHtmlPreview(): Promise<void> {
   );
 }
 
-async function runPython(mode: CodeExecutionMode): Promise<void> {
+async function runPython(
+  mode: CodeExecutionMode,
+  allowUnsandboxedExecution = false,
+): Promise<void> {
   if (!isPython.value) return;
   abortActiveExecution();
 
@@ -220,6 +224,9 @@ async function runPython(mode: CodeExecutionMode): Promise<void> {
   isRunning.value = true;
   runningMode.value = mode;
   runnerError.value = null;
+  if (mode === "compile" || allowUnsandboxedExecution) {
+    needsUnsandboxedConfirm.value = false;
+  }
 
   try {
     const result = await store.executeCodeSnippet(
@@ -227,12 +234,16 @@ async function runPython(mode: CodeExecutionMode): Promise<void> {
         language: "python",
         code: editableCode.value,
         mode,
+        allowUnsandboxedExecution,
       },
       controller.signal,
     );
     if (activeExecController !== controller) return;
     pythonResult.value = result;
-    if (result.errorCode === "python_unavailable") {
+    if (result.errorCode === "os_sandbox_unavailable") {
+      needsUnsandboxedConfirm.value = true;
+      runnerError.value = null;
+    } else if (result.errorCode === "python_unavailable") {
       runnerError.value =
         result.errorMessage || "Python interpreter not found on this host.";
     }
@@ -287,6 +298,7 @@ watch(
     consoleLogs.value = [];
     pythonResult.value = null;
     runnerError.value = null;
+    needsUnsandboxedConfirm.value = false;
     viewMode.value = props.artifact.isRunnable ? "split" : "code";
 
     if (isHtmlLike.value) {
@@ -582,9 +594,38 @@ onBeforeUnmount(() => {
             {{ runnerError }}
           </div>
 
+          <div
+            v-if="needsUnsandboxedConfirm"
+            id="code-pane-unsandboxed-warning"
+            class="runner-error-banner"
+            role="alert"
+          >
+            <div>
+              <strong>OS Sandbox Unavailable:</strong> Python snippets on this
+              host execute with your current OS user permissions (filesystem and
+              network are not isolated).
+            </div>
+            <button
+              id="code-pane-confirm-unsandboxed-btn"
+              type="button"
+              class="pane-btn pane-btn-primary"
+              style="margin-top: 6px"
+              @click="runPython('run', true)"
+            >
+              Run on Host Anyway
+            </button>
+          </div>
+
           <div class="py-metrics-row" v-if="pythonResult">
             <span v-if="pythonResult.pythonVersion" class="metric-chip">
               Python {{ pythonResult.pythonVersion }}
+            </span>
+            <span v-if="pythonResult.sandboxCapabilities" class="metric-chip">
+              {{
+                pythonResult.sandboxCapabilities.osIsolated
+                  ? "OS Sandbox"
+                  : "Host Python (No OS Sandbox)"
+              }}
             </span>
             <span class="metric-chip">
               Compile: {{ pythonResult.compileOk ? "OK" : "Failed" }}
@@ -628,9 +669,13 @@ onBeforeUnmount(() => {
               }}
             </div>
 
-            <div v-if="!pythonResult && !runnerError" class="py-empty-output">
-              Click <strong>Run</strong> to compile and execute in an isolated
-              ephemeral Python process (0 MB idle RAM).
+            <div
+              v-if="!pythonResult && !runnerError && !needsUnsandboxedConfirm"
+              class="py-empty-output"
+            >
+              Click <strong>Check</strong> to validate syntax, or
+              <strong>Run</strong> to execute in a one-shot Python process (0 MB
+              idle RAM; OS isolation depends on host capabilities).
             </div>
           </div>
         </template>

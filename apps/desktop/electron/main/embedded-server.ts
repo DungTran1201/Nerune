@@ -174,13 +174,19 @@ export function disposeEmbeddedAuthServer(): void {
   } else if (embeddedAuthServer) {
     try {
       embeddedAuthServer.close();
-    } catch {}
+    } catch (err) {
+      // Server may already be closed during Electron shutdown
+      console.warn("[Desktop Auth Server] Close during dispose:", err);
+    }
     embeddedAuthServer = null;
   }
   if (embeddedDatabaseClose) {
     try {
       embeddedDatabaseClose();
-    } catch {}
+    } catch (err) {
+      // Database handle may already be closed during shutdown
+      console.warn("[Desktop Auth Server] DB close during dispose:", err);
+    }
     embeddedDatabaseClose = null;
   }
 }

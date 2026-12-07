@@ -63,8 +63,38 @@ export function getDatabase(dbPath?: string): DatabaseSync {
   return db;
 }
 
+export interface WalCheckpointResult {
+  busy: number;
+  log: number;
+  checkpointed: number;
+}
+
+/**
+ * Runs a SQLite WAL checkpoint safely. For `:memory:` databases or busy locks,
+ * returns `null` instead of interrupting callers.
+ */
+export function runWalCheckpoint(
+  db: DatabaseSync,
+  mode: "PASSIVE" | "TRUNCATE" = "PASSIVE",
+): WalCheckpointResult | null {
+  try {
+    const row = db.prepare(`PRAGMA wal_checkpoint(${mode});`).get() as
+      { busy?: number; log?: number; checkpointed?: number } | undefined;
+    if (!row) return null;
+    return {
+      busy: Number(row.busy ?? 0),
+      log: Number(row.log ?? 0),
+      checkpointed: Number(row.checkpointed ?? 0),
+    };
+  } catch {
+    // Database may already be closed or running in :memory: mode
+    return null;
+  }
+}
+
 export function closeDatabase(): void {
   if (activeDb) {
+    runWalCheckpoint(activeDb, "TRUNCATE");
     activeDb.close();
     activeDb = null;
   }

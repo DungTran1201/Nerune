@@ -13,5 +13,5 @@ last_verified: 2026-11-29
 - `domains/`: [`COMPANION-DOMAIN-ARCHITECTURE.md`](domains/COMPANION-DOMAIN-ARCHITECTURE.md), [`DESKTOP-ARCHITECTURE.md`](domains/DESKTOP-ARCHITECTURE.md)
 - `integration/`: [`TYPESCRIPT-PYTHON-PROTOCOL.md`](integration/TYPESCRIPT-PYTHON-PROTOCOL.md)
 - `decisions/`: [`ADR Index`](decisions/README.md) (`ADR-0001` through `ADR-0004`)
-- `technical-debt.md`: Pointer to [`../discovery/technical-debt-register.md`](../discovery/technical-debt-register.md)
+- `technical-debt.md`: Pointer to [`docs/architecture/technical-debt.md`](technical-debt.md) (and archived P01 register [`technical-debt-register.md`](../archive/2026-11-restructure/technical-debt-register.md))
 - **Related Diagrams**: [`diagrams/system/`](../../diagrams/system/README.md), [`diagrams/ai-runtime/`](../../diagrams/ai-runtime/README.md)

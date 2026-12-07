@@ -1,8 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { MemoryClaimDTO } from "@vrm/platform-contracts";
+import { withImmediateTx } from "../../db-tx.js";
 import {
-  computeDeterministicEmbedding,
-  DEFAULT_EMBEDDING_MODEL,
+  defaultEmbeddingProvider,
+  type EmbeddingProvider,
 } from "../indexers.js";
 import type { LearningJobRepository } from "../repos/learning-job.repo.js";
 import type { TopicClaimRepository } from "../repos/topic-claim.repo.js";
@@ -15,6 +16,7 @@ export class LocalIndexWorker {
     private readonly db: DatabaseSync,
     private readonly topicClaimRepo: TopicClaimRepository,
     private readonly jobRepo: LearningJobRepository,
+    private readonly embeddingProvider: EmbeddingProvider = defaultEmbeddingProvider,
   ) {}
 
   public setFailureInjectorForTesting(
@@ -23,22 +25,24 @@ export class LocalIndexWorker {
     this.failureInjector = fn;
   }
 
-  private getClaimEmbeddingHash(
+  private getClaimEmbeddingMeta(
     userId: string,
     claimId: string,
-  ): string | null {
+  ): { contentHash: string; modelId: string } | null {
     const row = this.db
       .prepare(
-        `SELECT content_hash FROM memory_claim_embeddings
+        `SELECT content_hash, model_id FROM memory_claim_embeddings
          WHERE user_id = ? AND claim_id = ?`,
       )
-      .get(userId, claimId) as { content_hash?: string } | undefined;
-    return row?.content_hash ?? null;
+      .get(userId, claimId) as
+      { content_hash?: string; model_id?: string } | undefined;
+    if (!row?.content_hash || !row?.model_id) return null;
+    return { contentHash: row.content_hash, modelId: row.model_id };
   }
 
   public upsertClaimEmbedding(claim: MemoryClaimDTO, topicLabel: string): void {
     this.failureInjector?.(claim.id);
-    const vec = computeDeterministicEmbedding(
+    const vec = this.embeddingProvider.embed(
       [topicLabel, claim.statement, claim.subjectSlot || ""]
         .filter(Boolean)
         .join(" "),
@@ -52,7 +56,7 @@ export class LocalIndexWorker {
       .run(
         claim.id,
         claim.userId,
-        DEFAULT_EMBEDDING_MODEL,
+        this.embeddingProvider.id,
         vec.length,
         JSON.stringify(vec),
         claim.normalizedHash,
@@ -92,8 +96,7 @@ export class LocalIndexWorker {
     );
     const topicLabelCache = new Map<string, string>();
 
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    withImmediateTx(this.db, () => {
       for (const item of items) {
         this.db.exec("SAVEPOINT idx_item");
         try {
@@ -141,11 +144,7 @@ export class LocalIndexWorker {
           failed += 1;
         }
       }
-      this.db.exec("COMMIT");
-    } catch (outerErr) {
-      this.db.exec("ROLLBACK");
-      throw outerErr;
-    }
+    });
 
     return { completed, failed };
   }
@@ -172,8 +171,12 @@ export class LocalIndexWorker {
       : this.listAllActiveClaimsGlobal();
 
     for (const claim of activeClaims) {
-      const existingHash = this.getClaimEmbeddingHash(claim.userId, claim.id);
-      if (existingHash !== claim.normalizedHash) {
+      const existingMeta = this.getClaimEmbeddingMeta(claim.userId, claim.id);
+      if (
+        !existingMeta ||
+        existingMeta.contentHash !== claim.normalizedHash ||
+        existingMeta.modelId !== this.embeddingProvider.id
+      ) {
         try {
           const topic = this.topicClaimRepo.getTopicById(
             claim.userId,

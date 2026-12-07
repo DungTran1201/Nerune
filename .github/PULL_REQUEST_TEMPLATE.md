@@ -31,15 +31,17 @@ Describe the user or engineering problem addressed by this change.
 pnpm validate:governance -> PASS
 pnpm lint                -> PASS
 pnpm typecheck           -> PASS
-pnpm test                -> X suites / Y tests PASS
+pnpm quality:check       -> PASS / warnings reviewed
+pnpm test                -> X suites / Y tests PASS (node + jsdom)
 py -3.12 -m pytest services/ai-runtime/tests -v -> Z passed
 pnpm build               -> PASS
 ```
 - **Unverified / Manual Native Checks**:
 
 ## 9. Documentation & Diagram Impact
-- Updated docs (`docs/`):
+- Updated docs (`docs/` — mechanism-focused, no duplicated code):
 - Updated Mermaid diagrams (`diagrams/*.md`):
+- Updated `PACK-MANIFEST.json` (if `.agents/` rules/skills/workflows changed):
 
 ## 10. Rollback Strategy
 Describe how to revert safely without losing user SQLite data.

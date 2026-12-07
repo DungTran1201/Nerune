@@ -12,8 +12,9 @@ import type { DatabaseSync } from "node:sqlite";
 import { createLogger } from "../../services/logger.js";
 import { normalizeMemoryContent, sanitizeForMemoryCapsule } from "../domain.js";
 import {
-  computeDeterministicEmbedding,
   cosineSimilarity,
+  defaultEmbeddingProvider,
+  type EmbeddingProvider,
 } from "../indexers.js";
 import type { ClaimSynapseRepository } from "../repos/claim-synapse.repo.js";
 import type { TopicClaimRepository } from "../repos/topic-claim.repo.js";
@@ -251,6 +252,14 @@ function computeRecencyScore(updatedAtIso: string, nowMs: number): number {
   return Math.round((1 / (1 + ageDays / 30)) * 10000) / 10000;
 }
 
+export const MAX_VECTOR_CACHE_ENTRIES = 2000;
+
+interface CachedVectorEntry {
+  hash: string;
+  modelId: string;
+  vec: Float64Array;
+}
+
 /**
  * Unified Hybrid Retrieval & Provider-Independent `<memory_capsule>` Compiler
  * for Migration 005 Local-First Autonomous Memory (`AMEM-08`).
@@ -258,10 +267,7 @@ function computeRecencyScore(updatedAtIso: string, nowMs: number): number {
  */
 export class AutonomousRetrievalService {
   private graphFaultInjector: (() => void) | null = null;
-  private readonly vectorCache = new Map<
-    string,
-    { hash: string; vec: Float64Array }
-  >();
+  private readonly vectorCache = new Map<string, CachedVectorEntry>();
 
   constructor(
     private readonly db: DatabaseSync,
@@ -269,7 +275,52 @@ export class AutonomousRetrievalService {
     private readonly synRepo: ClaimSynapseRepository,
     private readonly policyService: MemoryPolicyService,
     private readonly workingMemoryService: WorkingMemoryService,
+    private readonly embeddingProvider: EmbeddingProvider = defaultEmbeddingProvider,
   ) {}
+
+  public invalidateVectorCache(claimId?: string): void {
+    if (claimId) {
+      this.vectorCache.delete(claimId);
+      return;
+    }
+    this.vectorCache.clear();
+  }
+
+  public getVectorCacheSize(): number {
+    return this.vectorCache.size;
+  }
+
+  private getCachedVector(
+    claimId: string,
+    hash: string,
+    modelId: string,
+  ): Float64Array | null {
+    const entry = this.vectorCache.get(claimId);
+    if (!entry || entry.hash !== hash || entry.modelId !== modelId) {
+      return null;
+    }
+    // Refresh MRU position
+    this.vectorCache.delete(claimId);
+    this.vectorCache.set(claimId, entry);
+    return entry.vec;
+  }
+
+  private setCachedVector(
+    claimId: string,
+    hash: string,
+    modelId: string,
+    vec: Float64Array,
+  ): void {
+    if (this.vectorCache.has(claimId)) {
+      this.vectorCache.delete(claimId);
+    } else if (this.vectorCache.size >= MAX_VECTOR_CACHE_ENTRIES) {
+      const oldestKey = this.vectorCache.keys().next().value;
+      if (oldestKey) {
+        this.vectorCache.delete(oldestKey);
+      }
+    }
+    this.vectorCache.set(claimId, { hash, modelId, vec });
+  }
 
   public setGraphFaultInjectorForTesting(fn: (() => void) | null): void {
     this.graphFaultInjector = fn;
@@ -309,13 +360,55 @@ export class AutonomousRetrievalService {
     }
 
     const nowIso = new Date().toISOString();
+    const trimmedQuery = query.trim();
+    const intent = expandQueryWithDomainIntents(trimmedQuery);
+    const ftsInput = intent.expandedFtsQuery || trimmedQuery;
 
-    // 2. Scoped active candidate fetch enforcing privacy, visibility, trust & expiry invariants
-    const rawClaims = this.topicClaimRepo.listClaims(userId, {
+    // 2. Pre-filter via FTS5 first so relevant claims beyond the 500-row scan are never dropped
+    const ftsScores = new Map<string, number>();
+    if (ftsInput) {
+      try {
+        const ftsRows = this.topicClaimRepo.searchFts(userId, ftsInput, 120);
+        for (const row of ftsRows) {
+          // SQLite FTS5 bm25() returns negative scores for stronger matches
+          const normRank =
+            1 / (1 + Math.max(0, Math.abs(row.rank || 0) * 0.25));
+          ftsScores.set(
+            row.claimId,
+            Math.max(ftsScores.get(row.claimId) ?? 0, normRank),
+          );
+        }
+      } catch (err: any) {
+        degradedModes.push("fts_fallback");
+        logger.warn("fts_retrieval_degraded", {
+          meta: { error: err?.message || "FTS5 query failed" },
+        });
+      }
+    }
+
+    // 2b. Merge FTS-matched active claims with recent/high-salience window
+    const recentClaims = this.topicClaimRepo.listClaims(userId, {
       lifecycleState: "active",
       includeUserPrivate: false,
       limit: 500,
     });
+    const mergedRawMap = new Map<string, MemoryClaimDTO>(
+      recentClaims.map((c) => [c.id, c]),
+    );
+    const missingFtsIds = Array.from(ftsScores.keys()).filter(
+      (id) => !mergedRawMap.has(id),
+    );
+    if (missingFtsIds.length > 0) {
+      for (const c of this.topicClaimRepo.getClaimsByIds(
+        userId,
+        missingFtsIds,
+      )) {
+        if (c.lifecycleState === "active") {
+          mergedRawMap.set(c.id, c);
+        }
+      }
+    }
+    const rawClaims = Array.from(mergedRawMap.values());
 
     const candidates = rawClaims.filter((c) => {
       if (c.visibilityScope === "user_private") return false;
@@ -372,31 +465,7 @@ export class AutonomousRetrievalService {
       candidates.map((c) => [c.id, c]),
     );
 
-    // 3. FTS5 BM25 + token-overlap lexical scoring (with bilingual VI/EN intent expansion)
-    const ftsScores = new Map<string, number>();
-    const trimmedQuery = query.trim();
-    const intent = expandQueryWithDomainIntents(trimmedQuery);
-    const ftsInput = intent.expandedFtsQuery || trimmedQuery;
-    if (ftsInput) {
-      try {
-        const ftsRows = this.topicClaimRepo.searchFts(userId, ftsInput, 60);
-        for (const row of ftsRows) {
-          // SQLite FTS5 bm25() returns negative scores for stronger matches
-          const normRank =
-            1 / (1 + Math.max(0, Math.abs(row.rank || 0) * 0.25));
-          ftsScores.set(
-            row.claimId,
-            Math.max(ftsScores.get(row.claimId) ?? 0, normRank),
-          );
-        }
-      } catch (err: any) {
-        degradedModes.push("fts_fallback");
-        logger.warn("fts_retrieval_degraded", {
-          meta: { error: err?.message || "FTS5 query failed" },
-        });
-      }
-    }
-
+    // 3. Token-overlap + pre-computed FTS5 BM25 lexical scoring (with bilingual VI/EN intent expansion)
     const rawQueryTokens = intent.rawTokens;
     const expandedQueryTokens = intent.expandedTokens;
     const lexicalScores = new Map<string, number>();
@@ -420,29 +489,37 @@ export class AutonomousRetrievalService {
       lexicalScores.set(c.id, Math.round(combinedLex * 10000) / 10000);
     }
 
-    // 4. Semantic 128-d Vector Cosine Similarity with partial corruption tolerance
+    // 4. Semantic Vector Cosine Similarity with model_id compatibility & bounded LRU cache
     const semanticScores = new Map<string, number>();
     let semanticAvailable = Boolean(trimmedQuery);
     if (trimmedQuery && candidates.length > 0) {
       try {
-        const queryVec = computeDeterministicEmbedding(
+        const queryVec = this.embeddingProvider.embed(
           intent.expandedSemanticQuery || trimmedQuery,
         );
+        const expectedModelId = this.embeddingProvider.id;
         const ids = candidates.map((c) => c.id);
         if (ids.length <= 250) {
           const rows = this.db
             .prepare(
-              `SELECT claim_id, embedding_json FROM memory_claim_embeddings
+              `SELECT claim_id, model_id, embedding_json FROM memory_claim_embeddings
                WHERE user_id = ? AND claim_id IN (${ids.map(() => "?").join(",")})`,
             )
             .all(userId, ...ids) as Array<{
             claim_id: string;
+            model_id: string;
             embedding_json: string;
           }>;
           if (rows.length === 0) {
             semanticAvailable = false;
           } else {
             for (const row of rows) {
+              if (row.model_id !== expectedModelId) {
+                if (!degradedModes.includes("embedding_model_mismatch")) {
+                  degradedModes.push("embedding_model_mismatch");
+                }
+                continue;
+              }
               try {
                 const parsed = JSON.parse(row.embedding_json);
                 if (!Array.isArray(parsed) || parsed.length === 0) {
@@ -469,21 +546,32 @@ export class AutonomousRetrievalService {
         } else {
           const metaRows = this.db
             .prepare(
-              `SELECT claim_id, content_hash FROM memory_claim_embeddings WHERE user_id = ?`,
+              `SELECT claim_id, model_id, content_hash FROM memory_claim_embeddings WHERE user_id = ?`,
             )
-            .all(userId) as Array<{ claim_id: string; content_hash: string }>;
+            .all(userId) as Array<{
+            claim_id: string;
+            model_id: string;
+            content_hash: string;
+          }>;
           if (metaRows.length === 0) {
             semanticAvailable = false;
           } else {
             const missingIds: string[] = [];
             for (const m of metaRows) {
               if (!candidateMap.has(m.claim_id)) continue;
-              const cached = this.vectorCache.get(m.claim_id);
-              if (cached && cached.hash === m.content_hash) {
-                const sim = Math.max(
-                  0,
-                  fastCosineFloat64(queryVec, cached.vec),
-                );
+              if (m.model_id !== expectedModelId) {
+                if (!degradedModes.includes("embedding_model_mismatch")) {
+                  degradedModes.push("embedding_model_mismatch");
+                }
+                continue;
+              }
+              const cachedVec = this.getCachedVector(
+                m.claim_id,
+                m.content_hash,
+                m.model_id,
+              );
+              if (cachedVec) {
+                const sim = Math.max(0, fastCosineFloat64(queryVec, cachedVec));
                 semanticScores.set(m.claim_id, Math.round(sim * 10000) / 10000);
               } else {
                 missingIds.push(m.claim_id);
@@ -492,10 +580,11 @@ export class AutonomousRetrievalService {
             if (missingIds.length > 0) {
               const allRows = this.db
                 .prepare(
-                  `SELECT claim_id, content_hash, embedding_json FROM memory_claim_embeddings WHERE user_id = ?`,
+                  `SELECT claim_id, model_id, content_hash, embedding_json FROM memory_claim_embeddings WHERE user_id = ? AND model_id = ?`,
                 )
-                .all(userId) as Array<{
+                .all(userId, expectedModelId) as Array<{
                 claim_id: string;
+                model_id: string;
                 content_hash: string;
                 embedding_json: string;
               }>;
@@ -511,13 +600,12 @@ export class AutonomousRetrievalService {
                     continue;
                   }
                   const vec = Float64Array.from(parsed);
-                  if (this.vectorCache.size >= 15000) {
-                    this.vectorCache.clear();
-                  }
-                  this.vectorCache.set(row.claim_id, {
-                    hash: row.content_hash,
+                  this.setCachedVector(
+                    row.claim_id,
+                    row.content_hash,
+                    row.model_id,
                     vec,
-                  });
+                  );
                   const sim = Math.max(0, fastCosineFloat64(queryVec, vec));
                   semanticScores.set(
                     row.claim_id,

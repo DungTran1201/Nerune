@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { AgentProfile } from "@vrm/platform-contracts";
+import { withImmediateTx, type SqliteRow } from "../db-tx.js";
 import type { AutonomousMemoryEngine } from "../memory/engine/index.js";
 
 const AGENT_COLUMNS = `
@@ -21,7 +22,7 @@ export class AgentRepository {
       .prepare(
         `SELECT ${AGENT_COLUMNS} FROM agents WHERE user_id = ? ORDER BY created_at ASC`,
       )
-      .all(userId) as any[];
+      .all(userId) as SqliteRow[];
     return rows.map((r) => this.mapAgentRow(userId, r));
   }
 
@@ -30,7 +31,7 @@ export class AgentRepository {
       .prepare(
         `SELECT ${AGENT_COLUMNS} FROM agents WHERE user_id = ? AND id = ?`,
       )
-      .get(userId, id) as any;
+      .get(userId, id) as SqliteRow | undefined;
     return row ? this.mapAgentRow(userId, row) : null;
   }
 
@@ -39,14 +40,14 @@ export class AgentRepository {
       .prepare(
         `SELECT ${AGENT_COLUMNS} FROM agents WHERE user_id = ? AND is_active = 1 LIMIT 1`,
       )
-      .get(userId) as any;
+      .get(userId) as SqliteRow | undefined;
 
     if (!row) {
       const first = this.db
         .prepare(
           `SELECT ${AGENT_COLUMNS} FROM agents WHERE user_id = ? ORDER BY created_at ASC LIMIT 1`,
         )
-        .get(userId) as any;
+        .get(userId) as SqliteRow | undefined;
       return first ? this.mapAgentRow(userId, first) : null;
     }
     return this.mapAgentRow(userId, row);
@@ -67,8 +68,7 @@ export class AgentRepository {
       },
     );
 
-    this.db.exec("BEGIN TRANSACTION;");
-    try {
+    withImmediateTx(this.db, () => {
       const countRow = this.db
         .prepare("SELECT COUNT(*) as count FROM agents WHERE user_id = ?")
         .get(userId) as { count: number };
@@ -105,12 +105,7 @@ export class AgentRepository {
         data.associatedToolIds,
         false,
       );
-
-      this.db.exec("COMMIT;");
-    } catch (err) {
-      this.db.exec("ROLLBACK;");
-      throw err;
-    }
+    });
 
     this.syncAgentMemoryPolicy(
       userId,
@@ -137,8 +132,7 @@ export class AgentRepository {
         : existing.behaviorPreferences,
     );
 
-    this.db.exec("BEGIN TRANSACTION;");
-    try {
+    withImmediateTx(this.db, () => {
       this.db
         .prepare(
           `UPDATE agents SET
@@ -180,12 +174,7 @@ export class AgentRepository {
         partial.associatedToolIds,
         true,
       );
-
-      this.db.exec("COMMIT;");
-    } catch (err) {
-      this.db.exec("ROLLBACK;");
-      throw err;
-    }
+    });
 
     this.syncAgentMemoryPolicy(
       userId,
@@ -201,8 +190,7 @@ export class AgentRepository {
       throw new Error(`Agent not found: ${id}`);
     }
 
-    this.db.exec("BEGIN TRANSACTION;");
-    try {
+    withImmediateTx(this.db, () => {
       this.db
         .prepare("DELETE FROM agents WHERE user_id = ? AND id = ?")
         .run(userId, id);
@@ -219,12 +207,7 @@ export class AgentRepository {
           )
           .run(userId, remaining.id);
       }
-
-      this.db.exec("COMMIT;");
-    } catch (err) {
-      this.db.exec("ROLLBACK;");
-      throw err;
-    }
+    });
   }
 
   public setActiveAgent(userId: string, id: string): void {
@@ -233,19 +216,14 @@ export class AgentRepository {
       throw new Error(`Agent not found: ${id}`);
     }
 
-    this.db.exec("BEGIN TRANSACTION;");
-    try {
+    withImmediateTx(this.db, () => {
       this.db
         .prepare("UPDATE agents SET is_active = 0 WHERE user_id = ?")
         .run(userId);
       this.db
         .prepare("UPDATE agents SET is_active = 1 WHERE user_id = ? AND id = ?")
         .run(userId, id);
-      this.db.exec("COMMIT;");
-    } catch (err) {
-      this.db.exec("ROLLBACK;");
-      throw err;
-    }
+    });
   }
 
   private replaceAgentAssociations(
@@ -302,41 +280,48 @@ export class AgentRepository {
     }
   }
 
-  private mapAgentRow(userId: string, row: any): AgentProfile {
+  private mapAgentRow(userId: string, row: SqliteRow): AgentProfile {
+    const agentId = String(row.id);
     const skillRows = this.db
       .prepare("SELECT skill_id FROM agent_skills WHERE agent_id = ?")
-      .all(row.id) as { skill_id: string }[];
+      .all(agentId) as { skill_id: string }[];
     const toolRows = this.db
       .prepare("SELECT tool_id FROM agent_tools WHERE agent_id = ?")
-      .all(row.id) as { tool_id: string }[];
+      .all(agentId) as { tool_id: string }[];
     const ruleRows = this.db
       .prepare(
         "SELECT id FROM rules WHERE user_id = ? AND applicable_agent_id = ?",
       )
-      .all(userId, row.id) as { id: string }[];
+      .all(userId, agentId) as { id: string }[];
 
-    let behaviorPreferences: any = {
+    let behaviorPreferences: AgentProfile["behaviorPreferences"] = {
       proactiveEngagement: true,
       memoryRetention: true,
       expressiveness: "standard",
     };
     try {
-      if (row.behavior_preferences) {
-        behaviorPreferences = JSON.parse(row.behavior_preferences);
+      if (
+        typeof row.behavior_preferences === "string" &&
+        row.behavior_preferences
+      ) {
+        behaviorPreferences = JSON.parse(
+          row.behavior_preferences,
+        ) as AgentProfile["behaviorPreferences"];
       }
     } catch {
       // Preserve default preferences if stored JSON is malformed
     }
 
     return {
-      id: row.id,
-      name: row.name,
-      description: row.description,
-      personality: row.personality,
-      conversationalStyle: row.conversational_style,
-      systemInstructions: row.system_instructions,
-      preferredProvider: row.preferred_provider,
-      preferredModel: row.preferred_model,
+      id: agentId,
+      name: String(row.name || ""),
+      description: String(row.description || ""),
+      personality: String(row.personality || ""),
+      conversationalStyle: String(row.conversational_style || ""),
+      systemInstructions: String(row.system_instructions || ""),
+      preferredProvider:
+        row.preferred_provider as AgentProfile["preferredProvider"],
+      preferredModel: String(row.preferred_model || ""),
       associatedSkillIds: skillRows.map((s) => s.skill_id),
       associatedRuleIds: ruleRows.map((r) => r.id),
       associatedToolIds: toolRows.map((t) => t.tool_id),

@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { withImmediateTx } from "../../db-tx.js";
 import type {
   ForgetSourceResponseDTO,
   MemoryClaimDTO,
@@ -87,8 +88,7 @@ export class MemoryGovernanceService {
         ? Math.min(1, Math.max(claim.confidence, 0.92))
         : Math.max(0.2, Math.min(claim.confidence, 0.5));
 
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    withImmediateTx(this.db, () => {
       this.db
         .prepare(
           `UPDATE memory_claims
@@ -131,12 +131,7 @@ export class MemoryGovernanceService {
         learningEventId: evt.id,
         createdAt: now,
       });
-
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
+    });
 
     return this.getClaimOrThrow(userId, claimId);
   }
@@ -183,14 +178,9 @@ export class MemoryGovernanceService {
     claimId: string,
     nowIso: string = new Date().toISOString(),
   ): MemoryClaimDTO {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    withImmediateTx(this.db, () => {
       this.softForgetInsideTx(userId, claimId, nowIso);
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
+    });
     return this.getClaimOrThrow(userId, claimId);
   }
 
@@ -287,8 +277,7 @@ export class MemoryGovernanceService {
     const nextVersionNo =
       (versions.length > 0 ? versions[0]!.versionNumber : 1) + 1;
 
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    withImmediateTx(this.db, () => {
       this.db
         .prepare(
           `UPDATE memory_claims
@@ -333,12 +322,7 @@ export class MemoryGovernanceService {
         learningEventId: evt.id,
         createdAt: now,
       });
-
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
+    });
 
     return this.getClaimOrThrow(userId, claimId);
   }
@@ -364,17 +348,11 @@ export class MemoryGovernanceService {
       );
     }
 
-    let tombstoneId = "";
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      tombstoneId = this.hardForgetInsideTx(userId, claimId, {
+    const tombstoneId = withImmediateTx(this.db, () =>
+      this.hardForgetInsideTx(userId, claimId, {
         reasonKind: input.reasonKind ?? "hard_forget",
-      });
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
+      }),
+    );
 
     if (this.shouldVacuumAndTruncateWal()) {
       try {
@@ -626,7 +604,8 @@ export class MemoryGovernanceService {
       nowIso?: string;
     },
   ): ForgetSourceResponseDTO {
-    if (!this.options.docRepo) {
+    const docRepo = this.options.docRepo;
+    if (!docRepo) {
       throw new MemoryDomainError(
         "doc_repo_unavailable",
         "DocumentIngestionRepository is not configured.",
@@ -641,7 +620,7 @@ export class MemoryGovernanceService {
       );
     }
 
-    const doc = this.options.docRepo.getDocumentById(userId, documentId);
+    const doc = docRepo.getDocumentById(userId, documentId);
     if (!doc || doc.status === "purged") {
       throw new MemoryDomainError(
         "source_document_not_found",
@@ -660,8 +639,7 @@ export class MemoryGovernanceService {
     let purgedClaimsCount = 0;
     let sourceTombstoneId: string | undefined;
 
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    withImmediateTx(this.db, () => {
       this.jobRepo.cancelAndRedactJobsForDocument(userId, documentId);
 
       if (input.mode === "soft") {
@@ -669,7 +647,7 @@ export class MemoryGovernanceService {
         const purgeAfterAt = new Date(
           Date.parse(nowIso) + profile.softForgetRetentionDays * 86_400_000,
         ).toISOString();
-        this.options.docRepo.updateDocument(userId, documentId, {
+        docRepo.updateDocument(userId, documentId, {
           status: "soft_forgotten",
           purgeAfterAt,
         });
@@ -736,7 +714,7 @@ export class MemoryGovernanceService {
           )
           .run(userId, documentId);
 
-        const st = this.options.docRepo.recordSourceTombstone({
+        const st = docRepo.recordSourceTombstone({
           userId,
           documentId,
           contentSha256: doc.contentSha256,
@@ -753,12 +731,7 @@ export class MemoryGovernanceService {
           summary: "[REDACTED_HARD_FORGET_SOURCE]",
         });
       }
-
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
+    });
 
     if (input.mode === "hard" && this.shouldVacuumAndTruncateWal()) {
       try {
@@ -997,8 +970,7 @@ export class MemoryGovernanceService {
     const claimIdRemap = new Map<string, string>();
     const now = new Date().toISOString();
 
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    withImmediateTx(this.db, () => {
       for (const t of bundle.payload.topics || []) {
         const upserted = this.topicClaimRepo.upsertTopic({
           userId,
@@ -1137,12 +1109,7 @@ export class MemoryGovernanceService {
           }),
           now,
         );
-
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
+    });
 
     return { restoredClaims, tombstonedSkipped };
   }

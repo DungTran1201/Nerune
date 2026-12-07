@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { runWalCheckpoint } from "./database.js";
 import { AuthService } from "./auth-service.js";
 import { ToolExecutor } from "./tool-executor.js";
 import { CompanionRepository } from "./companion-repository.js";
@@ -578,6 +579,7 @@ export function createManagedServer(
       localModelManager.dispose();
       await autonomousMemory.stop();
       await runtimeLifecycle.shutdown();
+      runWalCheckpoint(options.db, "TRUNCATE");
       await new Promise<void>((resolve) => {
         if (!server.listening) {
           resolve();

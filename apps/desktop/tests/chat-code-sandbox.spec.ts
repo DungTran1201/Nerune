@@ -250,7 +250,34 @@ describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget",
         expect(syntaxErrRes.exitCode).toBe(2);
         expect(syntaxErrRes.stderr).toContain("SyntaxError");
 
-        // 3. Direct run executes cleanly, scrubs env, and handles input() EOF
+        // 2b. Fail-closed gate blocks `run` when no OS sandbox is available unless explicitly opted in
+        const caps = sandbox.getPythonCapabilities();
+        if (!caps.osIsolated) {
+          const blockedRes = await sandbox.executePython(
+            "u1",
+            'print("blocked")',
+            { mode: "run" },
+          );
+          expect(blockedRes.ok).toBe(false);
+          expect(blockedRes.errorCode).toBe("os_sandbox_unavailable");
+          expect(blockedRes.isolationTier).toBe("unsandboxed_host_limits");
+
+          const blockedHttp = await fetch(`${apiUrl}/api/v1/code/execute`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              language: "python",
+              mode: "run",
+              code: 'print("blocked")',
+            }),
+          });
+          expect(blockedHttp.status).toBe(403);
+        }
+
+        // 3. Direct run with explicit opt-in executes cleanly, scrubs env, and handles input() EOF
         const runRes = await sandbox.executePython(
           "u1",
           [
@@ -262,7 +289,7 @@ describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget",
             "except EOFError:",
             '    print("eof_ok")',
           ].join("\n"),
-          { mode: "run" },
+          { mode: "run", allowUnsandboxedExecution: true },
         );
         expect(runRes.ok).toBe(true);
         expect(runRes.compileOk).toBe(true);
@@ -275,7 +302,7 @@ describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget",
         const timeoutRes = await sandbox.executePython(
           "u1",
           "while True:\n    pass",
-          { mode: "run", timeoutMs: 500 },
+          { mode: "run", timeoutMs: 500, allowUnsandboxedExecution: true },
         );
         expect(timeoutRes.ok).toBe(false);
         expect(timeoutRes.timedOut).toBe(true);
@@ -284,7 +311,7 @@ describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget",
         const capRes = await sandbox.executePython(
           "u1",
           'print("A" * 180000)',
-          { mode: "run", timeoutMs: 3000 },
+          { mode: "run", timeoutMs: 3000, allowUnsandboxedExecution: true },
         );
         expect(capRes.ok).toBe(false);
         expect(capRes.truncated).toBe(true);
@@ -292,7 +319,7 @@ describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget",
           MAX_PYTHON_OUTPUT_BYTES,
         );
 
-        // 6. HTTP route /api/v1/code/execute end-to-end
+        // 6. HTTP route /api/v1/code/execute end-to-end (explicit opt-in on host without OS sandbox)
         const httpExec = await fetch(`${apiUrl}/api/v1/code/execute`, {
           method: "POST",
           headers: {
@@ -303,6 +330,7 @@ describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget",
             language: "python",
             mode: "run",
             code: 'print("hello from http sandbox")',
+            allowUnsandboxedExecution: true,
           }),
         });
         expect(httpExec.status).toBe(200);
@@ -376,12 +404,17 @@ describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget",
         "compiled ok: 7*6 =",
       );
 
-      // User edits code directly and clicks Run
+      // User edits code directly and clicks Run; if host lacks OS sandbox, confirm explicitly
       await editor.setValue("print('edited_output_99')");
       await wrapper.find("#code-pane-run-btn").trigger("click");
       for (let i = 0; i < 120; i += 1) {
         await new Promise((r) => setTimeout(r, 50));
         await nextTick();
+        if (wrapper.find("#code-pane-confirm-unsandboxed-btn").exists()) {
+          await wrapper
+            .find("#code-pane-confirm-unsandboxed-btn")
+            .trigger("click");
+        }
         if (wrapper.find("#code-pane-py-stdout").exists()) break;
       }
 
@@ -662,6 +695,7 @@ describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget",
 
         const runRes = await sandbox.executePython("u1", vietnamesePy, {
           mode: "run",
+          allowUnsandboxedExecution: true,
         });
         expect(runRes.ok).toBe(true);
         expect(runRes.compileOk).toBe(true);

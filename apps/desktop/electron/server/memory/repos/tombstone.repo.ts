@@ -1,16 +1,18 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { MemoryTombstoneDTO } from "@vrm/platform-contracts";
+import type { SqliteRow } from "../../db-tx.js";
 
-function mapTombstoneRow(r: any): MemoryTombstoneDTO {
+function mapTombstoneRow(r: SqliteRow): MemoryTombstoneDTO {
   return {
-    id: r.id,
-    userId: r.user_id,
-    claimId: r.claim_id,
-    topicCanonicalKey: r.topic_canonical_key ?? null,
-    contentSha256: r.content_sha256,
+    id: String(r.id),
+    userId: String(r.user_id),
+    claimId: String(r.claim_id),
+    topicCanonicalKey:
+      typeof r.topic_canonical_key === "string" ? r.topic_canonical_key : null,
+    contentSha256: String(r.content_sha256),
     reasonKind: r.reason_kind as MemoryTombstoneDTO["reasonKind"],
-    hardDeletedAt: r.hard_deleted_at,
+    hardDeletedAt: String(r.hard_deleted_at),
   };
 }
 
@@ -46,7 +48,7 @@ export class TombstoneRepository {
       .prepare(
         "SELECT * FROM memory_tombstones WHERE user_id = ? AND claim_id = ?",
       )
-      .get(input.userId, input.claimId) as any;
+      .get(input.userId, input.claimId) as SqliteRow;
     return mapTombstoneRow(row);
   }
 
@@ -73,7 +75,7 @@ export class TombstoneRepository {
       .prepare(
         "SELECT * FROM memory_tombstones WHERE user_id = ? ORDER BY hard_deleted_at DESC",
       )
-      .all(userId) as any[];
+      .all(userId) as SqliteRow[];
     return rows.map(mapTombstoneRow);
   }
 }

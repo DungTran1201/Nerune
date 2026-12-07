@@ -50,7 +50,7 @@ Single in-repo technical specification & verification tracker across `P00`–`P0
 - **Acceptance Criteria**: All manifests equal `0.4.0`; `health-assets.routes.ts` & `python-sidecar-gateway.ts` read `APP_METADATA.version`; `validate:governance`, `lint`, `typecheck`, `test`, and `pytest` pass.
 - **Rollback Strategy**: `git checkout main && git branch -D chore/GOV-001-governance-and-baseline`.
 - **Status**: `DONE`
-- **Verification Evidence**: Recorded in [`P00-COMPLETION-REPORT.md`](P00-COMPLETION-REPORT.md).
+- **Verification Evidence**: Recorded in [`P00-COMPLETION-REPORT.md`](../archive/phase-reports/P00-COMPLETION-REPORT.md).
 
 ### [REQ-001..REQ-003] Neural Memory Graph Product Scope & Requirements
 - **Objective**: Define complete Neuron, Synapse, 15-stage Memory Lifecycle, epistemic separation (`candidate`, `inferred`, `user_stated`, `confirmed`), 12 core use cases, NFRs, privacy model, and RTM.

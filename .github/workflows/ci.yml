@@ -40,7 +40,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: "12"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -57,6 +57,9 @@ jobs:
       - name: TypeScript typecheck
         run: pnpm typecheck
 
+      - name: Check code quality thresholds
+        run: pnpm quality:check
+
   test-ts:
     name: TypeScript & Sidecar Contract Tests
     runs-on: ubuntu-latest
@@ -67,7 +70,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: "12"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -112,6 +115,7 @@ jobs:
 
   build-desktop:
     name: Desktop Application Production Build
+    needs: [governance, quality-ts, test-ts, test-python]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -120,7 +124,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: "12"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

@@ -8,8 +8,14 @@ import type {
   CodeExecutionResult,
   CodePreviewCreateResponse,
   CodePreviewLanguage,
+  PythonSandboxCapabilities,
 } from "@vrm/platform-contracts";
 import { createLogger } from "./logger.js";
+import {
+  resolveDefaultPythonSandboxDriver,
+  type PythonBinarySpec,
+  type PythonSandboxDriver,
+} from "./python-sandbox-driver.js";
 
 const logger = createLogger("CodeSandboxService");
 
@@ -20,12 +26,6 @@ export const DEFAULT_PYTHON_TIMEOUT_MS = 5_000;
 export const MAX_PYTHON_TIMEOUT_MS = 15_000;
 export const PREVIEW_TTL_MS = 5 * 60 * 1000;
 export const MAX_SERVER_PREVIEWS = 8;
-
-interface PythonBinarySpec {
-  command: string;
-  prefixArgs: string[];
-  version: string;
-}
 
 interface PreviewEntry {
   id: string;
@@ -43,12 +43,15 @@ const PYTHON_BOOTSTRAP = [
   "    pass",
   "mode = sys.argv[1]",
   "meta_path = sys.argv[2]",
-  "try:",
-  "    import resource",
-  "    _lim = 256 * 1024 * 1024",
-  "    resource.setrlimit(resource.RLIMIT_AS, (_lim, _lim))",
-  "except Exception:",
-  "    pass",
+  "rlimit_enforced = False",
+  'if sys.platform != "win32":',
+  "    try:",
+  "        import resource",
+  "        _lim = 256 * 1024 * 1024",
+  "        resource.setrlimit(resource.RLIMIT_AS, (_lim, _lim))",
+  "        rlimit_enforced = True",
+  "    except Exception:",
+  "        rlimit_enforced = False",
   'source = sys.stdin.buffer.read().decode("utf-8", errors="replace")',
   'sys.stdin = io.StringIO("")',
   "compile_ok = False",
@@ -79,7 +82,7 @@ const PYTHON_BOOTSTRAP = [
   "        tracemalloc.stop()",
   "    try:",
   '        with open(meta_path, "w", encoding="utf-8") as fh:',
-  '            json.dump({"compileOk": compile_ok, "peakMemoryKb": peak_kb}, fh)',
+  '            json.dump({"compileOk": compile_ok, "peakMemoryKb": peak_kb, "rlimitEnforced": rlimit_enforced}, fh)',
   "    except Exception:",
   "        pass",
   "sys.exit(exit_code)",
@@ -102,7 +105,7 @@ const SANDBOX_CONSOLE_BRIDGE_SCRIPT = `<script>
       var parts = [];
       for (var i = 0; i < args.length; i++) parts.push(fmt(args[i]));
       window.parent.postMessage({ source: "ycw-code-sandbox", level: level, text: parts.join(" ").slice(0, 2000) }, "*");
-    } catch(_) {}
+    } catch(err) { /* ignore postMessage restriction in detached frames */ }
   }
   ["log","info","warn","error"].forEach(function(lv){
     var orig = console[lv];
@@ -270,6 +273,10 @@ function terminateChildTree(child: ChildProcess): void {
     }
   }
   try {
+    if (process.platform !== "win32") {
+      process.kill(-child.pid, "SIGKILL");
+      return;
+    }
     child.kill("SIGKILL");
   } catch {
     // Process may already have exited
@@ -304,6 +311,16 @@ export class CodeSandboxService {
   private readonly previews = new Map<string, PreviewEntry>();
   private readonly userPreviewIds = new Map<string, string>();
   private readonly activePythonAborters = new Map<string, () => void>();
+  private readonly sandboxDriver: PythonSandboxDriver;
+
+  constructor(options?: { sandboxDriver?: PythonSandboxDriver }) {
+    this.sandboxDriver =
+      options?.sandboxDriver ?? resolveDefaultPythonSandboxDriver();
+  }
+
+  public getPythonCapabilities(): PythonSandboxCapabilities {
+    return { ...this.sandboxDriver.capabilities };
+  }
 
   public createPreview(
     userId: string,
@@ -434,7 +451,11 @@ export class CodeSandboxService {
   public async executePython(
     userId: string,
     code: string,
-    options?: { mode?: CodeExecutionMode; timeoutMs?: number },
+    options?: {
+      mode?: CodeExecutionMode;
+      timeoutMs?: number;
+      allowUnsandboxedExecution?: boolean;
+    },
   ): Promise<CodeExecutionResult> {
     const mode: CodeExecutionMode =
       options?.mode === "compile" ? "compile" : "run";
@@ -445,6 +466,8 @@ export class CodeSandboxService {
         Number(options?.timeoutMs) || DEFAULT_PYTHON_TIMEOUT_MS,
       ),
     );
+    const capabilities = this.getPythonCapabilities();
+    const isolationTier = this.sandboxDriver.isolationTier;
 
     if (Buffer.byteLength(code, "utf8") > MAX_PYTHON_CODE_BYTES) {
       return {
@@ -458,8 +481,39 @@ export class CodeSandboxService {
         timedOut: false,
         truncated: false,
         durationMs: 0,
+        isolationTier,
+        sandboxCapabilities: capabilities,
         errorCode: "payload_too_large",
         errorMessage: "Python snippet exceeds 64 KB size cap",
+      };
+    }
+
+    // Fail-closed gate: `compile` validates AST syntax without running code;
+    // `run` executes arbitrary Python and requires OS isolation or explicit opt-in.
+    const hostUnsandboxedAllowed =
+      process.env["YCW_ALLOW_UNSANDBOXED_PYTHON"] === "true";
+    if (
+      mode === "run" &&
+      !capabilities.osIsolated &&
+      options?.allowUnsandboxedExecution !== true &&
+      !hostUnsandboxedAllowed
+    ) {
+      return {
+        ok: false,
+        language: "python",
+        mode,
+        exitCode: null,
+        stdout: "",
+        stderr: "",
+        compileOk: false,
+        timedOut: false,
+        truncated: false,
+        durationMs: 0,
+        isolationTier,
+        sandboxCapabilities: capabilities,
+        errorCode: "os_sandbox_unavailable",
+        errorMessage:
+          "OS-level filesystem/network isolation is unavailable on this host. Confirm unsandboxed host execution to run Python.",
       };
     }
 
@@ -476,6 +530,8 @@ export class CodeSandboxService {
         timedOut: false,
         truncated: false,
         durationMs: 0,
+        isolationTier,
+        sandboxCapabilities: capabilities,
         errorCode: "python_unavailable",
         errorMessage:
           "Python 3 (>= 3.9) interpreter was not found on this system.",
@@ -501,10 +557,9 @@ export class CodeSandboxService {
         timedOut: boolean;
         truncated: boolean;
       }>((resolve) => {
-        const child = spawn(
-          pythonSpec.command,
+        const spawnSpec = this.sandboxDriver.buildSpawnSpec(
+          pythonSpec,
           [
-            ...pythonSpec.prefixArgs,
             "-I",
             "-X",
             "utf8",
@@ -515,13 +570,15 @@ export class CodeSandboxService {
             mode,
             metaPath,
           ],
-          {
-            cwd: tmpDir,
-            env: buildSanitizedPythonEnv(tmpDir),
-            windowsHide: true,
-            stdio: ["pipe", "pipe", "pipe"],
-          },
+          tmpDir,
         );
+        const child = spawn(spawnSpec.command, spawnSpec.args, {
+          cwd: tmpDir,
+          env: buildSanitizedPythonEnv(tmpDir),
+          detached: process.platform !== "win32",
+          windowsHide: true,
+          stdio: ["pipe", "pipe", "pipe"],
+        });
 
         let stdoutLen = 0;
         let stderrLen = 0;
@@ -648,6 +705,8 @@ export class CodeSandboxService {
         durationMs,
         peakMemoryKb,
         pythonVersion: pythonSpec.version,
+        isolationTier,
+        sandboxCapabilities: capabilities,
       };
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});

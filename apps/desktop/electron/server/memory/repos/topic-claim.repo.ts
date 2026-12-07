@@ -189,6 +189,26 @@ export class TopicClaimRepository {
     return row ? mapClaimRow(row) : null;
   }
 
+  public getClaimsByIds(userId: string, claimIds: string[]): MemoryClaimDTO[] {
+    const uniqueIds = Array.from(new Set(claimIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return [];
+    const results: MemoryClaimDTO[] = [];
+    const chunkSize = 400;
+    for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+      const slice = uniqueIds.slice(i, i + chunkSize);
+      const placeholders = slice.map(() => "?").join(",");
+      const rows = this.db
+        .prepare(
+          `SELECT * FROM memory_claims WHERE user_id = ? AND id IN (${placeholders})`,
+        )
+        .all(userId, ...slice) as any[];
+      for (const r of rows) {
+        results.push(mapClaimRow(r));
+      }
+    }
+    return results;
+  }
+
   public getClaimByLegacyNeuronId(
     userId: string,
     neuronId: string,
