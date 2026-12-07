@@ -1,35 +1,21 @@
-import path from "node:path";
+import crypto from "node:crypto";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { IngestionBatchDTO } from "@vrm/platform-contracts";
 import { app } from "electron";
+import {
+  migrateLegacyDatabaseIfNeeded,
+  resolveDesktopDatabasePath,
+} from "../server/database-path.js";
+import { verifyRunningAuthServer } from "../server/health-check.js";
 import type { IngestGrantReader } from "./ingest-grant-registry.js";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 
 let embeddedAuthServer: import("node:http").Server | null = null;
 let embeddedServerDispose: (() => Promise<void>) | null = null;
 let embeddedDatabaseClose: (() => void) | null = null;
-
-async function verifyRunningAuthServer(port: number): Promise<boolean> {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2000);
-    const res = await fetch(`http://127.0.0.1:${port}/api/v1/health`, {
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (!res.ok) return false;
-    const data = (await res.json().catch(() => ({}))) as {
-      status?: string;
-      version?: string;
-    };
-    return (
-      Boolean(data) &&
-      data.status === "healthy" &&
-      typeof data.version === "string" &&
-      data.version.length > 0
-    );
-  } catch {
-    return false;
-  }
-}
 
 export async function startEmbeddedAuthServer(options?: {
   ingestGrantReader?: IngestGrantReader;
@@ -40,11 +26,37 @@ export async function startEmbeddedAuthServer(options?: {
       await import("../server/database.js");
     const { createManagedServer } = await import("../server/server.js");
     const { initMasterKey } = await import("../server/crypto.js");
-    await initMasterKey(app.getPath("userData")).catch((err) => {
+    const userDataDir = app.getPath("userData");
+    await initMasterKey(userDataDir).catch((err) => {
       console.warn("[Crypto] Master key init:", err.message);
     });
-    const db = getDatabase();
+
+    const explicitDbPath = process.env["DATABASE_PATH"];
+    const targetDbPath = resolveDesktopDatabasePath({
+      envDatabasePath: explicitDbPath,
+      userDataDir,
+      fallbackDir: resolve(__dirname, "../data"),
+    });
+    if (!explicitDbPath) {
+      const legacyMigration = migrateLegacyDatabaseIfNeeded({
+        targetDbPath,
+        legacyDbCandidates: [
+          resolve(__dirname, "../data/vrm.db"),
+          resolve(app.getAppPath(), "dist-electron/data/vrm.db"),
+          resolve(process.cwd(), "apps/desktop/dist-electron/data/vrm.db"),
+        ],
+      });
+      if (legacyMigration.migrated) {
+        console.log(
+          `[Desktop Auth Server] Migrated legacy SQLite database from ${legacyMigration.sourcePath} to ${legacyMigration.targetPath}`,
+        );
+      }
+      process.env["DATABASE_PATH"] = targetDbPath;
+    }
+
+    const db = getDatabase(targetDbPath);
     embeddedDatabaseClose = closeDatabase;
+    const instanceId = crypto.randomBytes(16).toString("hex");
     const desktopCorsOrigins = [
       "http://localhost:5173",
       "http://localhost:4173",
@@ -56,17 +68,18 @@ export async function startEmbeddedAuthServer(options?: {
       "https://vrm.app",
       "https://app.vrm.app",
     ];
-    const modelsDir = path.join(app.getPath("userData"), "models");
+    const modelsDir = join(userDataDir, "models");
     const managed = createManagedServer({
       db,
       corsOrigins: desktopCorsOrigins,
       ingestGrantReader: options?.ingestGrantReader,
       onIngestionProgress: options?.onIngestionProgress,
       modelsDir,
+      instanceId,
     });
     const server = managed.server;
     const port = parseInt(process.env["AUTH_PORT"] || "3000", 10);
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolveListen) => {
       server.listen(port, "127.0.0.1", () => {
         embeddedAuthServer = server;
         embeddedServerDispose = managed.dispose;
@@ -78,26 +91,28 @@ export async function startEmbeddedAuthServer(options?: {
         );
         // Warm Python AI sidecar in the background without blocking first window render
         void managed.runtimeLifecycle.gateway.getHealth().catch(() => {});
-        resolve();
+        resolveListen();
       });
       server.on("error", async (err: any) => {
         if (err.code === "EADDRINUSE") {
           console.log(
-            `[Desktop Auth Server] Port ${port} in use; verifying running instance...`,
+            `[Desktop Auth Server] Port ${port} in use; verifying instance identity...`,
           );
-          const isHealthy = await verifyRunningAuthServer(port);
-          if (isHealthy) {
+          const isOwnInstance = await verifyRunningAuthServer(port, instanceId);
+          if (isOwnInstance) {
             console.log(
-              `[Desktop Auth Server] Verified compatible running auth service on port ${port}`,
+              `[Desktop Auth Server] Verified matching instance on port ${port}`,
             );
             process.env["VITE_API_BASE_URL"] = `http://127.0.0.1:${port}`;
             await managed.dispose();
-            resolve();
+            closeDatabase();
+            embeddedDatabaseClose = null;
+            resolveListen();
             return;
           }
 
           console.warn(
-            `[Desktop Auth Server] Port ${port} is occupied by an incompatible process. Relocating to dynamic port...`,
+            `[Desktop Auth Server] Port ${port} is occupied by another process. Relocating to dynamic port...`,
           );
           await managed.dispose();
           const fallbackManaged = createManagedServer({
@@ -106,6 +121,7 @@ export async function startEmbeddedAuthServer(options?: {
             ingestGrantReader: options?.ingestGrantReader,
             onIngestionProgress: options?.onIngestionProgress,
             modelsDir,
+            instanceId,
           });
           const fallbackServer = fallbackManaged.server;
           fallbackServer.listen(0, "127.0.0.1", () => {
@@ -118,18 +134,27 @@ export async function startEmbeddedAuthServer(options?: {
             console.log(
               `[Desktop Auth Server] Relocated to dynamic port http://127.0.0.1:${fallbackPort}`,
             );
-            resolve();
+            void fallbackManaged.runtimeLifecycle.gateway
+              .getHealth()
+              .catch(() => {});
+            resolveListen();
           });
-          fallbackServer.on("error", (fallbackErr) => {
+          fallbackServer.on("error", async (fallbackErr) => {
             console.error(
               "[Desktop Auth Server] Dynamic port allocation failed:",
               fallbackErr,
             );
-            resolve();
+            await fallbackManaged.dispose();
+            closeDatabase();
+            embeddedDatabaseClose = null;
+            resolveListen();
           });
         } else {
           console.warn("[Desktop Auth Server] Start notice:", err);
-          resolve();
+          await managed.dispose();
+          closeDatabase();
+          embeddedDatabaseClose = null;
+          resolveListen();
         }
       });
     });
@@ -149,13 +174,19 @@ export function disposeEmbeddedAuthServer(): void {
   } else if (embeddedAuthServer) {
     try {
       embeddedAuthServer.close();
-    } catch {}
+    } catch (err) {
+      // Server may already be closed during Electron shutdown
+      console.warn("[Desktop Auth Server] Close during dispose:", err);
+    }
     embeddedAuthServer = null;
   }
   if (embeddedDatabaseClose) {
     try {
       embeddedDatabaseClose();
-    } catch {}
+    } catch (err) {
+      // Database handle may already be closed during shutdown
+      console.warn("[Desktop Auth Server] DB close during dispose:", err);
+    }
     embeddedDatabaseClose = null;
   }
 }

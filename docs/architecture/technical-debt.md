@@ -9,4 +9,4 @@ last_verified: 2026-11-29
 
 # Architecture Technical Debt
 
-Canonical tracking of repository and architectural technical debt is maintained in [`docs/discovery/technical-debt-register.md`](../discovery/technical-debt-register.md).
+Historical P01 technical debt snapshots are archived in [`docs/archive/2026-11-restructure/technical-debt-register.md`](../archive/2026-11-restructure/technical-debt-register.md). Current engineering quality thresholds and enforcement tools live in [`docs/engineering/CODE-STANDARDS.md`](../engineering/CODE-STANDARDS.md).

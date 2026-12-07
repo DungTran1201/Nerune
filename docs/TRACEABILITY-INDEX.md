@@ -46,6 +46,7 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `ADR-0013` | ADR-0013: Decoupled 5-Setting Learning & Usage Matrix and Hardened memory_recall | [`docs/architecture/decisions/ADR-0013-decoupled-five-setting-learning-and-usage-policy.md`](architecture/decisions/ADR-0013-decoupled-five-setting-learning-and-usage-policy.md) |
 | `ADR-0014` | ADR-0014: Hide vs 30-Day Soft Forget vs 12-Target Hard Forget & Signed Tombstones | [`docs/architecture/decisions/ADR-0014-soft-forget-hard-forget-and-signed-tombstones.md`](architecture/decisions/ADR-0014-soft-forget-hard-forget-and-signed-tombstones.md) |
 | `ADR-0015` | ADR-0015: Sole-Writer ChangeSetValidator, Untrusted Capsule Boundary & Admin Reconcile | [`docs/architecture/decisions/ADR-0015-validated-changeset-and-untrusted-capsule-security.md`](architecture/decisions/ADR-0015-validated-changeset-and-untrusted-capsule-security.md) |
+| `ADR-0016` | ADR-0016: Multimodal Document Ingestion, Capability-Grant Boundary & Dual Tombstones | [`docs/architecture/decisions/ADR-0016-multimodal-document-ingestion-and-grant-boundary.md`](architecture/decisions/ADR-0016-multimodal-document-ingestion-and-grant-boundary.md) |
 | `ADR-0017` | ADR-0017: Chat Code Sandbox Side Pane & Zero-Idle-RAM Execution Budget | [`docs/architecture/decisions/ADR-0017-chat-code-sandbox-and-memory-budget.md`](architecture/decisions/ADR-0017-chat-code-sandbox-and-memory-budget.md) |
 | `AI-AGENTS` | Agent Orchestration & Prompt Composition | [`docs/ai/agents/orchestration.md`](ai/agents/orchestration.md) |
 | `AI-CHAT-LIFECYCLE` | Chat, Streaming, Tool Calling & Runtime Lifecycle Sequences | [`docs/ai/runtime/CHAT-STREAMING-TOOL-LIFECYCLE.md`](ai/runtime/CHAT-STREAMING-TOOL-LIFECYCLE.md) |
@@ -68,16 +69,20 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `DATA-DICT` | SQLite Tables Data Dictionary | [`docs/data/data-dictionary.md`](data/data-dictionary.md) |
 | `DATA-INDEX` | Data Architecture Domain Index | [`docs/data/README.md`](data/README.md) |
 | `DATA-MIGRATIONS` | Schema Migration Strategy | [`docs/data/migrations.md`](data/migrations.md) |
+| `DEV-ADD-FEATURE` | Feature Extension Guide | [`docs/development/adding-a-feature.md`](development/adding-a-feature.md) |
+| `DEV-DEBUG-GUIDE` | Debugging Guide Across Electron, Control Plane, SQLite & Python | [`docs/development/debugging-guide.md`](development/debugging-guide.md) |
 | `DISC-DEP-INVENTORY` | Dependency & Runtime Boundary Inventory (P01) | [`docs/discovery/dependency-inventory.md`](discovery/dependency-inventory.md) |
-| `DISC-DOC-INVENTORY` | Documentation & Diagram Inventory (P01) | [`docs/discovery/documentation-inventory.md`](discovery/documentation-inventory.md) |
+| `DISC-DOC-INVENTORY` | Documentation & Diagram Inventory (Archived Nov-2026) | [`docs/archive/2026-11-restructure/documentation-inventory.md`](archive/2026-11-restructure/documentation-inventory.md) |
 | `DISC-FEAT-INV` | Feature Inventory & Verification Matrix — YourCustomWaifu | [`docs/discovery/feature-inventory.md`](discovery/feature-inventory.md) |
-| `DISC-FINAL-REPORT` | YourCustomWaifu — Repository Restructuring & Engineering Governance Final Report | [`docs/discovery/restructuring-final-report.md`](discovery/restructuring-final-report.md) |
-| `DISC-REPO-AUDIT` | Comprehensive Repository Audit (P01) | [`docs/discovery/repository-audit.md`](discovery/repository-audit.md) |
-| `DISC-RESTRUCTURE-PLAN` | Repository Restructuring & Engineering Governance Plan | [`docs/discovery/restructuring-plan.md`](discovery/restructuring-plan.md) |
-| `DISC-TECH-DEBT` | Technical Debt & Risk Register (P01) | [`docs/discovery/technical-debt-register.md`](discovery/technical-debt-register.md) |
+| `DISC-FINAL-REPORT` | Repository Restructuring & Engineering Governance Final Report (Archived) | [`docs/archive/2026-11-restructure/restructuring-final-report.md`](archive/2026-11-restructure/restructuring-final-report.md) |
+| `DISC-REPO-AUDIT` | Comprehensive Repository Audit (Archived Nov-2026) | [`docs/archive/2026-11-restructure/repository-audit.md`](archive/2026-11-restructure/repository-audit.md) |
+| `DISC-RESTRUCTURE-PLAN` | Repository Restructuring & Engineering Governance Plan (Archived) | [`docs/archive/2026-11-restructure/restructuring-plan.md`](archive/2026-11-restructure/restructuring-plan.md) |
+| `DISC-TECH-DEBT` | Technical Debt & Risk Register (Archived Nov-2026) | [`docs/archive/2026-11-restructure/technical-debt-register.md`](archive/2026-11-restructure/technical-debt-register.md) |
 | `DISCOVERY-INDEX` | Repository Discovery & Restructuring Index | [`docs/discovery/README.md`](discovery/README.md) |
 | `DOC-TRACE-MASTER` | Master ID & Cross-Reference Catalog (Docs, Diagrams, Features & Code) | [`docs/TRACEABILITY-INDEX.md`](TRACEABILITY-INDEX.md) |
 | `DOCS-HOME` | YourCustomWaifu Engineering Documentation Hub | [`docs/README.md`](README.md) |
+| `DOM-MEMORY-SYSTEM` | Autonomous Memory Engine — Internal Mechanisms & Data Flow | [`docs/domains/memory-system.md`](domains/memory-system.md) |
+| `ENG-CODE-STANDARDS` | Engineering Code Standards, Architecture Boundaries & Quality Thresholds | [`docs/engineering/CODE-STANDARDS.md`](engineering/CODE-STANDARDS.md) |
 | `ENG-GIT-GOV` | Development Lifecycle, GitHub Flow, Commit & PR Governance | [`docs/engineering/DEVELOPMENT-AND-GIT-GOVERNANCE.md`](engineering/DEVELOPMENT-AND-GIT-GOVERNANCE.md) |
 | `ENG-INDEX` | Engineering Standards & Governance Index | [`docs/engineering/README.md`](engineering/README.md) |
 | `FEAT-001` | F01 — Account and Security | [`docs/features/F01-account-security/SPEC.md`](features/F01-account-security/SPEC.md) |
@@ -97,6 +102,7 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `FEAT-010-WINDOW-LIFECYCLE` | Desktop Window Lifecycle Specification | [`docs/features/F10-avatar-stage/WINDOW-LIFECYCLE.md`](features/F10-avatar-stage/WINDOW-LIFECYCLE.md) |
 | `FEAT-011` | F11 — Application Settings and Diagnostics | [`docs/features/F11-settings-diagnostics/SPEC.md`](features/F11-settings-diagnostics/SPEC.md) |
 | `FEAT-INDEX` | Feature Specifications Index | [`docs/features/README.md`](features/README.md) |
+| `GUIDE-ONBOARDING` | Developer Onboarding Tour & System Mental Model | [`docs/getting-started/onboarding-tour.md`](getting-started/onboarding-tour.md) |
 | `MEM-ENGINE-INDEX` | Autonomous Companion Memory Engine — Architecture & Design Hub | [`docs/memory-engine/README.md`](memory-engine/README.md) |
 | `MEM-P00-REPO-AUDIT` | P00 Repository Audit | [`docs/memory-engine/p00-audit/REPOSITORY-AUDIT.md`](memory-engine/p00-audit/REPOSITORY-AUDIT.md) |
 | `MEM-P00-LEGACY-ASSESSMENT` | P00 Legacy Memory Assessment | [`docs/memory-engine/p00-audit/LEGACY-MEMORY-ASSESSMENT.md`](memory-engine/p00-audit/LEGACY-MEMORY-ASSESSMENT.md) |
@@ -125,17 +131,17 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `MEM-PLAN-P04-P12` | Autonomous Memory Engine P04–P12 Implementation Backlog | [`docs/planning/AUTONOMOUS-MEMORY-WORK-ITEMS.md`](planning/AUTONOMOUS-MEMORY-WORK-ITEMS.md) |
 | `OPS-DEV-GUIDE` | Local Development Guide | [`docs/operations/development-guide.md`](operations/development-guide.md) |
 | `OPS-INDEX` | Operations & Development Index | [`docs/operations/README.md`](operations/README.md) |
-| `OPS-LEGACY-DEV` | Development and Operations Runbook | [`docs/operations/legacy-dev-and-release.md`](operations/legacy-dev-and-release.md) |
+| `OPS-LEGACY-DEV` | Development and Operations Runbook (Archived) | [`docs/archive/legacy-specs/legacy-dev-and-release.md`](archive/legacy-specs/legacy-dev-and-release.md) |
 | `OPS-RUNTIME` | Runtime Lifecycle & Sidecar Management | [`docs/operations/runtime-management.md`](operations/runtime-management.md) |
 | `OPS-TROUBLESHOOT` | Troubleshooting Guide | [`docs/operations/troubleshooting.md`](operations/troubleshooting.md) |
 | `PLAN-INDEX` | Phase Planning, Work Items & Completion Reports Index | [`docs/planning/README.md`](planning/README.md) |
 | `PLAN-MEM-3D-OBSERVATORY` | Spatial 3D Memory Neural Graph & Liquid Glass Observatory — Upgrade Plan | [`docs/planning/SPATIAL-3D-MEMORY-OBSERVATORY-PLAN.md`](planning/SPATIAL-3D-MEMORY-OBSERVATORY-PLAN.md) |
-| `PLAN-P00-REPORT` | P00 Completion Report — Project Governance & Baseline | [`docs/planning/P00-COMPLETION-REPORT.md`](planning/P00-COMPLETION-REPORT.md) |
-| `PLAN-P01-REPORT` | P01 Completion Report — Product Scope & Neural Memory Requirements | [`docs/planning/P01-COMPLETION-REPORT.md`](planning/P01-COMPLETION-REPORT.md) |
-| `PLAN-P02-REPORT` | P02 Completion Report — System Architecture, ADRs, Schemas & Diagrams | [`docs/planning/P02-COMPLETION-REPORT.md`](planning/P02-COMPLETION-REPORT.md) |
-| `PLAN-P03-REPORT` | P03 Completion Report — Core Memory Foundation | [`docs/planning/P03-COMPLETION-REPORT.md`](planning/P03-COMPLETION-REPORT.md) |
-| `PLAN-P04-REPORT` | P04 Completion Report — Neural Memory Graph Features & UI (`F-MEM-01..06`) | [`docs/planning/P04-COMPLETION-REPORT.md`](planning/P04-COMPLETION-REPORT.md) |
-| `PLAN-P05-REPORT` | P05 Completion Report — Quality, Security, Benchmarks, Recovery & `0.5.0` RC | [`docs/planning/P05-COMPLETION-REPORT.md`](planning/P05-COMPLETION-REPORT.md) |
+| `PLAN-P00-REPORT` | P00 Completion Report (Archived) | [`docs/archive/phase-reports/P00-COMPLETION-REPORT.md`](archive/phase-reports/P00-COMPLETION-REPORT.md) |
+| `PLAN-P01-REPORT` | P01 Completion Report (Archived) | [`docs/archive/phase-reports/P01-COMPLETION-REPORT.md`](archive/phase-reports/P01-COMPLETION-REPORT.md) |
+| `PLAN-P02-REPORT` | P02 Completion Report (Archived) | [`docs/archive/phase-reports/P02-COMPLETION-REPORT.md`](archive/phase-reports/P02-COMPLETION-REPORT.md) |
+| `PLAN-P03-REPORT` | P03 Completion Report (Archived) | [`docs/archive/phase-reports/P03-COMPLETION-REPORT.md`](archive/phase-reports/P03-COMPLETION-REPORT.md) |
+| `PLAN-P04-REPORT` | P04 Completion Report (Archived) | [`docs/archive/phase-reports/P04-COMPLETION-REPORT.md`](archive/phase-reports/P04-COMPLETION-REPORT.md) |
+| `PLAN-P05-REPORT` | P05 Completion Report (Archived) | [`docs/archive/phase-reports/P05-COMPLETION-REPORT.md`](archive/phase-reports/P05-COMPLETION-REPORT.md) |
 | `PLAN-WORK-ITEMS` | Master Work Items Catalog (P00–P05) | [`docs/planning/WORK-ITEMS-CATALOG.md`](planning/WORK-ITEMS-CATALOG.md) |
 | `PROD-INDEX` | Product Domain Index | [`docs/product/README.md`](product/README.md) |
 | `PROD-ROADMAP` | Product & Architecture Roadmap | [`docs/product/product-roadmap.md`](product/product-roadmap.md) |
@@ -143,7 +149,7 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `PROD-VISION` | Product Vision | [`docs/product/product-vision.md`](product/product-vision.md) |
 | `QA-AI-EVAL` | F12 — Integration, Evaluation and Release | [`docs/quality/ai-evaluation-testing.md`](quality/ai-evaluation-testing.md) |
 | `QA-BENCHMARK-PLAN` | AI Runtime Test Plan & Performance Evaluation | [`docs/quality/reports/AI-RUNTIME-TEST-AND-BENCHMARK-PLAN.md`](quality/reports/AI-RUNTIME-TEST-AND-BENCHMARK-PLAN.md) |
-| `QA-LEGACY-GATES` | Quality Gates and Testing Strategy | [`docs/quality/legacy-quality-gates.md`](quality/legacy-quality-gates.md) |
+| `QA-LEGACY-GATES` | Quality Gates and Testing Strategy (Archived) | [`docs/archive/legacy-specs/legacy-quality-gates.md`](archive/legacy-specs/legacy-quality-gates.md) |
 | `QA-TEST-TAXONOMY` | Test Taxonomy & Verification Matrix | [`docs/quality/TEST-TAXONOMY.md`](quality/TEST-TAXONOMY.md) |
 | `QUAL-INDEX` | Quality Assurance & Testing Index | [`docs/quality/README.md`](quality/README.md) |
 | `QUAL-STRAT` | Engineering Quality Gates Strategy | [`docs/quality/quality-strategy.md`](quality/quality-strategy.md) |
@@ -154,10 +160,10 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `REL-GOVERNANCE` | Development Lifecycle, GitHub Flow & Release Governance | [`docs/engineering/DEVELOPMENT-AND-GIT-GOVERNANCE.md`](engineering/DEVELOPMENT-AND-GIT-GOVERNANCE.md) |
 | `REL-INDEX` | Operations & Development Index | [`docs/operations/README.md`](operations/README.md) |
 | `REL-PACK` | Component & Runtime Deployment Packaging | [`docs/architecture/system/COMPONENT-AND-DEPLOYMENT.md`](architecture/system/COMPONENT-AND-DEPLOYMENT.md) |
-| `REL-STRAT` | Development and Operations Runbook | [`docs/operations/legacy-dev-and-release.md`](operations/legacy-dev-and-release.md) |
+| `REL-STRAT` | Development and Operations Runbook (Archived) | [`docs/archive/legacy-specs/legacy-dev-and-release.md`](archive/legacy-specs/legacy-dev-and-release.md) |
 | `REQ-BRD-001` | Business Requirements Document | [`docs/requirements/system/BRD.md`](requirements/system/BRD.md) |
 | `REQ-INDEX` | Requirements Domain Index | [`docs/requirements/README.md`](requirements/README.md) |
-| `REQ-LEGACY-SYS` | System Requirements Specification | [`docs/requirements/system/legacy-system-requirements.md`](requirements/system/legacy-system-requirements.md) |
+| `REQ-LEGACY-SYS` | System Requirements Specification (Archived) | [`docs/archive/legacy-specs/legacy-system-requirements.md`](archive/legacy-specs/legacy-system-requirements.md) |
 | `REQ-NFR-001` | Non-Functional Requirements | [`docs/requirements/system/NFR.md`](requirements/system/NFR.md) |
 | `REQ-SRS-001` | System Requirements Specification | [`docs/requirements/system/SRS.md`](requirements/system/SRS.md) |
 | `REQ-TRACE-001` | Cross-Functional Traceability Matrix | [`docs/requirements/traceability/requirements-traceability.md`](requirements/traceability/requirements-traceability.md) |

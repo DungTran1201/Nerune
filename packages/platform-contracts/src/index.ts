@@ -535,11 +535,23 @@ export interface CodePreviewCreateResponse {
   expiresAt: string;
 }
 
+export type PythonSandboxIsolationTier =
+  "os_sandbox" | "unsandboxed_host_limits";
+
+export interface PythonSandboxCapabilities {
+  osIsolated: boolean;
+  fsIsolated: boolean;
+  netIsolated: boolean;
+  memoryLimitEnforced: boolean;
+  driverName: string;
+}
+
 export interface CodeExecutionRequest {
   language: "python";
   code: string;
   mode?: CodeExecutionMode;
   timeoutMs?: number;
+  allowUnsandboxedExecution?: boolean;
 }
 
 export interface CodeExecutionResult {
@@ -555,6 +567,8 @@ export interface CodeExecutionResult {
   durationMs: number;
   peakMemoryKb?: number;
   pythonVersion?: string;
+  isolationTier?: PythonSandboxIsolationTier;
+  sandboxCapabilities?: PythonSandboxCapabilities;
   errorCode?: string;
   errorMessage?: string;
 }

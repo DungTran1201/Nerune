@@ -90,11 +90,15 @@ export async function handleCodeSandboxRoutes(
         code,
       );
       sendJson(200, created, rateHeaders);
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const errObj =
+        err && typeof err === "object"
+          ? (err as { status?: number; code?: string; message?: string })
+          : {};
       sendError(
-        err?.status || 400,
-        err?.code || "invalid_code_preview",
-        err?.message || "Failed to create code preview",
+        errObj.status || 400,
+        errObj.code || "invalid_code_preview",
+        errObj.message || "Failed to create code preview",
       );
     }
     return true;
@@ -118,6 +122,7 @@ export async function handleCodeSandboxRoutes(
     const mode: CodeExecutionMode = body.mode === "compile" ? "compile" : "run";
     const timeoutMs =
       typeof body.timeoutMs === "number" ? body.timeoutMs : undefined;
+    const allowUnsandboxedExecution = body.allowUnsandboxedExecution === true;
 
     if (rawLang !== "python" && rawLang !== "py") {
       sendError(
@@ -135,7 +140,12 @@ export async function handleCodeSandboxRoutes(
     const result = await sandbox.executePython(userId, code, {
       mode,
       timeoutMs,
+      allowUnsandboxedExecution,
     });
+    if (result.errorCode === "os_sandbox_unavailable") {
+      sendJson(403, result, rateHeaders);
+      return true;
+    }
     if (result.errorCode === "python_unavailable") {
       sendJson(503, result, rateHeaders);
       return true;

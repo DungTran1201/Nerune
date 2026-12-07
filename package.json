@@ -12,12 +12,13 @@
     "typecheck": "pnpm --filter @vrm/desktop typecheck",
     "lint": "prettier --check \"apps/**/*.{ts,vue,json}\" \"packages/**/*.{ts,vue,json}\" \"schemas/**/*.json\"",
     "lint:fix": "prettier --write \"apps/**/*.{ts,vue,json}\" \"packages/**/*.{ts,vue,json}\" \"schemas/**/*.json\"",
-    "test": "vitest run",
+    "test": "pnpm --filter @vrm/desktop build:packages && vitest run",
     "test:watch": "vitest",
     "test:smoke": "pnpm --filter @vrm/desktop test:smoke",
     "test:guest": "pnpm --filter @vrm/desktop test:guest",
     "package": "pnpm --filter @vrm/desktop package",
-    "validate:governance": "node scripts/governance/run.mjs"
+    "validate:governance": "node scripts/governance/run.mjs",
+    "quality:check": "node scripts/governance/check_code_thresholds.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.13.4",

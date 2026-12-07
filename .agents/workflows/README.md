@@ -13,3 +13,5 @@ Standard execution playbooks and governance matrices for multi-role engineering 
   - [RACI-MATRIX.md](RACI-MATRIX.md)
   - [DEFINITION-OF-READY-AND-DONE.md](DEFINITION-OF-READY-AND-DONE.md)
   - [HANDOFF-PROTOCOL.md](HANDOFF-PROTOCOL.md)
+- **Tooling Workflows**:
+  - [graphify.md](graphify.md)

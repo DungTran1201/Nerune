@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { withImmediateTx } from "../../db-tx.js";
 import type {
   ClaimChangeOpDTO,
   ClaimSynapseRelType,
@@ -445,8 +446,7 @@ export class ChangeSetValidator {
     const statementHashToClaimId = new Map<string, string>();
     const now = new Date().toISOString();
 
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+    withImmediateTx(this.db, () => {
       for (let i = 0; i < plan.acceptedOps.length; i++) {
         const item = plan.acceptedOps[i]!;
         const perOpIdem = `${plan.idempotencyKey}#${i}`;
@@ -564,12 +564,7 @@ export class ChangeSetValidator {
           }),
         );
       }
-
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
+    });
 
     return {
       changesetId: plan.changesetId,

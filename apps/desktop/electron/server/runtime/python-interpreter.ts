@@ -52,7 +52,7 @@ function probePythonVersion(
         "-c",
         "import sys, pydantic, httpx; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')",
       ],
-      { timeout: 5000, windowsHide: true },
+      { timeout: 15000, windowsHide: true },
       (err, stdout) => {
         if (err) {
           resolve(null);
@@ -126,6 +126,5 @@ export async function resolvePythonRuntimeSpec(): Promise<PythonCommandSpec | nu
       return spec;
     }
   }
-  cachedResolution = { key: cacheKey, spec: null };
   return null;
 }

@@ -9,10 +9,14 @@ last_verified: 2026-11-29
 
 # YourCustomWaifu Engineering Documentation
 
-Welcome to the canonical documentation hub for **YourCustomWaifu** — organized by Software Development Lifecycle domain with zero external machine-local links.
+Welcome to the canonical documentation hub for **YourCustomWaifu** — organized around system mechanisms, runtime boundaries, and single-source contracts (`packages/` & `schemas/`).
+
+> **Start Here (New Developers):** Read [`Onboarding Tour`](getting-started/onboarding-tour.md) -> [`Local Dev Guide`](operations/development-guide.md) -> [`Code Standards`](engineering/CODE-STANDARDS.md) -> [`Adding a Feature`](development/adding-a-feature.md) -> [`Debugging Guide`](development/debugging-guide.md).
 
 | Domain | Path | Scope |
 |---|---|---|
+| **Onboarding & Dev Guides** | [`getting-started/`](getting-started/onboarding-tour.md) & [`development/`](development/adding-a-feature.md) | System mental model, extension checklist, debugging guide |
+| **Domain Mechanisms** | [`domains/memory-system.md`](domains/memory-system.md) | Mechanism-first deep dives (Autonomous Memory, retrieval, recovery) |
 | **Product** | [`product/`](product/README.md) | Vision, desktop-only scope, roadmap |
 | **Discovery & Audits** | [`discovery/`](discovery/README.md) | Repository audit, doc/dependency inventories, technical debt, restructuring plan |
 | **Requirements** | [`requirements/`](requirements/README.md) | BRD, SRS, NFR, and end-to-end traceability matrix |
@@ -25,7 +29,7 @@ Welcome to the canonical documentation hub for **YourCustomWaifu** — organized
 | **Security** | [`security/`](security/README.md) | Electron hardening, threat model, vault controls, OpenAPI 3.1 auth spec |
 | **Quality & Benchmarks** | [`quality/`](quality/README.md) | Quality gates, test plans, AI evaluation, real sidecar benchmarks |
 | **Operations** | [`operations/`](operations/README.md) | Development guide, runtime management, troubleshooting |
-| **Release** | [`operations/legacy-dev-and-release.md`](operations/legacy-dev-and-release.md) | Release lifecycle, packaging, desktop runbooks ([workflow](../.agents/workflows/release-lifecycle.md)) |
+| **Release** | [`.agents/workflows/release-lifecycle.md`](../.agents/workflows/release-lifecycle.md) | Release lifecycle, packaging, desktop runbooks |
 | **Diagrams** | [`../diagrams/`](../diagrams/README.md) | All system/desktop/AI/security diagrams in Mermaid Markdown |
 | **Archive** | [`archive/`](archive/README.md) | Preserved historical audits and superseded Web+Desktop reset docs |
 | **Master ID & Traceability Index (`DOC-TRACE-MASTER`)** | [`TRACEABILITY-INDEX.md`](TRACEABILITY-INDEX.md) | 1:1 lookup between Feature IDs, Doc IDs, Diagram IDs, Code & Tests |

@@ -14,7 +14,8 @@ Houses Work Item specifications, phase gate completion reports (`P00`–`P05`), 
 
 ## Contents & Naming Rules
 - [`WORK-ITEMS-CATALOG.md`](WORK-ITEMS-CATALOG.md) (`PLAN-WORK-ITEMS`): Canonical Work Item specifications and lifecycle status (`GOV-*`, `REQ-*`, `ARC-*`, `DATA-*`, `MEM-*`, `UI-*`, `SEC-*`, `QA-*`, `OPS-*`, `REL-*`).
-- `P0X-COMPLETION-REPORT.md` (`PLAN-P0X-REPORT`): Mandatory phase-gate completion and audit reports with verified command evidence.
+- [`AUTONOMOUS-MEMORY-IMPLEMENTATION-PLAN.md`](AUTONOMOUS-MEMORY-IMPLEMENTATION-PLAN.md) & [`AUTONOMOUS-MEMORY-WORK-ITEMS.md`](AUTONOMOUS-MEMORY-WORK-ITEMS.md): Memory Engine P04–P12 backlog.
+- **Archived Phase Gate Reports (`docs/archive/phase-reports/`):** `P00` through `P05` completion reports preserved for audit traceability.
 
 ## Agent Responsibilities
 - Update Work Item status (`BACKLOG → ANALYSIS → READY → IN_PROGRESS → REVIEW → VERIFICATION → DONE`) only with observed test/build evidence.

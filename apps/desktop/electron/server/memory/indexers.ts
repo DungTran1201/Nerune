@@ -11,6 +11,32 @@ export const DEFAULT_EMBEDDING_DIMENSIONS = 128;
 export const DEFAULT_EMBEDDING_MODEL = "ycw-hashed-ngram-128d-v1";
 
 /**
+ * Pluggable embedding strategy interface so lightweight deterministic hashing
+ * can coexist with future local ONNX or remote semantic embedding models
+ * without changing retrieval or outbox callers.
+ */
+export interface EmbeddingProvider {
+  readonly id: string;
+  readonly dimensions: number;
+  embed(text: string): number[];
+}
+
+export class HashedNgramEmbeddingProvider implements EmbeddingProvider {
+  public readonly id = DEFAULT_EMBEDDING_MODEL;
+
+  constructor(
+    public readonly dimensions: number = DEFAULT_EMBEDDING_DIMENSIONS,
+  ) {}
+
+  public embed(text: string): number[] {
+    return computeDeterministicEmbedding(text, this.dimensions);
+  }
+}
+
+export const defaultEmbeddingProvider: EmbeddingProvider =
+  new HashedNgramEmbeddingProvider();
+
+/**
  * Deterministic L2-normalized hashed word + character-3gram vector.
  * Runs 100% locally in <0.2ms, works offline without network calls,
  * and can always be rebuilt deterministically from `memory_neurons.content`.
