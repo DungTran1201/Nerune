@@ -210,3 +210,40 @@ export function sanitizeModelParameters(
   }
   return out;
 }
+
+export interface QuotaThresholdBounds {
+  dailyTokenLimit: number | null;
+  monthlyTokenLimit: number | null;
+  dailyRequestLimit: number | null;
+  warningThresholdPct: number;
+}
+
+export const DEFAULT_QUOTA_WARNING_THRESHOLD_PCT = 80;
+
+export function sanitizeQuotaThresholds(
+  raw: Partial<QuotaThresholdBounds> | null | undefined,
+): QuotaThresholdBounds {
+  const clampPositiveOrNull = (val: unknown, max: number): number | null => {
+    if (val === null || val === undefined || val === "") return null;
+    if (typeof val !== "number" || !Number.isFinite(val) || val <= 0) {
+      return null;
+    }
+    return Math.min(max, Math.max(1, Math.round(val)));
+  };
+
+  const thresholdRaw = raw?.warningThresholdPct;
+  const warningThresholdPct =
+    typeof thresholdRaw === "number" && Number.isFinite(thresholdRaw)
+      ? Math.min(99, Math.max(50, Math.round(thresholdRaw)))
+      : DEFAULT_QUOTA_WARNING_THRESHOLD_PCT;
+
+  return {
+    dailyTokenLimit: clampPositiveOrNull(raw?.dailyTokenLimit, 1_000_000_000),
+    monthlyTokenLimit: clampPositiveOrNull(
+      raw?.monthlyTokenLimit,
+      10_000_000_000,
+    ),
+    dailyRequestLimit: clampPositiveOrNull(raw?.dailyRequestLimit, 1_000_000),
+    warningThresholdPct,
+  };
+}

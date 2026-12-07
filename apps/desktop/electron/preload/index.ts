@@ -186,6 +186,10 @@ const desktopAPI: DesktopAPI = {
       };
     },
   },
+  vision: {
+    pickOnnxModel: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.VISION_PICK_ONNX_MODEL),
+  },
 };
 
 contextBridge.exposeInMainWorld("desktopAPI", desktopAPI);

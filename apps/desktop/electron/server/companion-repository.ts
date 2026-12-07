@@ -1454,6 +1454,7 @@ export class CompanionRepository {
       content: string;
       agentId?: string;
       status?: ChatMessage["status"];
+      tokenCount?: number;
       attachments?: ChatAttachment[];
       id?: string;
       timestamp?: string;
@@ -1476,8 +1477,8 @@ export class CompanionRepository {
 
     this.db
       .prepare(
-        `INSERT INTO chat_messages (id, conversation_id, user_id, agent_id, role, content, status, attachments_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO chat_messages (id, conversation_id, user_id, agent_id, role, content, status, token_count, attachments_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -1487,6 +1488,10 @@ export class CompanionRepository {
         message.role,
         message.content,
         message.status || "complete",
+        typeof message.tokenCount === "number" &&
+          Number.isFinite(message.tokenCount)
+          ? Math.max(0, Math.round(message.tokenCount))
+          : null,
         attachmentsJson,
         now,
       );

@@ -18,6 +18,20 @@ export function isIsolatedCodePreviewRequest(
   return CODE_PREVIEW_URL_RE.test(url);
 }
 
+function isTrustedLocalAppOrigin(originUrl: string): boolean {
+  if (!originUrl) return false;
+  try {
+    const parsed = new URL(originUrl);
+    return (
+      parsed.protocol === "file:" ||
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1"
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function configureSessionSecurity(): void {
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     const csp = isIsolatedCodePreviewRequest(details.url, details.resourceType)
@@ -30,6 +44,25 @@ export function configureSessionSecurity(): void {
       },
     });
   });
+
+  session.defaultSession.setPermissionCheckHandler(
+    (_webContents, permission, requestingOrigin) => {
+      if (permission === "media") {
+        return isTrustedLocalAppOrigin(requestingOrigin);
+      }
+      return false;
+    },
+  );
+
+  session.defaultSession.setPermissionRequestHandler(
+    (webContents, permission, callback) => {
+      if (permission === "media" && isTrustedLocalAppOrigin(webContents.getURL())) {
+        callback(true);
+        return;
+      }
+      callback(false);
+    },
+  );
 }
 
 export function enforceWindowSecurity(mainWindow: BrowserWindow): void {

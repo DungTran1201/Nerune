@@ -226,14 +226,12 @@ describe("Account & Personal Profile Dual-Role UI", () => {
     expect(wrapper.find(".account-avatar-img").exists()).toBe(true);
     expect(wrapper.find(".account-nick").text()).toContain("@Kira");
     expect(wrapper.find("#nav-tab-profile").text()).toContain(
-      "Personal Profile",
+      "Account & Profile",
     );
-    expect(wrapper.find("#nav-tab-security").text()).toContain(
-      "Account & Security",
-    );
+    expect(wrapper.find("#nav-tab-security").exists()).toBe(false);
   });
 
-  it("shows Personal Profile instead of AI Connections in the compact Edge Notch", () => {
+  it("includes Settings, Model Manager, Capabilities, and Account & Profile in the compact Edge Notch without changing notch width", () => {
     const store = useAppStore();
     store.state.menubarDock = "top";
 
@@ -245,8 +243,10 @@ describe("Account & Personal Profile Dual-Role UI", () => {
     expect(notch.exists()).toBe(true);
     expect(notch.find("#nav-tab-profile").exists()).toBe(true);
     expect(notch.find("#nav-tab-profile").attributes("aria-label")).toBe(
-      "Personal Profile",
+      "Account & Profile",
     );
-    expect(notch.find("#nav-tab-connections").exists()).toBe(false);
+    expect(notch.find("#nav-tab-connections").exists()).toBe(true);
+    expect(notch.find("#nav-tab-settings").exists()).toBe(true);
+    expect(notch.find("#nav-tab-capabilities").exists()).toBe(true);
   });
 });

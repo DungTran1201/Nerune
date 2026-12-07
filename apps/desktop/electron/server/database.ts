@@ -673,6 +673,146 @@ export function initSchema(
   if (!appliedVersions.has(9)) {
     runMigration009(db);
   }
+
+  // Migration 010: Model Usage Telemetry & Quota Limits
+  if (!appliedVersions.has(10)) {
+    runMigration010(db);
+  }
+
+  // Migration 011: Agent Vision (YOLO ONNX Models, Per-Model Configs & Evaluation History)
+  if (!appliedVersions.has(11)) {
+    runMigration011(db);
+  }
+}
+
+function runMigration011(db: DatabaseSync): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS vision_models (
+        id TEXT PRIMARY KEY,
+        display_name TEXT NOT NULL,
+        family TEXT NOT NULL,
+        task TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        download_url TEXT,
+        local_path TEXT,
+        size_bytes INTEGER NOT NULL DEFAULT 0,
+        downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+        sha256 TEXT,
+        status TEXT NOT NULL DEFAULT 'not_downloaded',
+        is_custom INTEGER NOT NULL DEFAULT 0,
+        error_message TEXT,
+        installed_at TEXT,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS vision_model_configs (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        parameters_json TEXT NOT NULL DEFAULT '{}',
+        is_active INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        UNIQUE(user_id, model_id),
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_vision_model_configs_user
+        ON vision_model_configs(user_id, is_active);
+
+      CREATE TABLE IF NOT EXISTS vision_eval_runs (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        task TEXT NOT NULL,
+        frames_processed INTEGER NOT NULL DEFAULT 0,
+        dropped_frames INTEGER NOT NULL DEFAULT 0,
+        avg_fps REAL NOT NULL DEFAULT 0,
+        avg_latency_ms REAL NOT NULL DEFAULT 0,
+        p95_latency_ms REAL NOT NULL DEFAULT 0,
+        avg_confidence REAL NOT NULL DEFAULT 0,
+        avg_detections REAL NOT NULL DEFAULT 0,
+        peak_rss_mb REAL NOT NULL DEFAULT 0,
+        started_at TEXT NOT NULL,
+        ended_at TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_vision_eval_runs_user_time
+        ON vision_eval_runs(user_id, ended_at DESC);
+    `);
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(11, "011_agent_vision", new Date().toISOString());
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+function runMigration010(db: DatabaseSync): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS model_usage_logs (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        conversation_id TEXT,
+        request_id TEXT NOT NULL,
+        prompt_tokens INTEGER NOT NULL DEFAULT 0,
+        completion_tokens INTEGER NOT NULL DEFAULT 0,
+        total_tokens INTEGER NOT NULL DEFAULT 0,
+        latency_ms INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'success',
+        fallback_from_provider TEXT,
+        fallback_from_model TEXT,
+        error_code TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_model_usage_logs_user_time
+        ON model_usage_logs(user_id, created_at DESC);
+
+      CREATE INDEX IF NOT EXISTS idx_model_usage_logs_provider_model
+        ON model_usage_logs(user_id, provider, model_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS user_model_quotas (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model_id TEXT NOT NULL DEFAULT '*',
+        daily_token_limit INTEGER,
+        monthly_token_limit INTEGER,
+        daily_request_limit INTEGER,
+        warning_threshold_pct INTEGER NOT NULL DEFAULT 80,
+        last_rate_limited_at TEXT,
+        cooldown_until TEXT,
+        last_quota_error TEXT,
+        updated_at TEXT NOT NULL,
+        UNIQUE(user_id, provider, model_id),
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_user_model_quotas_user
+        ON user_model_quotas(user_id);
+    `);
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(10, "010_model_usage_and_quotas", new Date().toISOString());
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 function runMigration009(db: DatabaseSync): void {

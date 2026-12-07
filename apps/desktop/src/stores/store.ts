@@ -23,6 +23,9 @@ import type {
   ModelConfigEntry,
   ModelManagerPreferences,
   ModelParameters,
+  ModelQuotaLimitConfig,
+  ModelUsageDashboardSnapshot,
+  UsageTimeWindow,
   LocalModelId,
   LocalModelItem,
   HardwareEvaluationReport,
@@ -55,6 +58,13 @@ import type {
   CodePreviewCreateResponse,
   CodeExecutionRequest,
   CodeExecutionResult,
+  VisionDashboardSnapshot,
+  VisionInferenceResult,
+  VisionModelCatalogItem,
+  VisionModelParameters,
+  VisionRuntimeLoadResult,
+  VisionRuntimeUnloadResult,
+  VisionTaskType,
 } from "@vrm/platform-contracts";
 import {
   DEFAULT_SETTINGS,
@@ -63,6 +73,8 @@ import {
   DEFAULT_MODEL_PARAMETERS,
   LOCAL_QWEN3_MODELS,
   sanitizeModelParameters,
+  CURATED_YOLO_VISION_MODELS,
+  sanitizeVisionModelParameters,
 } from "@vrm/shared";
 import {
   detectPlatform,
@@ -77,6 +89,7 @@ export type NavigationTab =
   | "skills"
   | "rules"
   | "tools"
+  | "vision"
   | "connections"
   | "memory"
   | "avatar"
@@ -129,6 +142,18 @@ export interface AppState {
   modelManagerLoading: boolean;
   modelManagerError: string | null;
   lastFallbackNotice: string | null;
+  modelUsageDashboard: ModelUsageDashboardSnapshot | null;
+  modelUsageWindow: UsageTimeWindow;
+  modelUsageLoading: boolean;
+  modelUsageError: string | null;
+  // Agent Vision state (isolated from chat)
+  visionModels: VisionModelCatalogItem[];
+  visionActiveModelId: string | null;
+  visionLoadedModelId: string | null;
+  visionDashboard: VisionDashboardSnapshot | null;
+  visionLastResult: VisionInferenceResult | null;
+  visionLoading: boolean;
+  visionError: string | null;
   // Read-Only Autonomous Memory Observatory state (AMEM-10)
   memoryOverview: MemoryOverviewResponseDTO | null;
   memoryTopics: TopicWithClaimsDTO[];
@@ -405,6 +430,43 @@ const state = reactive<AppState>({
   modelManagerLoading: false,
   modelManagerError: null,
   lastFallbackNotice: null,
+  modelUsageDashboard: null,
+  modelUsageWindow: "24h",
+  modelUsageLoading: false,
+  modelUsageError: null,
+  visionModels: CURATED_YOLO_VISION_MODELS.map((spec) => ({
+    id: spec.id,
+    displayName: spec.displayName,
+    family: spec.family,
+    task: spec.task,
+    fileName: spec.fileName,
+    downloadUrl: spec.downloadUrl,
+    sizeBytes: spec.sizeBytes,
+    downloadedBytes: 0,
+    percent: 0,
+    localPath: null,
+    status: "not_downloaded",
+    isCustom: false,
+    isLoaded: false,
+    updatedAt: new Date().toISOString(),
+    requirements: { ...spec.requirements },
+    defaultParameters: { ...spec.defaultParameters },
+    activeParameters: { ...spec.defaultParameters },
+    eligibility: {
+      modelId: spec.id,
+      eligible: false,
+      tier: "incompatible",
+      estimatedFps: 0,
+      blockingReasons: ["Hardware evaluation pending"],
+      warnings: [],
+    },
+  })),
+  visionActiveModelId: CURATED_YOLO_VISION_MODELS[0]?.id ?? null,
+  visionLoadedModelId: null,
+  visionDashboard: null,
+  visionLastResult: null,
+  visionLoading: false,
+  visionError: null,
   conversations: [
     {
       id: "conv_default",
@@ -604,7 +666,9 @@ export function useAppStore() {
   );
 
   function setTab(tab: NavigationTab) {
-    state.currentTab = tab;
+    const normalizedTab: NavigationTab =
+      tab === "secrets" ? "connections" : tab;
+    state.currentTab = normalizedTab;
     state.authError = null;
     state.authNotice = null;
     if (
@@ -613,7 +677,7 @@ export function useAppStore() {
       typeof window.desktopAPI?.workspace?.navigateTab === "function" &&
       (state.isAuthenticated || state.isGuest)
     ) {
-      window.desktopAPI.workspace.navigateTab(tab).catch(() => {});
+      window.desktopAPI.workspace.navigateTab(normalizedTab).catch(() => {});
     }
   }
 
@@ -636,7 +700,9 @@ export function useAppStore() {
           isRemoteSessionActive ||
           wasSessionActive !== isRemoteSessionActive)
       ) {
-        state.currentTab = remote.currentTab as NavigationTab;
+        state.currentTab = (
+          remote.currentTab === "secrets" ? "connections" : remote.currentTab
+        ) as NavigationTab;
       }
 
       if (
@@ -2112,6 +2178,9 @@ export function useAppStore() {
                 state.pendingToolConfirmations = data.pendingConfirmations;
               }
               void applyToolStageReactions(data.toolExecutions);
+              if (state.isAuthenticated && !state.isGuest) {
+                void fetchModelUsageDashboard(state.modelUsageWindow, true);
+              }
             } else if (ev === "error") {
               throw new Error(data?.message || "Streaming generation failed");
             }
@@ -2155,6 +2224,9 @@ export function useAppStore() {
           state.pendingToolConfirmations = jsonRes.pendingConfirmations;
         }
         await applyToolStageReactions(jsonRes?.toolExecutions);
+        if (state.isAuthenticated && !state.isGuest) {
+          void fetchModelUsageDashboard(state.modelUsageWindow, true);
+        }
       } else {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.message || `API Error (${res.status})`);
@@ -2175,6 +2247,9 @@ export function useAppStore() {
         state.messages.splice(idx, 1);
       }
       state.chatError = err.message || "Failed to generate response";
+      if (state.isAuthenticated && !state.isGuest) {
+        void fetchModelUsageDashboard(state.modelUsageWindow, true);
+      }
       state.messages.push({
         id: `msg_err_${Date.now()}`,
         conversationId: currentConvId,
@@ -2571,6 +2646,9 @@ export function useAppStore() {
       if (Array.isArray(res?.connections) && res.connections.length > 0) {
         state.modelConnections = res.connections;
       }
+      if (Array.isArray(res?.secrets)) {
+        state.secrets = res.secrets;
+      }
       if (Array.isArray(res?.modelConfigs)) {
         state.modelConfigs = res.modelConfigs;
       }
@@ -2587,6 +2665,7 @@ export function useAppStore() {
         await evaluateHardware();
       }
       scheduleLocalDownloadPoll();
+      void fetchModelUsageDashboard(state.modelUsageWindow, true);
       return res;
     } catch (err: any) {
       state.modelManagerError =
@@ -2793,6 +2872,348 @@ export function useAppStore() {
     }
   }
 
+  async function fetchModelUsageDashboard(
+    windowParam: UsageTimeWindow = state.modelUsageWindow,
+    silent = false,
+  ): Promise<ModelUsageDashboardSnapshot | null> {
+    if (!state.isAuthenticated || state.isGuest) return null;
+    state.modelUsageWindow = windowParam;
+    if (!silent) {
+      state.modelUsageLoading = true;
+    }
+    state.modelUsageError = null;
+    try {
+      const res = (await apiRequest(
+        `/api/v1/models/usage?window=${encodeURIComponent(windowParam)}`,
+      )) as ModelUsageDashboardSnapshot;
+      if (res && res.summary) {
+        state.modelUsageDashboard = res;
+        return res;
+      }
+      return null;
+    } catch (err: any) {
+      if (!silent) {
+        state.modelUsageError =
+          err?.message || "Failed to load model usage telemetry";
+      }
+      return null;
+    } finally {
+      if (!silent) {
+        state.modelUsageLoading = false;
+      }
+    }
+  }
+
+  let visionDownloadPollTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function scheduleVisionDownloadPoll() {
+    if (visionDownloadPollTimer) {
+      clearTimeout(visionDownloadPollTimer);
+      visionDownloadPollTimer = null;
+    }
+    const active = state.visionModels.some(
+      (m) => m.status === "downloading" || m.status === "verifying",
+    );
+    if (!active) return;
+    visionDownloadPollTimer = setTimeout(async () => {
+      if (!state.isAuthenticated || state.isGuest) return;
+      await fetchVisionModels(false, true);
+      scheduleVisionDownloadPoll();
+    }, 650);
+  }
+
+  async function fetchVisionModels(refreshHardware = false, silent = false) {
+    if (!state.isAuthenticated || state.isGuest) return null;
+    if (!silent) state.visionLoading = true;
+    state.visionError = null;
+    try {
+      const qs = refreshHardware ? "?refresh=1" : "";
+      const res = await apiRequest(`/api/v1/vision/models${qs}`);
+      if (Array.isArray(res?.models)) {
+        state.visionModels = res.models;
+      }
+      if (res?.activeModelId !== undefined) {
+        state.visionActiveModelId = res.activeModelId;
+      }
+      if (res?.loadedModelId !== undefined) {
+        state.visionLoadedModelId = res.loadedModelId;
+      }
+      if (res?.dashboard) {
+        state.visionDashboard = res.dashboard;
+      }
+      scheduleVisionDownloadPoll();
+      return res;
+    } catch (err: any) {
+      if (!silent) {
+        state.visionError = err?.message || "Failed to load vision models";
+      }
+      return null;
+    } finally {
+      if (!silent) state.visionLoading = false;
+    }
+  }
+
+  async function downloadVisionModel(modelId: string) {
+    state.visionError = null;
+    try {
+      const res = await apiRequest("/api/v1/vision/models/download", {
+        method: "POST",
+        body: JSON.stringify({ modelId }),
+      });
+      if (res?.model) {
+        const idx = state.visionModels.findIndex((m) => m.id === modelId);
+        if (idx !== -1) state.visionModels[idx] = res.model;
+      }
+      scheduleVisionDownloadPoll();
+      return res?.model || null;
+    } catch (err: any) {
+      state.visionError = err?.message || "Failed to download vision model";
+      throw err;
+    }
+  }
+
+  async function cancelVisionDownload(modelId: string) {
+    state.visionError = null;
+    try {
+      await apiRequest("/api/v1/vision/models/cancel", {
+        method: "POST",
+        body: JSON.stringify({ modelId }),
+      });
+      await fetchVisionModels(false, true);
+    } catch (err: any) {
+      state.visionError = err?.message || "Failed to cancel download";
+      throw err;
+    }
+  }
+
+  async function deleteVisionModel(modelId: string) {
+    state.visionError = null;
+    try {
+      await apiRequest(
+        `/api/v1/vision/models/${encodeURIComponent(modelId)}`,
+        { method: "DELETE" },
+      );
+      if (state.visionLoadedModelId === modelId) {
+        state.visionLoadedModelId = null;
+      }
+      await fetchVisionModels(false, true);
+    } catch (err: any) {
+      state.visionError = err?.message || "Failed to delete vision model";
+      throw err;
+    }
+  }
+
+  async function importCustomVisionModel(
+    sourcePath: string,
+    displayName: string,
+    task: VisionTaskType,
+  ) {
+    state.visionError = null;
+    try {
+      const res = await apiRequest("/api/v1/vision/models/import", {
+        method: "POST",
+        body: JSON.stringify({ sourcePath, displayName, task }),
+      });
+      await fetchVisionModels(false, true);
+      return res?.model || null;
+    } catch (err: any) {
+      state.visionError = err?.message || "Failed to import ONNX model";
+      throw err;
+    }
+  }
+
+  async function saveVisionModelConfig(
+    modelId: string,
+    parameters: Partial<VisionModelParameters>,
+    isActive?: boolean,
+  ) {
+    state.visionError = null;
+    const target = state.visionModels.find((m) => m.id === modelId);
+    const sanitized = sanitizeVisionModelParameters(
+      parameters,
+      target?.activeParameters || target?.defaultParameters,
+    );
+    if (target) {
+      target.activeParameters = sanitized;
+    }
+    if (isActive) {
+      state.visionActiveModelId = modelId;
+    }
+    if (!state.isAuthenticated || state.isGuest) return null;
+    try {
+      const res = await apiRequest("/api/v1/vision/models/config", {
+        method: "PUT",
+        body: JSON.stringify({ modelId, parameters: sanitized, isActive }),
+      });
+      return res?.config || null;
+    } catch (err: any) {
+      state.visionError = err?.message || "Failed to save vision parameters";
+      throw err;
+    }
+  }
+
+  async function resetVisionModelConfig(modelId: string) {
+    state.visionError = null;
+    try {
+      const res = await apiRequest(
+        `/api/v1/vision/models/config?modelId=${encodeURIComponent(modelId)}`,
+        { method: "DELETE" },
+      );
+      const target = state.visionModels.find((m) => m.id === modelId);
+      if (target && res?.config?.parameters) {
+        target.activeParameters = res.config.parameters;
+      }
+      return res?.config || null;
+    } catch (err: any) {
+      state.visionError = err?.message || "Failed to reset vision parameters";
+      throw err;
+    }
+  }
+
+  async function loadVisionModelRuntime(
+    modelId: string,
+  ): Promise<VisionRuntimeLoadResult | null> {
+    state.visionError = null;
+    state.visionLoading = true;
+    try {
+      const res = await apiRequest("/api/v1/vision/runtime/load", {
+        method: "POST",
+        body: JSON.stringify({ modelId }),
+      });
+      state.visionActiveModelId = modelId;
+      state.visionLoadedModelId = modelId;
+      for (const m of state.visionModels) {
+        m.isLoaded = m.id === modelId;
+      }
+      if (res?.dashboard) {
+        state.visionDashboard = res.dashboard;
+      }
+      return (res?.loadResult as VisionRuntimeLoadResult) || null;
+    } catch (err: any) {
+      state.visionError = err?.message || "Failed to load vision model";
+      throw err;
+    } finally {
+      state.visionLoading = false;
+    }
+  }
+
+  async function unloadVisionModelRuntime(): Promise<VisionRuntimeUnloadResult | null> {
+    state.visionError = null;
+    try {
+      const res = await apiRequest("/api/v1/vision/runtime/unload", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      state.visionLoadedModelId = null;
+      for (const m of state.visionModels) {
+        m.isLoaded = false;
+      }
+      if (res?.dashboard) {
+        state.visionDashboard = res.dashboard;
+      }
+      return (res?.unloadResult as VisionRuntimeUnloadResult) || null;
+    } catch (err: any) {
+      state.visionError = err?.message || "Failed to unload vision model";
+      return null;
+    }
+  }
+
+  async function inferVisionFrame(input: {
+    modelId: string;
+    imageBase64: string;
+    parameters?: Partial<VisionModelParameters>;
+  }): Promise<{ dropped: boolean; result?: VisionInferenceResult }> {
+    const res = await apiRequest("/api/v1/vision/infer", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    if (res?.dashboard) {
+      state.visionDashboard = res.dashboard;
+    }
+    if (res?.result) {
+      state.visionLastResult = res.result;
+      state.visionLoadedModelId = input.modelId;
+    }
+    return {
+      dropped: Boolean(res?.dropped),
+      result: res?.result as VisionInferenceResult | undefined,
+    };
+  }
+
+  async function fetchVisionDashboard() {
+    if (!state.isAuthenticated || state.isGuest) return null;
+    try {
+      const res = await apiRequest("/api/v1/vision/dashboard");
+      if (res?.dashboard) {
+        state.visionDashboard = res.dashboard;
+      }
+      return res?.dashboard || null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function resetVisionEvaluation(commitRun = true) {
+    state.visionError = null;
+    try {
+      const res = await apiRequest("/api/v1/vision/eval/reset", {
+        method: "POST",
+        body: JSON.stringify({ commitRun }),
+      });
+      if (res?.dashboard) {
+        state.visionDashboard = res.dashboard;
+      }
+      state.visionLastResult = null;
+      return res;
+    } catch (err: any) {
+      state.visionError = err?.message || "Failed to reset evaluation";
+      throw err;
+    }
+  }
+
+  async function saveModelQuotaConfig(input: {
+    provider: AIProviderId;
+    modelId?: string;
+    dailyTokenLimit?: number | null;
+    monthlyTokenLimit?: number | null;
+    dailyRequestLimit?: number | null;
+    warningThresholdPct?: number;
+    clearCooldown?: boolean;
+  }): Promise<ModelQuotaLimitConfig | null> {
+    state.modelUsageError = null;
+    try {
+      const res = await apiRequest("/api/v1/models/quotas", {
+        method: "PUT",
+        body: JSON.stringify(input),
+      });
+      await fetchModelUsageDashboard(state.modelUsageWindow, true);
+      return (res?.quota as ModelQuotaLimitConfig) || null;
+    } catch (err: any) {
+      state.modelUsageError =
+        err?.message || "Failed to save model quota configuration";
+      throw err;
+    }
+  }
+
+  async function deleteModelQuotaConfig(
+    provider: AIProviderId,
+    modelId = "*",
+  ): Promise<boolean> {
+    state.modelUsageError = null;
+    try {
+      const res = await apiRequest(
+        `/api/v1/models/quotas?provider=${encodeURIComponent(provider)}&modelId=${encodeURIComponent(modelId)}`,
+        { method: "DELETE" },
+      );
+      await fetchModelUsageDashboard(state.modelUsageWindow, true);
+      return Boolean(res?.deleted);
+    } catch (err: any) {
+      state.modelUsageError =
+        err?.message || "Failed to delete model quota configuration";
+      throw err;
+    }
+  }
+
   async function testConnection(provider: "gemini" | "openai" | "anthropic") {
     const conn = state.modelConnections.find((c) => c.provider === provider);
     if (!conn) return;
@@ -2801,7 +3222,7 @@ export function useAppStore() {
     if (!secret) {
       conn.status = "not_configured";
       conn.errorMessage =
-        "No API key found in Hardware Key Vault. Add key in AI Keys.";
+        "No API key found in Hardware Key Vault. Add key in Model Manager.";
       return;
     }
 
@@ -3677,6 +4098,9 @@ export function useAppStore() {
     executeTool,
     testConnection,
     fetchModelManagerState,
+    fetchModelUsageDashboard,
+    saveModelQuotaConfig,
+    deleteModelQuotaConfig,
     evaluateHardware,
     getModelParameters,
     saveModelConfig,
@@ -3713,5 +4137,17 @@ export function useAppStore() {
     loadIngestBatches,
     loadIngestedSources,
     forgetIngestedSource,
+    fetchVisionModels,
+    downloadVisionModel,
+    cancelVisionDownload,
+    deleteVisionModel,
+    importCustomVisionModel,
+    saveVisionModelConfig,
+    resetVisionModelConfig,
+    loadVisionModelRuntime,
+    unloadVisionModelRuntime,
+    inferVisionFrame,
+    fetchVisionDashboard,
+    resetVisionEvaluation,
   };
 }

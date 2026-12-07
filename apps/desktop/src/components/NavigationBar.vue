@@ -159,11 +159,37 @@ interface TabDef {
   id: NavigationTab;
   label: string;
   icon: string;
+  activeWhenTabs?: NavigationTab[];
+}
+
+interface NotchButtonDef {
+  id: string;
+  domId: string;
+  label: string;
+  icon: string;
+  isActive: boolean;
+  onClick: () => void;
 }
 
 interface TabGroup {
   name: string;
   tabs: TabDef[];
+}
+
+const CAPABILITY_CYCLE: NavigationTab[] = ["skills", "rules", "tools"];
+
+function isTabActive(tab: TabDef): boolean {
+  if (store.state.currentTab === tab.id) return true;
+  return Boolean(tab.activeWhenTabs?.includes(store.state.currentTab));
+}
+
+function handleCapabilityCycle() {
+  const idx = CAPABILITY_CYCLE.indexOf(store.state.currentTab);
+  const next =
+    idx === -1
+      ? CAPABILITY_CYCLE[0]!
+      : CAPABILITY_CYCLE[(idx + 1) % CAPABILITY_CYCLE.length]!;
+  store.setTab(next);
 }
 
 const tabGroups = computed<TabGroup[]>(() => {
@@ -200,15 +226,19 @@ const tabGroups = computed<TabGroup[]>(() => {
           { id: "skills", label: "Skills", icon: "skills" },
           { id: "rules", label: "Rules", icon: "rules" },
           { id: "tools", label: "Tools", icon: "tools" },
+          { id: "vision", label: "Agent Vision", icon: "vision" },
         ],
       },
       {
         name: "Configuration",
         tabs: [
           { id: "connections", label: "Model Manager", icon: "connections" },
-          { id: "secrets", label: "AI Keys", icon: "secrets" },
-          { id: "profile", label: "Personal Profile", icon: "profile" },
-          { id: "security", label: "Account & Security", icon: "security" },
+          {
+            id: "profile",
+            label: "Account & Profile",
+            icon: "profile",
+            activeWhenTabs: ["security"],
+          },
           { id: "settings", label: "Settings", icon: "settings" },
           { id: "diagnostics", label: "Diagnostics", icon: "diagnostics" },
         ],
@@ -235,28 +265,117 @@ const tabGroups = computed<TabGroup[]>(() => {
 });
 
 // Compact priority tabs shown inside compact Edge Notch & 90° Corner L-Notch
-const compactNotchTabs = computed<TabDef[]>(() => {
+// Keeps exact notch outer dimensions (440x46 horizontal, 48x420 vertical, 236x236 corner)
+const compactNotchTabs = computed<NotchButtonDef[]>(() => {
+  if (store.state.isAuthenticated) {
+    const capActive = CAPABILITY_CYCLE.includes(store.state.currentTab);
+    const capIcon =
+      store.state.currentTab === "rules"
+        ? "rules"
+        : store.state.currentTab === "tools"
+          ? "tools"
+          : "skills";
+    const capLabel = capActive
+      ? `Capabilities (${store.state.currentTab.toUpperCase()}) — click to cycle Skills / Rules / Tools`
+      : "Capabilities (Skills · Rules · Tools)";
+
+    return [
+      {
+        id: "chat",
+        domId: "nav-tab-chat",
+        label: "Chat",
+        icon: "chat",
+        isActive: store.state.currentTab === "chat",
+        onClick: () => store.setTab("chat"),
+      },
+      {
+        id: "avatar",
+        domId: "nav-tab-avatar",
+        label: "Avatar Stage",
+        icon: "stage",
+        isActive: store.state.currentTab === "avatar",
+        onClick: () => store.setTab("avatar"),
+      },
+      {
+        id: "agents",
+        domId: "nav-tab-agents",
+        label: "Agents",
+        icon: "agents",
+        isActive: store.state.currentTab === "agents",
+        onClick: () => store.setTab("agents"),
+      },
+      {
+        id: "memory",
+        domId: "nav-tab-memory",
+        label: "Memory",
+        icon: "memory",
+        isActive: store.state.currentTab === "memory",
+        onClick: () => store.setTab("memory"),
+      },
+      {
+        id: "capabilities",
+        domId: "nav-tab-capabilities",
+        label: capLabel,
+        icon: capIcon,
+        isActive: capActive,
+        onClick: handleCapabilityCycle,
+      },
+      {
+        id: "connections",
+        domId: "nav-tab-connections",
+        label: "Model Manager",
+        icon: "connections",
+        isActive: store.state.currentTab === "connections",
+        onClick: () => store.setTab("connections"),
+      },
+      {
+        id: "profile",
+        domId: "nav-tab-profile",
+        label: "Account & Profile",
+        icon: "profile",
+        isActive:
+          store.state.currentTab === "profile" ||
+          store.state.currentTab === "security",
+        onClick: () => store.setTab("profile"),
+      },
+      {
+        id: "settings",
+        domId: "nav-tab-settings",
+        label: "Settings",
+        icon: "settings",
+        isActive: store.state.currentTab === "settings",
+        onClick: () => store.setTab("settings"),
+      },
+    ];
+  }
+
   const flat = tabGroups.value.flatMap((g) => g.tabs);
-  const priorityOrder: NavigationTab[] = [
+  return flat.slice(0, 5).map((t) => ({
+    id: t.id,
+    domId: `nav-tab-${t.id}`,
+    label: t.label,
+    icon: t.icon,
+    isActive: isTabActive(t),
+    onClick: () => store.setTab(t.id),
+  }));
+});
+
+const cornerArmTabs = computed<NotchButtonDef[]>(() => {
+  if (!store.state.isAuthenticated) {
+    return compactNotchTabs.value.slice(0, 4);
+  }
+  const priorityIds = [
     "chat",
     "avatar",
-    "agents",
-    "memory",
+    "capabilities",
+    "connections",
     "profile",
     "settings",
   ];
-  const prioritized = priorityOrder
-    .map((id) => flat.find((t) => t.id === id))
-    .filter((t): t is TabDef => Boolean(t));
-  if (prioritized.length >= 2) {
-    return prioritized.slice(0, 5);
-  }
-  return flat.slice(0, 5);
+  return priorityIds
+    .map((id) => compactNotchTabs.value.find((t) => t.id === id))
+    .filter((t): t is NotchButtonDef => Boolean(t));
 });
-
-const cornerArmTabs = computed<TabDef[]>(() =>
-  compactNotchTabs.value.slice(0, 4),
-);
 
 // ---------------------------------------------------------------------------
 // Custom Pointer Perimeter Drag (works across edges & 90-degree corners)
@@ -374,17 +493,14 @@ onUnmounted(() => {
         <button
           v-for="tab in cornerArmTabs"
           :key="tab.id"
-          :id="`nav-tab-${tab.id}`"
-          :class="[
-            'notch-icon-btn',
-            { active: store.state.currentTab === tab.id },
-          ]"
+          :id="tab.domId"
+          :class="['notch-icon-btn', { active: tab.isActive }]"
           :title="tab.label"
           :aria-label="tab.label"
-          :aria-current="store.state.currentTab === tab.id ? 'page' : undefined"
-          @click="store.setTab(tab.id)"
+          :aria-current="tab.isActive ? 'page' : undefined"
+          @click="tab.onClick()"
         >
-          <AppIcon :name="tab.icon" size="15" />
+          <AppIcon :name="tab.icon" size="14" />
         </button>
       </div>
 
@@ -485,17 +601,14 @@ onUnmounted(() => {
       <button
         v-for="tab in compactNotchTabs"
         :key="tab.id"
-        :id="`nav-tab-${tab.id}`"
-        :class="[
-          'notch-icon-btn',
-          { active: store.state.currentTab === tab.id },
-        ]"
+        :id="tab.domId"
+        :class="['notch-icon-btn', { active: tab.isActive }]"
         :title="tab.label"
         :aria-label="tab.label"
-        :aria-current="store.state.currentTab === tab.id ? 'page' : undefined"
-        @click="store.setTab(tab.id)"
+        :aria-current="tab.isActive ? 'page' : undefined"
+        @click="tab.onClick()"
       >
-        <AppIcon :name="tab.icon" size="15" />
+        <AppIcon :name="tab.icon" size="14" />
       </button>
     </div>
 
@@ -635,23 +748,17 @@ onUnmounted(() => {
           v-for="tab in group.tabs"
           :key="tab.id"
           :id="`nav-tab-${tab.id}`"
-          :class="[
-            'sidebar-nav-btn',
-            { active: store.state.currentTab === tab.id },
-          ]"
+          :class="['sidebar-nav-btn', { active: isTabActive(tab) }]"
           :title="tab.label"
           :aria-label="tab.label"
-          :aria-current="store.state.currentTab === tab.id ? 'page' : undefined"
+          :aria-current="isTabActive(tab) ? 'page' : undefined"
           @click="store.setTab(tab.id)"
         >
           <AppIcon :name="tab.icon" size="16" class="nav-icon" />
           <span v-if="!isEffectivelyCollapsed" class="nav-label">
             {{ tab.label }}
           </span>
-          <span
-            v-if="store.state.currentTab === tab.id"
-            class="active-indicator"
-          ></span>
+          <span v-if="isTabActive(tab)" class="active-indicator"></span>
         </button>
       </div>
     </div>
@@ -835,7 +942,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 5px;
   background: var(--notch-surface);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -852,22 +959,22 @@ onUnmounted(() => {
 
 .edge-notch-bar.dock-top {
   flex-direction: row;
-  padding: 2px 24px 5px;
+  padding: 2px 20px 5px;
 }
 
 .edge-notch-bar.dock-bottom {
   flex-direction: row;
-  padding: 5px 24px 2px;
+  padding: 5px 20px 2px;
 }
 
 .edge-notch-bar.dock-left {
   flex-direction: column;
-  padding: 24px 5px 24px 2px;
+  padding: 20px 5px 20px 2px;
 }
 
 .edge-notch-bar.dock-right {
   flex-direction: column;
-  padding: 24px 2px 24px 5px;
+  padding: 20px 2px 20px 5px;
 }
 
 .notch-drag-grip {
@@ -876,7 +983,7 @@ onUnmounted(() => {
   justify-content: center;
   color: var(--text-muted);
   opacity: 0.65;
-  padding: 2px;
+  padding: 1px;
   flex-shrink: 0;
 }
 
@@ -893,7 +1000,7 @@ onUnmounted(() => {
 .notch-utility-strip {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
 }
 
 .notch-vertical .notch-tabs-strip,
@@ -902,8 +1009,8 @@ onUnmounted(() => {
 }
 
 .notch-icon-btn {
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   border: none;
   border-radius: 9999px;
   display: inline-flex;
@@ -918,6 +1025,11 @@ onUnmounted(() => {
     color var(--transition-fast),
     transform var(--transition-fast),
     box-shadow var(--transition-fast);
+}
+
+.corner-arm .notch-icon-btn {
+  width: 25px;
+  height: 25px;
 }
 
 .notch-icon-btn:hover {

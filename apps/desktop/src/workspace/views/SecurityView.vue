@@ -400,575 +400,599 @@ async function handleDeleteAccount() {
         </div>
       </section>
 
-      <!-- Card 1: Account Email & Phone Management -->
-      <section
-        class="security-card"
-        aria-labelledby="heading-account-identifiers"
-      >
-        <h2 id="heading-account-identifiers" class="card-title">
-          Account Identifiers (Email &amp; Phone)
-        </h2>
-        <p class="card-description">
-          Changing your login email or recovery phone requires confirming your
-          current password.
-        </p>
+      <!-- Desktop Horizontal Security Grid (2-column on wide windows, vertical stack when narrow) -->
+      <div class="security-desktop-grid">
+        <!-- Card 1: Account Email & Phone Management (spans full width; internally split horizontally) -->
+        <section
+          class="security-card security-span-full"
+          aria-labelledby="heading-account-identifiers"
+        >
+          <h2 id="heading-account-identifiers" class="card-title">
+            Account Identifiers (Email &amp; Phone)
+          </h2>
+          <p class="card-description">
+            Changing your login email or recovery phone requires confirming your
+            current password.
+          </p>
 
-        <div class="split-forms">
-          <!-- Update Email Form -->
-          <form class="sub-panel-form" @submit.prevent="handleEmailChange">
-            <h3 class="sub-panel-title">Login Email Address</h3>
-            <div v-if="emailNotice" class="alert alert-success" role="status">
-              {{ emailNotice }}
-            </div>
-            <div v-if="emailError" class="alert alert-error" role="alert">
-              {{ emailError }}
-            </div>
+          <div class="split-forms">
+            <!-- Update Email Form -->
+            <form class="sub-panel-form" @submit.prevent="handleEmailChange">
+              <h3 class="sub-panel-title">Login Email Address</h3>
+              <div v-if="emailNotice" class="alert alert-success" role="status">
+                {{ emailNotice }}
+              </div>
+              <div v-if="emailError" class="alert alert-error" role="alert">
+                {{ emailError }}
+              </div>
 
-            <div class="form-group">
-              <label for="change-email-input" class="form-label"
-                >Email Address</label
-              >
-              <input
-                id="change-email-input"
-                v-model="newEmail"
-                type="email"
-                required
-                class="form-input"
-                placeholder="name@example.com"
-                :disabled="isUpdatingEmail"
-              />
-            </div>
+              <div class="form-group">
+                <label for="change-email-input" class="form-label"
+                  >Email Address</label
+                >
+                <input
+                  id="change-email-input"
+                  v-model="newEmail"
+                  type="email"
+                  required
+                  class="form-input"
+                  placeholder="name@example.com"
+                  :disabled="isUpdatingEmail"
+                />
+              </div>
 
-            <div class="form-group">
-              <label for="change-email-pwd" class="form-label"
-                >Current Password</label
-              >
-              <input
-                id="change-email-pwd"
-                v-model="emailCurrentPassword"
-                type="password"
-                autocomplete="current-password"
-                required
-                class="form-input"
-                placeholder="Verify password to change email"
-                :disabled="isUpdatingEmail"
-              />
-            </div>
+              <div class="form-group">
+                <label for="change-email-pwd" class="form-label"
+                  >Current Password</label
+                >
+                <input
+                  id="change-email-pwd"
+                  v-model="emailCurrentPassword"
+                  type="password"
+                  autocomplete="current-password"
+                  required
+                  class="form-input"
+                  placeholder="Verify password to change email"
+                  :disabled="isUpdatingEmail"
+                />
+              </div>
 
-            <div class="action-row">
-              <button
-                id="change-email-btn"
-                type="submit"
-                class="btn btn-surface"
-                :disabled="isUpdatingEmail"
-              >
-                {{ isUpdatingEmail ? "Updating..." : "Update Email" }}
-              </button>
-            </div>
-          </form>
+              <div class="action-row">
+                <button
+                  id="change-email-btn"
+                  type="submit"
+                  class="btn btn-surface"
+                  :disabled="isUpdatingEmail"
+                >
+                  {{ isUpdatingEmail ? "Updating..." : "Update Email" }}
+                </button>
+              </div>
+            </form>
 
-          <!-- Update Phone Form -->
-          <form class="sub-panel-form" @submit.prevent="handlePhoneUpdate">
-            <h3 class="sub-panel-title">Recovery Phone Number</h3>
-            <div v-if="phoneNotice" class="alert alert-success" role="status">
-              {{ phoneNotice }}
-            </div>
-            <div v-if="phoneError" class="alert alert-error" role="alert">
-              {{ phoneError }}
-            </div>
+            <!-- Update Phone Form -->
+            <form class="sub-panel-form" @submit.prevent="handlePhoneUpdate">
+              <h3 class="sub-panel-title">Recovery Phone Number</h3>
+              <div v-if="phoneNotice" class="alert alert-success" role="status">
+                {{ phoneNotice }}
+              </div>
+              <div v-if="phoneError" class="alert alert-error" role="alert">
+                {{ phoneError }}
+              </div>
 
-            <div class="form-group">
-              <label for="account-phone-input" class="form-label"
-                >Phone Number (Optional)</label
-              >
-              <input
-                id="account-phone-input"
-                v-model="phoneNumber"
-                type="tel"
-                class="form-input"
-                placeholder="+84 912 345 678"
-                :disabled="isUpdatingPhone"
-              />
-            </div>
+              <div class="form-group">
+                <label for="account-phone-input" class="form-label"
+                  >Phone Number (Optional)</label
+                >
+                <input
+                  id="account-phone-input"
+                  v-model="phoneNumber"
+                  type="tel"
+                  class="form-input"
+                  placeholder="+84 912 345 678"
+                  :disabled="isUpdatingPhone"
+                />
+              </div>
 
-            <div class="form-group">
-              <label for="account-phone-pwd" class="form-label"
-                >Current Password</label
-              >
-              <input
-                id="account-phone-pwd"
-                v-model="phoneCurrentPassword"
-                type="password"
-                autocomplete="current-password"
-                required
-                class="form-input"
-                placeholder="Verify password to save phone"
-                :disabled="isUpdatingPhone"
-              />
-            </div>
+              <div class="form-group">
+                <label for="account-phone-pwd" class="form-label"
+                  >Current Password</label
+                >
+                <input
+                  id="account-phone-pwd"
+                  v-model="phoneCurrentPassword"
+                  type="password"
+                  autocomplete="current-password"
+                  required
+                  class="form-input"
+                  placeholder="Verify password to save phone"
+                  :disabled="isUpdatingPhone"
+                />
+              </div>
 
-            <div class="action-row action-row-gap">
-              <button
-                v-if="store.state.user?.phoneNumber"
-                id="remove-phone-btn"
-                type="button"
-                class="btn btn-outline-danger"
-                :disabled="isUpdatingPhone"
-                @click="handlePhoneRemove"
-              >
-                Remove
-              </button>
-              <button
-                id="save-phone-btn"
-                type="submit"
-                class="btn btn-surface"
-                :disabled="isUpdatingPhone"
-              >
-                {{ isUpdatingPhone ? "Saving..." : "Save Phone" }}
-              </button>
-            </div>
-          </form>
-        </div>
-      </section>
+              <div class="action-row action-row-gap">
+                <button
+                  v-if="store.state.user?.phoneNumber"
+                  id="remove-phone-btn"
+                  type="button"
+                  class="btn btn-outline-danger"
+                  :disabled="isUpdatingPhone"
+                  @click="handlePhoneRemove"
+                >
+                  Remove
+                </button>
+                <button
+                  id="save-phone-btn"
+                  type="submit"
+                  class="btn btn-surface"
+                  :disabled="isUpdatingPhone"
+                >
+                  {{ isUpdatingPhone ? "Saving..." : "Save Phone" }}
+                </button>
+              </div>
+            </form>
+          </div>
+        </section>
 
-      <!-- Card 2: Password Change Section -->
-      <section class="security-card" aria-labelledby="heading-password">
-        <h2 id="heading-password" class="card-title">Change Password</h2>
-        <p class="card-description">
-          Requires your current password, enforces minimum 8 characters, and
-          blocks reusing the same password.
-        </p>
+        <!-- Card 2: Password Change Section -->
+        <section class="security-card" aria-labelledby="heading-password">
+          <h2 id="heading-password" class="card-title">Change Password</h2>
+          <p class="card-description">
+            Requires your current password, enforces minimum 8 characters, and
+            blocks reusing the same password.
+          </p>
 
-        <div v-if="passwordNotice" class="alert alert-success" role="status">
-          {{ passwordNotice }}
-        </div>
-        <div v-if="passwordError" class="alert alert-error" role="alert">
-          {{ passwordError }}
-        </div>
-
-        <form class="security-form" @submit.prevent="handlePasswordChange">
-          <div class="form-group">
-            <label for="current-pwd" class="form-label">Current Password</label>
-            <div class="input-with-toggle">
-              <input
-                id="current-pwd"
-                v-model="currentPassword"
-                :type="showCurrentPwd ? 'text' : 'password'"
-                autocomplete="current-password"
-                required
-                class="form-input"
-                placeholder="••••••••••••••••"
-                :disabled="isChangingPassword"
-              />
-              <button
-                type="button"
-                class="pwd-eye-btn"
-                :aria-label="
-                  showCurrentPwd
-                    ? 'Hide current password'
-                    : 'Show current password'
-                "
-                @click="showCurrentPwd = !showCurrentPwd"
-              >
-                <AppIcon :name="showCurrentPwd ? 'eye-off' : 'eye'" size="15" />
-              </button>
-            </div>
+          <div v-if="passwordNotice" class="alert alert-success" role="status">
+            {{ passwordNotice }}
+          </div>
+          <div v-if="passwordError" class="alert alert-error" role="alert">
+            {{ passwordError }}
           </div>
 
-          <div class="grid-2">
+          <form class="security-form" @submit.prevent="handlePasswordChange">
             <div class="form-group">
-              <label for="new-pwd" class="form-label">New Password</label>
+              <label for="current-pwd" class="form-label"
+                >Current Password</label
+              >
               <div class="input-with-toggle">
                 <input
-                  id="new-pwd"
-                  v-model="newPassword"
-                  :type="showNewPwd ? 'text' : 'password'"
-                  autocomplete="new-password"
+                  id="current-pwd"
+                  v-model="currentPassword"
+                  :type="showCurrentPwd ? 'text' : 'password'"
+                  autocomplete="current-password"
                   required
-                  minlength="8"
-                  maxlength="128"
                   class="form-input"
-                  placeholder="At least 8 characters"
+                  placeholder="••••••••••••••••"
                   :disabled="isChangingPassword"
                 />
                 <button
                   type="button"
                   class="pwd-eye-btn"
                   :aria-label="
-                    showNewPwd ? 'Hide new password' : 'Show new password'
+                    showCurrentPwd
+                      ? 'Hide current password'
+                      : 'Show current password'
                   "
-                  @click="showNewPwd = !showNewPwd"
+                  @click="showCurrentPwd = !showCurrentPwd"
                 >
-                  <AppIcon :name="showNewPwd ? 'eye-off' : 'eye'" size="15" />
+                  <AppIcon
+                    :name="showCurrentPwd ? 'eye-off' : 'eye'"
+                    size="15"
+                  />
                 </button>
               </div>
-              <div class="strength-row">
-                <div class="strength-bars" aria-hidden="true">
-                  <span
-                    v-for="idx in 4"
-                    :key="idx"
-                    :class="[
-                      'strength-bar',
-                      idx <= passwordStrength.score
-                        ? `tone-${passwordStrength.tone}`
-                        : '',
-                    ]"
-                  ></span>
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="new-pwd" class="form-label">New Password</label>
+                <div class="input-with-toggle">
+                  <input
+                    id="new-pwd"
+                    v-model="newPassword"
+                    :type="showNewPwd ? 'text' : 'password'"
+                    autocomplete="new-password"
+                    required
+                    minlength="8"
+                    maxlength="128"
+                    class="form-input"
+                    placeholder="At least 8 characters"
+                    :disabled="isChangingPassword"
+                  />
+                  <button
+                    type="button"
+                    class="pwd-eye-btn"
+                    :aria-label="
+                      showNewPwd ? 'Hide new password' : 'Show new password'
+                    "
+                    @click="showNewPwd = !showNewPwd"
+                  >
+                    <AppIcon :name="showNewPwd ? 'eye-off' : 'eye'" size="15" />
+                  </button>
                 </div>
-                <span class="input-hint" :class="{ valid: isNewPasswordValid }">
-                  {{ passwordStrength.label }} ({{ newPassword.length }}/8 min)
-                </span>
+                <div class="strength-row">
+                  <div class="strength-bars" aria-hidden="true">
+                    <span
+                      v-for="idx in 4"
+                      :key="idx"
+                      :class="[
+                        'strength-bar',
+                        idx <= passwordStrength.score
+                          ? `tone-${passwordStrength.tone}`
+                          : '',
+                      ]"
+                    ></span>
+                  </div>
+                  <span
+                    class="input-hint"
+                    :class="{ valid: isNewPasswordValid }"
+                  >
+                    {{ passwordStrength.label }} ({{ newPassword.length }}/8
+                    min)
+                  </span>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="confirm-new-pwd" class="form-label"
+                  >Confirm New Password</label
+                >
+                <input
+                  id="confirm-new-pwd"
+                  v-model="confirmNewPassword"
+                  :type="showNewPwd ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  class="form-input"
+                  placeholder="Re-enter new password"
+                  :disabled="isChangingPassword"
+                />
+                <div
+                  v-if="confirmNewPassword.length > 0 && !doPasswordsMatch"
+                  class="input-hint text-danger"
+                >
+                  Passwords do not match
+                </div>
+                <div
+                  v-else-if="confirmNewPassword.length > 0 && doPasswordsMatch"
+                  class="input-hint valid"
+                >
+                  Passwords match
+                </div>
               </div>
             </div>
 
-            <div class="form-group">
-              <label for="confirm-new-pwd" class="form-label"
-                >Confirm New Password</label
-              >
+            <div class="checkbox-group">
               <input
-                id="confirm-new-pwd"
-                v-model="confirmNewPassword"
-                :type="showNewPwd ? 'text' : 'password'"
-                autocomplete="new-password"
-                class="form-input"
-                placeholder="Re-enter new password"
-                :disabled="isChangingPassword"
+                id="revoke-others-chk"
+                v-model="revokeOthers"
+                type="checkbox"
+                class="form-checkbox"
               />
-              <div
-                v-if="confirmNewPassword.length > 0 && !doPasswordsMatch"
-                class="input-hint text-danger"
-              >
-                Passwords do not match
-              </div>
-              <div
-                v-else-if="confirmNewPassword.length > 0 && doPasswordsMatch"
-                class="input-hint valid"
-              >
-                Passwords match
-              </div>
+              <label for="revoke-others-chk" class="checkbox-label">
+                Log out of all other devices and applications after updating
+              </label>
             </div>
-          </div>
 
-          <div class="checkbox-group">
-            <input
-              id="revoke-others-chk"
-              v-model="revokeOthers"
-              type="checkbox"
-              class="form-checkbox"
-            />
-            <label for="revoke-others-chk" class="checkbox-label">
-              Log out of all other devices and applications after updating
-            </label>
-          </div>
+            <div class="action-row">
+              <button
+                id="change-pwd-btn"
+                type="submit"
+                class="btn btn-primary"
+                :disabled="
+                  isChangingPassword || !isNewPasswordValid || !doPasswordsMatch
+                "
+              >
+                <span v-if="isChangingPassword" class="spinner"></span>
+                <span>{{
+                  isChangingPassword ? "Updating..." : "Update Password"
+                }}</span>
+              </button>
+            </div>
+          </form>
+        </section>
 
-          <div class="action-row">
-            <button
-              id="change-pwd-btn"
-              type="submit"
-              class="btn btn-primary"
-              :disabled="
-                isChangingPassword || !isNewPasswordValid || !doPasswordsMatch
+        <!-- Card 3: Offline Password Recovery Key -->
+        <section class="security-card" aria-labelledby="heading-recovery-key">
+          <div class="card-header-row">
+            <div>
+              <h2 id="heading-recovery-key" class="card-title">
+                Personal Recovery Key (Forgot Password Protection)
+              </h2>
+              <p class="card-description">
+                Generate a single-use cryptographic key stored strictly as a
+                salted scrypt hash so you can recover access offline if you
+                forget your password.
+              </p>
+            </div>
+            <span
+              class="status-pill"
+              :class="
+                store.state.user?.hasRecoveryKey
+                  ? 'pill-success'
+                  : 'pill-warning'
               "
             >
-              <span v-if="isChangingPassword" class="spinner"></span>
-              <span>{{
-                isChangingPassword ? "Updating..." : "Update Password"
-              }}</span>
-            </button>
+              {{
+                store.state.user?.hasRecoveryKey
+                  ? `Active (${store.state.user.recoveryKeyHint})`
+                  : "Not Configured"
+              }}
+            </span>
           </div>
-        </form>
-      </section>
 
-      <!-- Card 3: Offline Password Recovery Key -->
-      <section class="security-card" aria-labelledby="heading-recovery-key">
-        <div class="card-header-row">
-          <div>
-            <h2 id="heading-recovery-key" class="card-title">
-              Personal Recovery Key (Forgot Password Protection)
-            </h2>
-            <p class="card-description">
-              Generate a single-use cryptographic key stored strictly as a
-              salted scrypt hash so you can recover access offline if you forget
-              your password.
-            </p>
+          <div v-if="recoveryNotice" class="alert alert-success" role="status">
+            {{ recoveryNotice }}
           </div>
-          <span
-            class="status-pill"
-            :class="
-              store.state.user?.hasRecoveryKey ? 'pill-success' : 'pill-warning'
-            "
+          <div v-if="recoveryError" class="alert alert-error" role="alert">
+            {{ recoveryError }}
+          </div>
+
+          <div
+            v-if="issuedRecoveryKey"
+            id="issued-recovery-key-box"
+            class="recovery-key-banner"
           >
-            {{
-              store.state.user?.hasRecoveryKey
-                ? `Active (${store.state.user.recoveryKeyHint})`
-                : "Not Configured"
-            }}
-          </span>
-        </div>
-
-        <div v-if="recoveryNotice" class="alert alert-success" role="status">
-          {{ recoveryNotice }}
-        </div>
-        <div v-if="recoveryError" class="alert alert-error" role="alert">
-          {{ recoveryError }}
-        </div>
-
-        <div
-          v-if="issuedRecoveryKey"
-          id="issued-recovery-key-box"
-          class="recovery-key-banner"
-        >
-          <div class="recovery-key-label">
-            One-Time Recovery Key (store safely offline):
+            <div class="recovery-key-label">
+              One-Time Recovery Key (store safely offline):
+            </div>
+            <div class="recovery-key-row">
+              <code id="issued-recovery-key-value" class="recovery-key-code">{{
+                issuedRecoveryKey
+              }}</code>
+              <button
+                id="copy-recovery-key-btn"
+                type="button"
+                class="btn btn-surface"
+                @click="copyRecoveryKey"
+              >
+                <AppIcon :name="recoveryCopied ? 'check' : 'copy'" size="14" />
+                <span>{{ recoveryCopied ? "Copied" : "Copy" }}</span>
+              </button>
+            </div>
           </div>
-          <div class="recovery-key-row">
-            <code id="issued-recovery-key-value" class="recovery-key-code">{{
-              issuedRecoveryKey
-            }}</code>
+
+          <form class="recovery-form" @submit.prevent="handleIssueRecoveryKey">
+            <div class="form-group">
+              <label for="recovery-key-pwd" class="form-label"
+                >Confirm Current Password</label
+              >
+              <input
+                id="recovery-key-pwd"
+                v-model="recoveryKeyPassword"
+                type="password"
+                autocomplete="current-password"
+                class="form-input"
+                placeholder="Required to generate or revoke Recovery Key"
+                :disabled="isUpdatingRecoveryKey"
+              />
+            </div>
+
+            <div class="action-row action-row-gap">
+              <button
+                v-if="store.state.user?.hasRecoveryKey"
+                id="revoke-recovery-key-btn"
+                type="button"
+                class="btn btn-outline-danger"
+                :disabled="isUpdatingRecoveryKey"
+                @click="handleRevokeRecoveryKey"
+              >
+                Revoke Key
+              </button>
+              <button
+                id="issue-recovery-key-btn"
+                type="submit"
+                class="btn btn-primary"
+                :disabled="isUpdatingRecoveryKey"
+              >
+                <AppIcon name="key" size="14" />
+                <span>{{
+                  store.state.user?.hasRecoveryKey
+                    ? "Rotate Recovery Key"
+                    : "Generate Recovery Key"
+                }}</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Card 4: Active Sessions & Devices -->
+        <section class="security-card" aria-labelledby="heading-sessions">
+          <div class="card-header-row">
+            <div>
+              <h2 id="heading-sessions" class="card-title">
+                Active Devices &amp; Sessions
+              </h2>
+              <p class="card-description">
+                Review applications and browsers currently authenticated to your
+                account.
+              </p>
+            </div>
             <button
-              id="copy-recovery-key-btn"
-              type="button"
-              class="btn btn-surface"
-              @click="copyRecoveryKey"
-            >
-              <AppIcon :name="recoveryCopied ? 'check' : 'copy'" size="14" />
-              <span>{{ recoveryCopied ? "Copied" : "Copy" }}</span>
-            </button>
-          </div>
-        </div>
-
-        <form class="recovery-form" @submit.prevent="handleIssueRecoveryKey">
-          <div class="form-group">
-            <label for="recovery-key-pwd" class="form-label"
-              >Confirm Current Password</label
-            >
-            <input
-              id="recovery-key-pwd"
-              v-model="recoveryKeyPassword"
-              type="password"
-              autocomplete="current-password"
-              class="form-input"
-              placeholder="Required to generate or revoke Recovery Key"
-              :disabled="isUpdatingRecoveryKey"
-            />
-          </div>
-
-          <div class="action-row action-row-gap">
-            <button
-              v-if="store.state.user?.hasRecoveryKey"
-              id="revoke-recovery-key-btn"
+              id="logout-all-btn"
               type="button"
               class="btn btn-outline-danger"
-              :disabled="isUpdatingRecoveryKey"
-              @click="handleRevokeRecoveryKey"
+              @click="handleLogoutAll"
             >
-              Revoke Key
+              Log Out of All Devices
             </button>
+          </div>
+
+          <div v-if="store.state.sessions.length === 0" class="empty-state">
+            No other active sessions detected.
+          </div>
+
+          <ul v-else class="session-list" role="list">
+            <li
+              v-for="session in store.state.sessions"
+              :key="session.id"
+              class="session-item"
+              :class="{ current: session.isCurrent }"
+            >
+              <div class="session-info">
+                <div class="session-icon">
+                  <AppIcon
+                    :name="
+                      session.clientType === 'desktop' ? 'desktop' : 'globe'
+                    "
+                    size="16"
+                  />
+                </div>
+                <div class="session-details">
+                  <div class="device-name">
+                    <span>{{ session.deviceName }}</span>
+                    <span v-if="session.isCurrent" class="current-badge"
+                      >This Device</span
+                    >
+                  </div>
+                  <div class="device-meta">
+                    <span>IP: {{ session.ipSubnet }}</span>
+                    <span>&bull;</span>
+                    <span
+                      >Active:
+                      {{ new Date(session.lastSeenAt).toLocaleString() }}</span
+                    >
+                  </div>
+                </div>
+              </div>
+
+              <button
+                v-if="!session.isCurrent"
+                :id="`revoke-session-${session.id}`"
+                type="button"
+                class="btn-revoke"
+                title="Revoke this device session"
+                @click="handleRevokeSession(session.id)"
+              >
+                Revoke
+              </button>
+            </li>
+          </ul>
+        </section>
+
+        <!-- Card 5: Recent Security Activity Log -->
+        <section class="security-card" aria-labelledby="heading-audit">
+          <div class="card-header-row">
+            <div>
+              <h2 id="heading-audit" class="card-title">
+                Recent Security Activity
+              </h2>
+              <p class="card-description">
+                Audit trail of password, credential, recovery, and lockout
+                events.
+              </p>
+            </div>
             <button
-              id="issue-recovery-key-btn"
-              type="submit"
-              class="btn btn-primary"
-              :disabled="isUpdatingRecoveryKey"
+              id="refresh-audit-btn"
+              type="button"
+              class="btn btn-surface"
+              @click="store.fetchSecurityEvents()"
             >
-              <AppIcon name="key" size="14" />
-              <span>{{
-                store.state.user?.hasRecoveryKey
-                  ? "Rotate Recovery Key"
-                  : "Generate Recovery Key"
-              }}</span>
+              <AppIcon name="refresh" size="13" />
+              <span>Refresh</span>
             </button>
           </div>
-        </form>
-      </section>
 
-      <!-- Card 4: Active Sessions & Devices -->
-      <section class="security-card" aria-labelledby="heading-sessions">
-        <div class="card-header-row">
-          <div>
-            <h2 id="heading-sessions" class="card-title">
-              Active Devices &amp; Sessions
-            </h2>
-            <p class="card-description">
-              Review applications and browsers currently authenticated to your
-              account.
-            </p>
+          <div
+            v-if="store.state.securityEvents.length === 0"
+            class="empty-state"
+          >
+            No security events recorded yet.
           </div>
-          <button
-            id="logout-all-btn"
-            type="button"
-            class="btn btn-outline-danger"
-            @click="handleLogoutAll"
-          >
-            Log Out of All Devices
-          </button>
-        </div>
 
-        <div v-if="store.state.sessions.length === 0" class="empty-state">
-          No other active sessions detected.
-        </div>
+          <ul v-else class="audit-list" role="list">
+            <li
+              v-for="evt in store.state.securityEvents"
+              :key="evt.id"
+              class="audit-item"
+            >
+              <div class="audit-main">
+                <span
+                  class="audit-status-dot"
+                  :class="`status-${evt.status}`"
+                  aria-hidden="true"
+                ></span>
+                <div>
+                  <div class="audit-summary">{{ evt.summary }}</div>
+                  <div class="audit-meta">
+                    <span>{{ evt.eventType }}</span>
+                    <span>&bull;</span>
+                    <span>{{ evt.ipSubnet }}</span>
+                  </div>
+                </div>
+              </div>
+              <time class="audit-time">{{
+                new Date(evt.createdAt).toLocaleString()
+              }}</time>
+            </li>
+          </ul>
+        </section>
 
-        <ul v-else class="session-list" role="list">
-          <li
-            v-for="session in store.state.sessions"
-            :key="session.id"
-            class="session-item"
-            :class="{ current: session.isCurrent }"
-          >
-            <div class="session-info">
-              <div class="session-icon">
-                <AppIcon
-                  :name="session.clientType === 'desktop' ? 'desktop' : 'globe'"
-                  size="16"
+        <!-- Card 6: Danger Zone: Account Deletion -->
+        <section
+          class="security-card danger-card security-span-full"
+          aria-labelledby="heading-danger"
+        >
+          <h2 id="heading-danger" class="card-title text-danger">
+            Danger Zone
+          </h2>
+          <p class="card-description">
+            Permanently delete your account and all associated sessions, profile
+            data, memories, and stored API keys.
+          </p>
+
+          <div v-if="deleteError" class="alert alert-error" role="alert">
+            {{ deleteError }}
+          </div>
+
+          <form class="security-form" @submit.prevent="handleDeleteAccount">
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="delete-pwd" class="form-label"
+                  >Confirm Current Password</label
+                >
+                <input
+                  id="delete-pwd"
+                  v-model="deletePassword"
+                  type="password"
+                  required
+                  class="form-input"
+                  placeholder="••••••••••••••••"
+                  :disabled="isDeleting"
                 />
               </div>
-              <div class="session-details">
-                <div class="device-name">
-                  <span>{{ session.deviceName }}</span>
-                  <span v-if="session.isCurrent" class="current-badge"
-                    >This Device</span
-                  >
-                </div>
-                <div class="device-meta">
-                  <span>IP: {{ session.ipSubnet }}</span>
-                  <span>&bull;</span>
-                  <span
-                    >Active:
-                    {{ new Date(session.lastSeenAt).toLocaleString() }}</span
-                  >
-                </div>
+
+              <div class="form-group">
+                <label for="delete-confirm-text" class="form-label">
+                  Type <strong class="text-danger">DELETE MY ACCOUNT</strong> to
+                  confirm:
+                </label>
+                <input
+                  id="delete-confirm-text"
+                  v-model="confirmPhrase"
+                  type="text"
+                  required
+                  class="form-input"
+                  placeholder="DELETE MY ACCOUNT"
+                  :disabled="isDeleting"
+                />
               </div>
             </div>
 
-            <button
-              v-if="!session.isCurrent"
-              :id="`revoke-session-${session.id}`"
-              type="button"
-              class="btn-revoke"
-              title="Revoke this device session"
-              @click="handleRevokeSession(session.id)"
-            >
-              Revoke
-            </button>
-          </li>
-        </ul>
-      </section>
-
-      <!-- Card 5: Recent Security Activity Log -->
-      <section class="security-card" aria-labelledby="heading-audit">
-        <div class="card-header-row">
-          <div>
-            <h2 id="heading-audit" class="card-title">
-              Recent Security Activity
-            </h2>
-            <p class="card-description">
-              Audit trail of password, credential, recovery, and lockout events.
-            </p>
-          </div>
-          <button
-            id="refresh-audit-btn"
-            type="button"
-            class="btn btn-surface"
-            @click="store.fetchSecurityEvents()"
-          >
-            <AppIcon name="refresh" size="13" />
-            <span>Refresh</span>
-          </button>
-        </div>
-
-        <div v-if="store.state.securityEvents.length === 0" class="empty-state">
-          No security events recorded yet.
-        </div>
-
-        <ul v-else class="audit-list" role="list">
-          <li
-            v-for="evt in store.state.securityEvents"
-            :key="evt.id"
-            class="audit-item"
-          >
-            <div class="audit-main">
-              <span
-                class="audit-status-dot"
-                :class="`status-${evt.status}`"
-                aria-hidden="true"
-              ></span>
-              <div>
-                <div class="audit-summary">{{ evt.summary }}</div>
-                <div class="audit-meta">
-                  <span>{{ evt.eventType }}</span>
-                  <span>&bull;</span>
-                  <span>{{ evt.ipSubnet }}</span>
-                </div>
-              </div>
+            <div class="action-row">
+              <button
+                id="delete-account-btn"
+                type="submit"
+                class="btn btn-danger"
+                :disabled="isDeleting || confirmPhrase !== 'DELETE MY ACCOUNT'"
+              >
+                <span v-if="isDeleting" class="spinner"></span>
+                <span>{{
+                  isDeleting ? "Deleting..." : "Permanently Delete Account"
+                }}</span>
+              </button>
             </div>
-            <time class="audit-time">{{
-              new Date(evt.createdAt).toLocaleString()
-            }}</time>
-          </li>
-        </ul>
-      </section>
-
-      <!-- Card 6: Danger Zone: Account Deletion -->
-      <section
-        class="security-card danger-card"
-        aria-labelledby="heading-danger"
-      >
-        <h2 id="heading-danger" class="card-title text-danger">Danger Zone</h2>
-        <p class="card-description">
-          Permanently delete your account and all associated sessions, profile
-          data, memories, and stored API keys.
-        </p>
-
-        <div v-if="deleteError" class="alert alert-error" role="alert">
-          {{ deleteError }}
-        </div>
-
-        <form class="security-form" @submit.prevent="handleDeleteAccount">
-          <div class="form-group">
-            <label for="delete-pwd" class="form-label"
-              >Confirm Current Password</label
-            >
-            <input
-              id="delete-pwd"
-              v-model="deletePassword"
-              type="password"
-              required
-              class="form-input"
-              placeholder="••••••••••••••••"
-              :disabled="isDeleting"
-            />
-          </div>
-
-          <div class="form-group">
-            <label for="delete-confirm-text" class="form-label">
-              Type <strong class="text-danger">DELETE MY ACCOUNT</strong> to
-              confirm:
-            </label>
-            <input
-              id="delete-confirm-text"
-              v-model="confirmPhrase"
-              type="text"
-              required
-              class="form-input"
-              placeholder="DELETE MY ACCOUNT"
-              :disabled="isDeleting"
-            />
-          </div>
-
-          <div class="action-row">
-            <button
-              id="delete-account-btn"
-              type="submit"
-              class="btn btn-danger"
-              :disabled="isDeleting || confirmPhrase !== 'DELETE MY ACCOUNT'"
-            >
-              <span v-if="isDeleting" class="spinner"></span>
-              <span>{{
-                isDeleting ? "Deleting..." : "Permanently Delete Account"
-              }}</span>
-            </button>
-          </div>
-        </form>
-      </section>
+          </form>
+        </section>
+      </div>
     </div>
   </div>
 </template>
@@ -985,11 +1009,28 @@ async function handleDeleteAccount() {
 
 .security-container {
   width: 100%;
-  max-width: 780px;
+  max-width: min(1380px, 100%);
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
+}
+
+.security-desktop-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+@media (min-width: 1020px) {
+  .security-desktop-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .security-span-full {
+    grid-column: 1 / -1;
+  }
 }
 
 .role-header-bar {

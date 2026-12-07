@@ -9,7 +9,6 @@ import DiagnosticsView from "../workspace/views/DiagnosticsView.vue";
 import AuthEnvironment from "../workspace/auth/AuthEnvironment.vue";
 import ProfileView from "../workspace/views/ProfileView.vue";
 import SecurityView from "../workspace/views/SecurityView.vue";
-import SecretsView from "../workspace/views/SecretsView.vue";
 import ChatView from "../workspace/views/ChatView.vue";
 import AvatarSettingsView from "../workspace/views/AvatarSettingsView.vue";
 import AgentsView from "../workspace/views/AgentsView.vue";
@@ -19,6 +18,7 @@ import ToolsView from "../workspace/views/ToolsView.vue";
 import ConnectionsView from "../workspace/views/ConnectionsView.vue";
 import MemoryView from "../workspace/views/MemoryView.vue";
 import ActivityView from "../workspace/views/ActivityView.vue";
+import AgentVisionView from "../workspace/views/AgentVisionView.vue";
 
 const store = useAppStore();
 
@@ -246,14 +246,17 @@ onBeforeUnmount(() => {
           <SkillsView v-else-if="store.state.currentTab === 'skills'" />
           <RulesView v-else-if="store.state.currentTab === 'rules'" />
           <ToolsView v-else-if="store.state.currentTab === 'tools'" />
+          <AgentVisionView v-else-if="store.state.currentTab === 'vision'" />
           <ConnectionsView
-            v-else-if="store.state.currentTab === 'connections'"
+            v-else-if="
+              store.state.currentTab === 'connections' ||
+              store.state.currentTab === 'secrets'
+            "
           />
           <MemoryView v-else-if="store.state.currentTab === 'memory'" />
           <ActivityView v-else-if="store.state.currentTab === 'activity'" />
           <ProfileView v-else-if="store.state.currentTab === 'profile'" />
           <SecurityView v-else-if="store.state.currentTab === 'security'" />
-          <SecretsView v-else-if="store.state.currentTab === 'secrets'" />
           <SettingsView v-else-if="store.state.currentTab === 'settings'" />
           <DiagnosticsView
             v-else-if="store.state.currentTab === 'diagnostics'"
@@ -306,14 +309,17 @@ onBeforeUnmount(() => {
             <SkillsView v-else-if="store.state.currentTab === 'skills'" />
             <RulesView v-else-if="store.state.currentTab === 'rules'" />
             <ToolsView v-else-if="store.state.currentTab === 'tools'" />
+            <AgentVisionView v-else-if="store.state.currentTab === 'vision'" />
             <ConnectionsView
-              v-else-if="store.state.currentTab === 'connections'"
+              v-else-if="
+                store.state.currentTab === 'connections' ||
+                store.state.currentTab === 'secrets'
+              "
             />
             <MemoryView v-else-if="store.state.currentTab === 'memory'" />
             <ActivityView v-else-if="store.state.currentTab === 'activity'" />
             <ProfileView v-else-if="store.state.currentTab === 'profile'" />
             <SecurityView v-else-if="store.state.currentTab === 'security'" />
-            <SecretsView v-else-if="store.state.currentTab === 'secrets'" />
             <SettingsView v-else-if="store.state.currentTab === 'settings'" />
             <DiagnosticsView
               v-else-if="store.state.currentTab === 'diagnostics'"

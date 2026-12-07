@@ -8,6 +8,7 @@ import {
   LocalModelGateError,
   type LocalModelManagerService,
 } from "../services/local-model-manager.service.js";
+import type { ModelUsageService } from "../services/model-usage.service.js";
 import { createLogger } from "../services/logger.js";
 
 const logger = createLogger("ProvidersRoutes");
@@ -31,6 +32,7 @@ export async function handleProvidersRoutes(
   modelServices?: {
     hardwareEvaluator: HardwareEvaluatorService;
     localModelManager: LocalModelManagerService;
+    modelUsageService?: ModelUsageService;
   },
 ): Promise<boolean> {
   const {
@@ -78,7 +80,7 @@ export async function handleProvidersRoutes(
       sendError(
         400,
         "no_secret",
-        "No API key found in Hardware Key Vault. Add key in AI Keys.",
+        "No API key found in Hardware Key Vault. Add key in Model Manager.",
       );
       return true;
     }
@@ -165,6 +167,7 @@ export async function handleProvidersRoutes(
     const connections = companionRepo.listProviderSettings(userId);
     const modelConfigs = companionRepo.listModelConfigs(userId);
     const preferences = companionRepo.getModelManagerPreferences(userId);
+    const secrets = authService.getSecrets(userId);
     const localSnapshot = modelServices
       ? await modelServices.localModelManager.listModels()
       : { models: [], hardwareReport: null };
@@ -173,6 +176,7 @@ export async function handleProvidersRoutes(
       200,
       {
         connections,
+        secrets,
         modelConfigs,
         preferences,
         localModels: localSnapshot.models,
@@ -180,6 +184,107 @@ export async function handleProvidersRoutes(
       },
       rateHeaders,
     );
+    return true;
+  }
+
+  if (method === "GET" && pathname === "/api/v1/models/usage") {
+    const windowRaw = url.searchParams.get("window") || "24h";
+    const windowParam =
+      windowRaw === "1h" ||
+      windowRaw === "24h" ||
+      windowRaw === "7d" ||
+      windowRaw === "30d"
+        ? windowRaw
+        : "24h";
+    if (!modelServices?.modelUsageService) {
+      sendError(
+        503,
+        "model_usage_unavailable",
+        "Model usage telemetry service is not initialized",
+      );
+      return true;
+    }
+    const dashboard = modelServices.modelUsageService.getUsageDashboard(
+      userId,
+      windowParam,
+    );
+    sendJson(200, dashboard, rateHeaders);
+    return true;
+  }
+
+  if (method === "PUT" && pathname === "/api/v1/models/quotas") {
+    if (!modelServices?.modelUsageService) {
+      sendError(
+        503,
+        "model_usage_unavailable",
+        "Model usage telemetry service is not initialized",
+      );
+      return true;
+    }
+    const provider = String(body.provider || "") as AIProviderId;
+    if (!VALID_PROVIDERS.has(provider)) {
+      sendError(400, "invalid_payload", "Valid provider is required");
+      return true;
+    }
+    const modelId =
+      typeof body.modelId === "string" && body.modelId.trim()
+        ? body.modelId.trim().slice(0, 120)
+        : "*";
+    const quota = modelServices.modelUsageService.upsertQuotaConfig(userId, {
+      provider,
+      modelId,
+      dailyTokenLimit:
+        body.dailyTokenLimit === null ||
+        typeof body.dailyTokenLimit === "number"
+          ? body.dailyTokenLimit
+          : undefined,
+      monthlyTokenLimit:
+        body.monthlyTokenLimit === null ||
+        typeof body.monthlyTokenLimit === "number"
+          ? body.monthlyTokenLimit
+          : undefined,
+      dailyRequestLimit:
+        body.dailyRequestLimit === null ||
+        typeof body.dailyRequestLimit === "number"
+          ? body.dailyRequestLimit
+          : undefined,
+      warningThresholdPct:
+        typeof body.warningThresholdPct === "number"
+          ? body.warningThresholdPct
+          : undefined,
+      clearCooldown: Boolean(body.clearCooldown),
+    });
+    const quotas = modelServices.modelUsageService.listQuotaConfigs(userId);
+    sendJson(200, { quota, quotas }, rateHeaders);
+    return true;
+  }
+
+  if (method === "DELETE" && pathname === "/api/v1/models/quotas") {
+    if (!modelServices?.modelUsageService) {
+      sendError(
+        503,
+        "model_usage_unavailable",
+        "Model usage telemetry service is not initialized",
+      );
+      return true;
+    }
+    const provider = String(
+      url.searchParams.get("provider") || body.provider || "",
+    ) as AIProviderId;
+    const modelId = String(
+      url.searchParams.get("modelId") || body.modelId || "*",
+    ).trim();
+    if (!VALID_PROVIDERS.has(provider)) {
+      sendError(400, "invalid_payload", "Valid provider is required");
+      return true;
+    }
+    const deleted = modelServices.modelUsageService.deleteQuotaConfig(
+      userId,
+      provider,
+      modelId || "*",
+    );
+    const quotas = modelServices.modelUsageService.listQuotaConfigs(userId);
+    sendJson(200, { deleted, quotas }, rateHeaders);
     return true;
   }
 

@@ -33,6 +33,9 @@ import { CodeSandboxService } from "./services/code-sandbox.service.js";
 import { ConversationService } from "./services/conversation.service.js";
 import { HardwareEvaluatorService } from "./services/hardware-evaluator.service.js";
 import { LocalModelManagerService } from "./services/local-model-manager.service.js";
+import { ModelUsageService } from "./services/model-usage.service.js";
+import { VisionEvaluationService } from "./services/vision-evaluation.service.js";
+import { VisionModelManagerService } from "./services/vision-model-manager.service.js";
 import { createLogger } from "./services/logger.js";
 import { handleHealthAndAssetsRoute } from "./routes/health-assets.routes.js";
 import { handleAuthRoutes } from "./routes/auth.routes.js";
@@ -49,6 +52,7 @@ import { handleMemoryGraphRoutes } from "./routes/memory-graph.routes.js";
 import { handleMemoryObservatoryRoutes } from "./routes/memory-observatory.routes.js";
 import { handleToolsRoutes } from "./routes/tools.routes.js";
 import { handleRuntimeRoutes } from "./routes/runtime.routes.js";
+import { handleVisionRoutes } from "./routes/vision.routes.js";
 
 const logger = createLogger("HttpServer");
 
@@ -68,6 +72,7 @@ export interface ServerOptions {
   modelsDir?: string;
   hardwareEvaluator?: HardwareEvaluatorService;
   localModelManager?: LocalModelManagerService;
+  visionModelManager?: VisionModelManagerService;
 }
 
 class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
@@ -162,6 +167,50 @@ class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
       : this.fallbackLocal.ingestMemoryAsset(input);
   }
 
+  public async visionLoadModel(
+    input: NonNullable<
+      Parameters<NonNullable<AIRuntimeGateway["visionLoadModel"]>>[0]
+    >,
+    signal?: AbortSignal,
+  ) {
+    const gw = await this.pick();
+    if (!gw.visionLoadModel) {
+      throw new Error("Python ONNX vision runtime is not available");
+    }
+    return gw.visionLoadModel(input, signal);
+  }
+
+  public async visionUnloadModel(
+    input?: NonNullable<
+      Parameters<NonNullable<AIRuntimeGateway["visionUnloadModel"]>>[0]
+    >,
+    signal?: AbortSignal,
+  ) {
+    const gw = await this.pick();
+    if (!gw.visionUnloadModel) {
+      return {
+        unloaded: false,
+        previousModelId: null,
+        rssMb: 0,
+        reclaimedMb: 0,
+      };
+    }
+    return gw.visionUnloadModel(input, signal);
+  }
+
+  public async visionInferFrame(
+    input: NonNullable<
+      Parameters<NonNullable<AIRuntimeGateway["visionInferFrame"]>>[0]
+    >,
+    signal?: AbortSignal,
+  ) {
+    const gw = await this.pick();
+    if (!gw.visionInferFrame) {
+      throw new Error("Python ONNX vision runtime is not available");
+    }
+    return gw.visionInferFrame(input, signal);
+  }
+
   public async dispose() {
     await this.sidecar.dispose();
     await this.fallbackLocal.dispose();
@@ -245,6 +294,15 @@ export function createManagedServer(
       resolvedModelsDir,
       hardwareEvaluator,
     );
+  const modelUsageService = new ModelUsageService(options.db);
+  const visionModelManager =
+    options.visionModelManager ||
+    new VisionModelManagerService(
+      options.db,
+      resolvedModelsDir,
+      hardwareEvaluator,
+    );
+  const visionEvaluationService = new VisionEvaluationService(options.db);
   const adminToken =
     options.adminToken ||
     process.env.YCW_ADMIN_TOKEN ||
@@ -421,7 +479,8 @@ export function createManagedServer(
         const isLargePayloadRoute =
           pathname === "/api/v1/chat/completions" ||
           pathname === "/api/v1/chat/stream" ||
-          pathname === "/api/v1/memory/restore";
+          pathname === "/api/v1/memory/restore" ||
+          pathname === "/api/v1/vision/infer";
         const isAvatarProfileRoute =
           method === "PATCH" && pathname === "/api/v1/users/me";
         const isCodeSandboxRoute =
@@ -501,7 +560,7 @@ export function createManagedServer(
           authService,
           companionRepo,
           runtimeLifecycle,
-          { hardwareEvaluator, localModelManager },
+          { hardwareEvaluator, localModelManager, modelUsageService },
         )
       ) {
         return;
@@ -516,6 +575,7 @@ export function createManagedServer(
           runtime: runtimeLifecycle,
           autonomousMemory,
           localModelManager,
+          modelUsageService,
         })
       ) {
         return;
@@ -544,6 +604,16 @@ export function createManagedServer(
         return;
       }
       if (await handleRuntimeRoutes(baseCtx, runtimeLifecycle, companionRepo)) {
+        return;
+      }
+      if (
+        await handleVisionRoutes(
+          baseCtx,
+          runtimeLifecycle,
+          visionModelManager,
+          visionEvaluationService,
+        )
+      ) {
         return;
       }
 

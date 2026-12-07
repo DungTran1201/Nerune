@@ -2051,6 +2051,29 @@ function registerIpcHandlers(): void {
     return { canceled: false, filePath, fileName };
   });
 
+  ipcMain.handle(IPC_CHANNELS.VISION_PICK_ONNX_MODEL, async (event) => {
+    if (!validateIpcSender(event.sender, allowedWindows())) {
+      throw new Error("Unauthorized IPC sender");
+    }
+    const parent = mainWindow || stageWindow || undefined;
+    const res = await dialog.showOpenDialog(parent!, {
+      title: "Select YOLO ONNX Model (*.onnx)",
+      filters: [{ name: "ONNX Models (*.onnx)", extensions: ["onnx"] }],
+      properties: ["openFile"],
+    });
+    if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
+      return { canceled: true };
+    }
+    const filePath = res.filePaths[0]!;
+    const stat = await fs.stat(filePath);
+    return {
+      canceled: false,
+      filePath,
+      fileName: basename(filePath),
+      sizeBytes: stat.size,
+    };
+  });
+
   ipcMain.handle(IPC_CHANNELS.MEMORY_PICK_INGEST_FILES, async (event) => {
     if (!validateIpcSender(event.sender, allowedWindows())) {
       throw new Error("Unauthorized IPC sender");

@@ -8,13 +8,21 @@ import type {
   ModelParameters,
 } from "@vrm/platform-contracts";
 import AppIcon from "../../components/AppIcon.vue";
+import ModelUsageDashboard from "../components/ModelUsageDashboard.vue";
 
 const store = useAppStore();
 
+const vaultProvider = ref<"gemini" | "openai" | "anthropic">("gemini");
+const vaultApiKey = ref("");
+const showVaultKey = ref(false);
+const savingVaultKey = ref(false);
+
 const activeInputProvider = ref<string | null>(null);
 const newApiKey = ref("");
+const showInlineKey = ref(false);
 const testingProvider = ref<string | null>(null);
 const evaluatingHardware = ref(false);
+const confirmRemoveProvider = ref<string | null>(null);
 
 const editingParamKey = ref<string | null>(null);
 const paramSaveNotice = ref<string | null>(null);
@@ -47,21 +55,72 @@ const activeAgent = computed(
     null,
 );
 
+function getSecretRecord(provider: string) {
+  return store.state.secrets.find((s) => s.provider === provider) || null;
+}
+
 function getSecretHint(provider: string): string | null {
-  const item = store.state.secrets.find((s) => s.provider === provider);
-  return item ? item.keyHint : null;
+  return getSecretRecord(provider)?.keyHint || null;
+}
+
+function isProviderInCooldown(provider: AIProviderId): boolean {
+  const alerts = store.state.modelUsageDashboard?.alerts || [];
+  return alerts.some(
+    (a) => a.provider === provider && a.severity === "cooldown",
+  );
+}
+
+async function handleSaveVaultKey() {
+  const trimmed = vaultApiKey.value.trim();
+  if (trimmed.length < 8) return;
+  savingVaultKey.value = true;
+  try {
+    await store.saveSecret(vaultProvider.value, trimmed);
+    vaultApiKey.value = "";
+    showVaultKey.value = false;
+    await store.testConnection(vaultProvider.value);
+    paramSaveNotice.value = `Saved & verified ${vaultProvider.value.toUpperCase()} API key`;
+    setTimeout(() => {
+      paramSaveNotice.value = null;
+    }, 3000);
+  } finally {
+    savingVaultKey.value = false;
+  }
+}
+
+function openRotateKeyFor(provider: AIProviderId) {
+  if (provider === "local") return;
+  vaultProvider.value = provider;
+  activeInputProvider.value = provider;
+  newApiKey.value = "";
+  showInlineKey.value = false;
+}
+
+async function handleSwitchToLocalFallback() {
+  const ready = readyLocalModels.value[0];
+  if (!ready) return;
+  await handleUseModelInChat("local", ready.id);
 }
 
 async function handleSaveKey(provider: AIProviderId) {
-  if (provider === "local" || !newApiKey.value.trim()) return;
+  if (provider === "local" || newApiKey.value.trim().length < 8) return;
   await store.saveSecret(provider, newApiKey.value.trim());
   newApiKey.value = "";
+  showInlineKey.value = false;
   activeInputProvider.value = null;
   await store.testConnection(provider);
 }
 
 async function handleRemoveKey(provider: string) {
+  confirmRemoveProvider.value = null;
   await store.deleteSecret(provider);
+  const conn = store.state.modelConnections.find(
+    (c) => c.provider === provider,
+  );
+  if (conn) {
+    conn.status = "not_configured";
+    conn.errorMessage = undefined;
+  }
 }
 
 async function handleTest(provider: AIProviderId) {
@@ -231,86 +290,308 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
       <div>
         <h2>Model Manager</h2>
         <p>
-          Manage cloud API providers, tune per-model parameters, evaluate host
-          hardware, and run offline Qwen3 models when keys or quotas run out.
+          Manage encrypted API keys, monitor real-time token usage &amp; quota
+          alerts, tune per-model parameters, evaluate host hardware, and run
+          offline Qwen3 models.
         </p>
       </div>
     </div>
 
     <div
-      v-if="store.state.modelManagerError"
+      v-if="store.state.modelManagerError || store.state.authError"
       class="error-strip banner-spacing"
       role="alert"
     >
-      {{ store.state.modelManagerError }}
+      {{ store.state.modelManagerError || store.state.authError }}
     </div>
 
     <div
-      v-if="paramSaveNotice"
+      v-if="paramSaveNotice || store.state.authNotice"
       class="success-strip banner-spacing"
       role="status"
     >
-      {{ paramSaveNotice }}
+      {{ paramSaveNotice || store.state.authNotice }}
     </div>
 
-    <!-- Security & Automatic Local Fallback Policy -->
-    <div class="security-banner">
-      <AppIcon name="lock" size="14" />
-      <p>
-        API keys are envelope-encrypted at rest and never exposed to the
-        renderer. Enable local fallback below to continue chatting offline if a
-        key is missing or rate-limited.
-      </p>
+    <!-- Top Horizontal Desktop Workspace: Left (Vault + Fallback + Hardware) | Right (Usage Analytics & Quota) -->
+    <div class="mm-top-grid">
+      <div class="mm-left-col">
+        <!-- Integrated API Key Vault (KMS / AES-256-GCM) -->
+        <section
+          id="api-key-vault-section"
+          class="vault-card"
+          aria-label="Unified API Key Vault"
+        >
+          <div class="vault-header-row">
+            <div class="vault-title-block">
+              <AppIcon name="secrets" size="16" />
+              <div>
+                <h3 class="card-subtitle">API Key Vault (AES-256-GCM)</h3>
+                <p class="provider-desc">
+                  Keys are envelope-encrypted at rest, never logged, and never
+                  returned in full to the renderer.
+                </p>
+              </div>
+            </div>
+            <span class="vault-count-pill font-mono">
+              {{ store.state.secrets.length }} / 3 Providers Linked
+            </span>
+          </div>
+
+          <form class="vault-quick-form" @submit.prevent="handleSaveVaultKey">
+            <select
+              id="vault-provider-select"
+              v-model="vaultProvider"
+              class="model-select"
+              aria-label="Select AI Provider for API Key"
+              :disabled="savingVaultKey"
+            >
+              <option value="gemini">Google Gemini</option>
+              <option value="openai">OpenAI GPT</option>
+              <option value="anthropic">Anthropic Claude</option>
+            </select>
+
+            <div class="vault-input-wrap">
+              <input
+                id="vault-key-input"
+                v-model="vaultApiKey"
+                :type="showVaultKey ? 'text' : 'password'"
+                class="secret-input"
+                placeholder="Add or rotate API key (min 8 chars)..."
+                autocomplete="off"
+                aria-label="API Key Input"
+                :disabled="savingVaultKey"
+              />
+              <button
+                id="vault-toggle-visibility-btn"
+                type="button"
+                class="eye-toggle-btn"
+                :title="showVaultKey ? 'Hide input' : 'Show input while typing'"
+                :aria-label="
+                  showVaultKey ? 'Hide API key input' : 'Show API key input'
+                "
+                @click="showVaultKey = !showVaultKey"
+              >
+                <AppIcon :name="showVaultKey ? 'eye-off' : 'eye'" size="14" />
+              </button>
+            </div>
+
+            <button
+              id="vault-save-key-btn"
+              type="submit"
+              class="btn-primary"
+              :disabled="savingVaultKey || vaultApiKey.trim().length < 8"
+            >
+              {{
+                savingVaultKey
+                  ? "Encrypting..."
+                  : getSecretHint(vaultProvider)
+                    ? "Rotate & Verify"
+                    : "Save & Verify"
+              }}
+            </button>
+          </form>
+
+          <div v-if="store.state.secrets.length > 0" class="vault-chips-row">
+            <div
+              v-for="sec in store.state.secrets"
+              :key="sec.provider"
+              :id="`vault-item-${sec.provider}`"
+              class="vault-chip"
+            >
+              <span class="vault-prov-tag">{{
+                sec.provider.toUpperCase()
+              }}</span>
+              <code class="vault-hint">{{ sec.keyHint }}</code>
+              <span class="vault-date">
+                {{ new Date(sec.updatedAt).toLocaleDateString() }}
+              </span>
+              <button
+                type="button"
+                class="chip-action-btn"
+                title="Rotate key"
+                @click="openRotateKeyFor(sec.provider)"
+              >
+                Rotate
+              </button>
+              <button
+                type="button"
+                class="chip-action-btn danger"
+                title="Delete key"
+                @click="confirmRemoveProvider = sec.provider"
+              >
+                Remove
+              </button>
+            </div>
+          </div>
+
+          <div
+            v-if="confirmRemoveProvider"
+            class="confirm-delete-strip"
+            role="alertdialog"
+            aria-label="Confirm API key removal"
+          >
+            <span>
+              Remove stored API key for
+              <strong>{{ confirmRemoveProvider.toUpperCase() }}</strong
+              >?
+            </span>
+            <div class="confirm-actions">
+              <button
+                :id="`confirm-remove-key-${confirmRemoveProvider}`"
+                type="button"
+                class="btn-danger btn-sm"
+                @click="handleRemoveKey(confirmRemoveProvider)"
+              >
+                Confirm Remove
+              </button>
+              <button
+                type="button"
+                class="btn-secondary btn-sm"
+                @click="confirmRemoveProvider = null"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section
+          class="fallback-card"
+          aria-label="Quota and Key Fallback Policy"
+        >
+          <div class="fallback-main">
+            <div>
+              <h3 class="card-subtitle">Automatic Local Fallback</h3>
+              <p class="provider-desc">
+                Automatically route chat turns to a downloaded Qwen3 model when
+                no cloud API key is configured or provider quota (HTTP 429) is
+                exceeded.
+              </p>
+            </div>
+            <label class="toggle-label">
+              <input
+                id="auto-fallback-toggle"
+                type="checkbox"
+                :checked="store.state.modelPreferences.autoFallbackToLocal"
+                @change="handleToggleAutoFallback"
+              />
+              <span>{{
+                store.state.modelPreferences.autoFallbackToLocal
+                  ? "Enabled"
+                  : "Disabled"
+              }}</span>
+            </label>
+          </div>
+
+          <div
+            v-if="store.state.modelPreferences.autoFallbackToLocal"
+            class="fallback-target-row"
+          >
+            <label for="fallback-model-select" class="model-label"
+              >Preferred Fallback Model:</label
+            >
+            <select
+              id="fallback-model-select"
+              class="model-select"
+              :value="
+                store.state.modelPreferences.preferredFallbackModelId || ''
+              "
+              @change="handlePreferredFallbackChange"
+            >
+              <option value="">Auto (First Ready Qwen3 Model)</option>
+              <option
+                v-for="lm in readyLocalModels"
+                :key="lm.id"
+                :value="lm.id"
+              >
+                {{ lm.displayName }}
+              </option>
+            </select>
+            <span v-if="readyLocalModels.length === 0" class="hint-muted">
+              Download Qwen3-0.6B or Qwen3-1.7B below to activate offline
+              fallback.
+            </span>
+          </div>
+        </section>
+
+        <!-- Host Hardware Evaluation Card -->
+        <section
+          v-if="store.state.hardwareReport"
+          id="hardware-eval-card"
+          class="hardware-card"
+          aria-label="Host Hardware Compatibility Report"
+        >
+          <div class="provider-header-row hw-header-between">
+            <h3 class="card-subtitle">Host Hardware Readiness</h3>
+            <div class="hw-header-actions">
+              <span
+                :class="[
+                  'status-badge',
+                  store.state.hardwareReport.overallTier === 'insufficient'
+                    ? 'status-incompatible'
+                    : 'status-ready',
+                ]"
+              >
+                {{ overallTierLabel(store.state.hardwareReport.overallTier) }}
+              </span>
+              <button
+                id="refresh-hardware-btn"
+                type="button"
+                class="btn-secondary btn-sm"
+                :disabled="evaluatingHardware"
+                @click="handleRefreshHardware"
+              >
+                <AppIcon name="refresh" size="12" />
+                <span>{{
+                  evaluatingHardware ? "Evaluating..." : "Re-evaluate"
+                }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="hw-metrics-grid">
+            <div class="hw-metric">
+              <span class="hw-k">CPU</span>
+              <span class="hw-v"
+                >{{ store.state.hardwareReport.cpu.logicalCores }} cores ({{
+                  store.state.hardwareReport.cpu.arch
+                }})</span
+              >
+            </div>
+            <div class="hw-metric">
+              <span class="hw-k">System RAM</span>
+              <span class="hw-v"
+                >{{ store.state.hardwareReport.memory.availableGb }} GB free /
+                {{ store.state.hardwareReport.memory.totalGb }} GB</span
+              >
+            </div>
+            <div class="hw-metric">
+              <span class="hw-k">Disk Space</span>
+              <span class="hw-v"
+                >{{ store.state.hardwareReport.storage.freeGb }} GB free</span
+              >
+            </div>
+            <div class="hw-metric">
+              <span class="hw-k">Accelerator</span>
+              <span class="hw-v"
+                >{{ store.state.hardwareReport.gpu.name }} ({{
+                  store.state.hardwareReport.accelerator.toUpperCase()
+                }})</span
+              >
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="mm-right-col">
+        <!-- Real-Time Usage Dashboard, Charts & Quota Limit Alerts -->
+        <ModelUsageDashboard
+          @rotate-key="openRotateKeyFor"
+          @switch-local="handleSwitchToLocalFallback"
+        />
+      </div>
     </div>
-
-    <section class="fallback-card" aria-label="Quota and Key Fallback Policy">
-      <div class="fallback-main">
-        <div>
-          <h3 class="card-subtitle">Automatic Local Fallback</h3>
-          <p class="provider-desc">
-            Automatically route chat turns to a downloaded Qwen3 model when no
-            cloud API key is configured or provider quota (HTTP 429) is
-            exceeded.
-          </p>
-        </div>
-        <label class="toggle-label">
-          <input
-            id="auto-fallback-toggle"
-            type="checkbox"
-            :checked="store.state.modelPreferences.autoFallbackToLocal"
-            @change="handleToggleAutoFallback"
-          />
-          <span>{{
-            store.state.modelPreferences.autoFallbackToLocal
-              ? "Enabled"
-              : "Disabled"
-          }}</span>
-        </label>
-      </div>
-
-      <div
-        v-if="store.state.modelPreferences.autoFallbackToLocal"
-        class="fallback-target-row"
-      >
-        <label for="fallback-model-select" class="model-label"
-          >Preferred Fallback Model:</label
-        >
-        <select
-          id="fallback-model-select"
-          class="model-select"
-          :value="store.state.modelPreferences.preferredFallbackModelId || ''"
-          @change="handlePreferredFallbackChange"
-        >
-          <option value="">Auto (First Ready Qwen3 Model)</option>
-          <option v-for="lm in readyLocalModels" :key="lm.id" :value="lm.id">
-            {{ lm.displayName }}
-          </option>
-        </select>
-        <span v-if="readyLocalModels.length === 0" class="hint-muted">
-          Download Qwen3-0.6B or Qwen3-1.7B below to activate offline fallback.
-        </span>
-      </div>
-    </section>
 
     <!-- Section 1: Cloud AI Providers -->
     <h3 class="group-heading">Cloud AI Providers &amp; Parameters</h3>
@@ -327,17 +608,23 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
               <span
                 :class="[
                   'status-badge',
-                  getSecretHint(conn.provider)
-                    ? 'status-ready'
-                    : 'status-not-configured',
+                  isProviderInCooldown(conn.provider)
+                    ? 'status-incompatible'
+                    : getSecretHint(conn.provider)
+                      ? 'status-ready'
+                      : 'status-not-configured',
                 ]"
               >
                 {{
-                  getSecretHint(conn.provider)
-                    ? conn.status === "ready"
-                      ? "Ready"
-                      : "Configured"
-                    : "Not Configured"
+                  isProviderInCooldown(conn.provider)
+                    ? "Quota Cooldown"
+                    : getSecretHint(conn.provider)
+                      ? conn.status === "ready"
+                        ? "Ready"
+                        : conn.status === "error"
+                          ? "Error"
+                          : "Configured"
+                      : "Not Configured"
                 }}
               </span>
             </div>
@@ -345,6 +632,14 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
             <p class="provider-desc">
               <span v-if="getSecretHint(conn.provider)">
                 Key active: <code>{{ getSecretHint(conn.provider) }}</code>
+                <template v-if="getSecretRecord(conn.provider)?.updatedAt">
+                  &middot; Updated
+                  {{
+                    new Date(
+                      getSecretRecord(conn.provider)!.updatedAt,
+                    ).toLocaleDateString()
+                  }}
+                </template>
               </span>
               <span v-else>
                 No API key installed. Add a key or rely on local Qwen3 offline
@@ -365,6 +660,21 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
                   testingProvider === conn.provider
                     ? "Testing..."
                     : "Test Connection"
+                }}
+              </button>
+              <button
+                :id="`rotate-key-${conn.provider}`"
+                type="button"
+                class="btn-secondary"
+                @click="
+                  activeInputProvider =
+                    activeInputProvider === conn.provider ? null : conn.provider
+                "
+              >
+                {{
+                  activeInputProvider === conn.provider
+                    ? "Cancel"
+                    : "Rotate Key"
                 }}
               </button>
               <button
@@ -394,24 +704,42 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
           </div>
         </div>
 
-        <!-- Input drawer if configuring key -->
+        <!-- Input drawer if configuring or rotating key -->
         <div
           v-if="activeInputProvider === conn.provider"
           class="key-input-drawer"
         >
-          <label class="input-label"
-            >Enter {{ conn.displayName }} API Key</label
-          >
+          <label class="input-label">
+            {{
+              getSecretHint(conn.provider)
+                ? `Rotate ${conn.displayName} API Key`
+                : `Enter ${conn.displayName} API Key`
+            }}
+          </label>
           <div class="input-row">
-            <input
-              v-model="newApiKey"
-              type="password"
-              class="secret-input"
-              placeholder="Paste secret API key..."
-              autocomplete="off"
-            />
-            <button class="btn-primary" @click="handleSaveKey(conn.provider)">
-              Save Key
+            <div class="vault-input-wrap">
+              <input
+                v-model="newApiKey"
+                :type="showInlineKey ? 'text' : 'password'"
+                class="secret-input"
+                placeholder="Paste secret API key (min 8 chars)..."
+                autocomplete="off"
+              />
+              <button
+                type="button"
+                class="eye-toggle-btn"
+                :aria-label="showInlineKey ? 'Hide key' : 'Show key'"
+                @click="showInlineKey = !showInlineKey"
+              >
+                <AppIcon :name="showInlineKey ? 'eye-off' : 'eye'" size="14" />
+              </button>
+            </div>
+            <button
+              class="btn-primary"
+              :disabled="newApiKey.trim().length < 8"
+              @click="handleSaveKey(conn.provider)"
+            >
+              {{ getSecretHint(conn.provider) ? "Update Key" : "Save Key" }}
             </button>
           </div>
         </div>
@@ -567,76 +895,10 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
           weights.
         </p>
       </div>
-      <button
-        id="refresh-hardware-btn"
-        type="button"
-        class="btn-secondary"
-        :disabled="evaluatingHardware"
-        @click="handleRefreshHardware"
-      >
-        <AppIcon name="refresh" size="13" />
-        <span>{{
-          evaluatingHardware ? "Evaluating..." : "Re-evaluate Hardware"
-        }}</span>
-      </button>
     </div>
 
-    <!-- Host Hardware Evaluation Card -->
-    <section
-      v-if="store.state.hardwareReport"
-      id="hardware-eval-card"
-      class="hardware-card"
-      aria-label="Host Hardware Compatibility Report"
-    >
-      <div class="provider-header-row">
-        <h3 class="card-subtitle">Host Hardware Readiness</h3>
-        <span
-          :class="[
-            'status-badge',
-            store.state.hardwareReport.overallTier === 'insufficient'
-              ? 'status-incompatible'
-              : 'status-ready',
-          ]"
-        >
-          {{ overallTierLabel(store.state.hardwareReport.overallTier) }}
-        </span>
-      </div>
-
-      <div class="hw-metrics-grid">
-        <div class="hw-metric">
-          <span class="hw-k">CPU</span>
-          <span class="hw-v"
-            >{{ store.state.hardwareReport.cpu.logicalCores }} cores ({{
-              store.state.hardwareReport.cpu.arch
-            }})</span
-          >
-        </div>
-        <div class="hw-metric">
-          <span class="hw-k">System RAM</span>
-          <span class="hw-v"
-            >{{ store.state.hardwareReport.memory.availableGb }} GB free /
-            {{ store.state.hardwareReport.memory.totalGb }} GB</span
-          >
-        </div>
-        <div class="hw-metric">
-          <span class="hw-k">Disk Space</span>
-          <span class="hw-v"
-            >{{ store.state.hardwareReport.storage.freeGb }} GB free</span
-          >
-        </div>
-        <div class="hw-metric">
-          <span class="hw-k">Accelerator</span>
-          <span class="hw-v"
-            >{{ store.state.hardwareReport.gpu.name }} ({{
-              store.state.hardwareReport.accelerator.toUpperCase()
-            }})</span
-          >
-        </div>
-      </div>
-    </section>
-
     <!-- Local Qwen3 Model Cards -->
-    <div class="providers-list">
+    <div class="local-models-grid">
       <div
         v-for="model in store.state.localModels"
         :key="model.id"
@@ -922,11 +1184,184 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
 <style scoped>
 .view-container {
   width: 100%;
-  max-width: 900px;
+  max-width: min(1440px, 100%);
   margin: 0 auto;
-  padding: clamp(20px, 4vw, 40px) clamp(14px, 3vw, 24px);
+  padding: clamp(18px, 3vw, 32px) clamp(14px, 2.5vw, 28px);
   box-sizing: border-box;
   min-width: 0;
+}
+
+.mm-top-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  margin-bottom: 20px;
+}
+
+@media (min-width: 1080px) {
+  .mm-top-grid {
+    grid-template-columns: minmax(340px, 0.88fr) minmax(0, 1.42fr);
+  }
+}
+
+.mm-left-col,
+.mm-right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.hw-header-between {
+  justify-content: space-between;
+  width: 100%;
+}
+
+.hw-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vault-card {
+  background: var(--bg-card);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vault-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.vault-title-block {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-primary);
+}
+
+.vault-count-pill {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+.vault-quick-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vault-input-wrap {
+  position: relative;
+  flex: 1 1 220px;
+  display: flex;
+  align-items: center;
+}
+
+.vault-input-wrap .secret-input {
+  width: 100%;
+  padding-right: 34px;
+}
+
+.eye-toggle-btn {
+  position: absolute;
+  right: 6px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+}
+
+.eye-toggle-btn:hover {
+  color: var(--text-primary);
+}
+
+.vault-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vault-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  font-size: 0.78rem;
+}
+
+.vault-prov-tag {
+  font-weight: 700;
+  font-size: 0.7rem;
+  color: var(--accent-indigo);
+}
+
+.vault-hint {
+  font-family: var(--font-family-mono);
+  color: var(--accent-cyan);
+}
+
+.vault-date {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.chip-action-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+
+.chip-action-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.chip-action-btn.danger {
+  color: var(--accent-danger);
+}
+
+.confirm-delete-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--alert-error-bg);
+  color: var(--alert-error-text);
+  font-size: 0.82rem;
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 8px;
 }
 
 .section-header {
@@ -986,8 +1421,8 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
 .hardware-card {
   background: var(--bg-card);
   border-radius: var(--radius-md);
-  padding: 18px 22px;
-  margin-bottom: 18px;
+  padding: 18px 20px;
+  margin-bottom: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1059,9 +1494,17 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
 }
 
 .providers-list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
   gap: 16px;
+  align-items: start;
+}
+
+.local-models-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: 16px;
+  align-items: start;
 }
 
 .provider-card {
@@ -1199,6 +1642,7 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
 .input-row {
   display: flex;
   gap: 10px;
+  flex-wrap: wrap;
 }
 
 .secret-input,

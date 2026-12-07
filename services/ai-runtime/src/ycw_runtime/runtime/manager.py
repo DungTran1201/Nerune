@@ -28,10 +28,14 @@ from ..protocol.models import (
     ProtocolEnvelope,
     ProviderTestRequestPayload,
     ToolCallResultPayload,
+    VisionInferFramePayload,
+    VisionLoadModelPayload,
+    VisionUnloadModelPayload,
 )
 from ..protocol.ndjson import NdjsonTransport
 from ..providers.base import ProviderError
 from ..providers.router import ProviderRouter
+from ..vision.yolo_engine import VisionEngine, VisionEngineError
 from .tool_bridge import ToolBridge
 
 try:
@@ -61,6 +65,7 @@ class RuntimeManager:
         self.memory_extractor = MemoryExtractor()
         self.attention_router = MemoryAttentionRouter(self.router)
         self.document_ingestor = DocumentIngestor(self.router)
+        self.vision_engine = VisionEngine()
         self.agent_runner = AgentRunner(
             self.router,
             self.transport,
@@ -184,6 +189,7 @@ class RuntimeManager:
                         "provider_test",
                         "langchain_models",
                         "langgraph_orchestration",
+                        "agent_vision_yolo_onnx",
                     ],
                 },
             )
@@ -344,6 +350,44 @@ class RuntimeManager:
                 await self.transport.emit(
                     "memory_ingest_result", req_id, corr_id, ingested
                 )
+            elif env.type == "vision_load_model":
+                payload = VisionLoadModelPayload.model_validate(env.payload)
+                loaded = await asyncio.to_thread(
+                    self.vision_engine.load_model,
+                    model_id=payload.modelId,
+                    task=payload.task,
+                    model_path=payload.modelPath,
+                    execution_provider=payload.executionProvider,
+                    intra_op_threads=payload.intraOpThreads,
+                )
+                await self.transport.emit(
+                    "vision_load_result", req_id, corr_id, loaded
+                )
+            elif env.type == "vision_unload_model":
+                VisionUnloadModelPayload.model_validate(env.payload)
+                unloaded = await asyncio.to_thread(self.vision_engine.unload_model)
+                await self.transport.emit(
+                    "vision_unload_result", req_id, corr_id, unloaded
+                )
+            elif env.type == "vision_infer_frame":
+                payload = VisionInferFramePayload.model_validate(env.payload)
+                inferred = await asyncio.to_thread(
+                    self.vision_engine.infer_frame,
+                    model_id=payload.modelId,
+                    task=payload.task,
+                    image_base64=payload.imageBase64,
+                    model_path=payload.modelPath,
+                    input_size=payload.inputSize,
+                    confidence_threshold=payload.confidenceThreshold,
+                    iou_threshold=payload.iouThreshold,
+                    max_detections=payload.maxDetections,
+                    keypoint_threshold=payload.keypointThreshold,
+                    class_filter=payload.classFilter,
+                    execution_provider=payload.executionProvider,
+                )
+                await self.transport.emit(
+                    "vision_infer_result", req_id, corr_id, inferred
+                )
             else:
                 await self.transport.emit(
                     "error",
@@ -408,6 +452,19 @@ class RuntimeManager:
                     "retryable": exc.retryable,
                 },
             )
+        except VisionEngineError as exc:
+            self._failed_requests += 1
+            await self.transport.emit(
+                "error",
+                req_id,
+                corr_id,
+                {
+                    "code": exc.code,
+                    "message": exc.message,
+                    "httpStatus": exc.http_status,
+                    "retryable": False,
+                },
+            )
         except Exception as exc:
             self._failed_requests += 1
             log_stderr(
@@ -447,4 +504,8 @@ class RuntimeManager:
 
     async def shutdown(self) -> None:
         await self.drain_and_close_providers()
+        try:
+            self.vision_engine.unload_model()
+        except Exception:
+            pass
         self.transport.close()
