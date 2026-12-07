@@ -11,3 +11,4 @@ Rules are categorized into seven operational domains so agents only load constra
 | `data/` | [12-sqlite-and-schemas.md](data/12-sqlite-and-schemas.md) |
 | `security/` | [06-auth-and-user-data.md](security/06-auth-and-user-data.md) |
 | `quality/` | [07-testing-and-quality-gates.md](quality/07-testing-and-quality-gates.md) |
+| `tooling` | [graphify.md](graphify.md) |

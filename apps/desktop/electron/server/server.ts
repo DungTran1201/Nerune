@@ -68,6 +68,7 @@ export interface ServerOptions {
   modelsDir?: string;
   hardwareEvaluator?: HardwareEvaluatorService;
   localModelManager?: LocalModelManagerService;
+  instanceId?: string;
 }
 
 class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
@@ -408,7 +409,7 @@ export function createManagedServer(
       sendError,
     };
 
-    if (handleHealthAndAssetsRoute(baseCtx)) {
+    if (handleHealthAndAssetsRoute(baseCtx, options.instanceId)) {
       return;
     }
 
@@ -562,6 +563,7 @@ export function createManagedServer(
 
   server.on("close", () => {
     codeSandbox.dispose();
+    localModelManager.dispose();
     void autonomousMemory.stop();
     void runtimeLifecycle.shutdown();
   });
@@ -573,6 +575,7 @@ export function createManagedServer(
     adminToken,
     dispose: async () => {
       codeSandbox.dispose();
+      localModelManager.dispose();
       await autonomousMemory.stop();
       await runtimeLifecycle.shutdown();
       await new Promise<void>((resolve) => {

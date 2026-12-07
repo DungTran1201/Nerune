@@ -18,6 +18,7 @@ import {
 import { runMigration005 } from "./memory/migration-005.js";
 import { runMigration006 } from "./memory/migration-006.js";
 import { runMigration007 } from "./memory/migration-007.js";
+import { resolveDesktopDatabasePath } from "./database-path.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -34,10 +35,11 @@ export function getDatabase(dbPath?: string): DatabaseSync {
     return activeDb;
   }
 
-  const targetPath =
-    dbPath ||
-    process.env.DATABASE_PATH ||
-    path.join(__dirname, "../data/vrm.db");
+  const targetPath = resolveDesktopDatabasePath({
+    envDatabasePath: dbPath || process.env.DATABASE_PATH,
+    userDataDir: process.env.YCW_USER_DATA_DIR,
+    fallbackDir: path.join(__dirname, "../data"),
+  });
 
   if (targetPath !== ":memory:") {
     const dir = path.dirname(targetPath);

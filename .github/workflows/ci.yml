@@ -86,6 +86,9 @@ jobs:
       - name: Install Node dependencies
         run: pnpm install --no-frozen-lockfile
 
+      - name: Build workspace packages and Electron main runtime
+        run: pnpm --filter @vrm/desktop build:main
+
       - name: Run automated TypeScript test suites
         run: pnpm test
 
@@ -109,7 +112,6 @@ jobs:
 
   build-desktop:
     name: Desktop Application Production Build
-    needs: [governance, quality-ts, test-ts, test-python]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

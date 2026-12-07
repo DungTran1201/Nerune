@@ -358,7 +358,24 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
       cookieHeader = setCookie.split(";")[0] || "";
     });
 
+    async function waitForModelReady(
+      manager: LocalModelManagerService,
+      modelId: "qwen3-0.6b" | "qwen3-1.7b",
+      timeoutMs = 3000,
+    ): Promise<string> {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const readyPath = manager.getReadyModelPath(modelId);
+        if (readyPath) return readyPath;
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      throw new Error(
+        `Timed out waiting for model '${modelId}' to become ready`,
+      );
+    }
+
     afterEach(async () => {
+      localManager.dispose();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     });
 
@@ -414,7 +431,7 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
 
     it("auto-falls back to installed Qwen3-0.6B when API key is missing, and applies local model parameters", async () => {
       await localManager.startDownload("qwen3-0.6b");
-      await new Promise((r) => setTimeout(r, 60));
+      await waitForModelReady(localManager, "qwen3-0.6b");
 
       await api("/api/v1/models/config", {
         method: "PUT",
@@ -512,7 +529,7 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
 
     it("runs directly on local provider with custom parameters when explicitly chosen", async () => {
       await localManager.startDownload("qwen3-0.6b");
-      await new Promise((r) => setTimeout(r, 60));
+      await waitForModelReady(localManager, "qwen3-0.6b");
 
       const chatRes = await api("/api/v1/chat/completions", {
         method: "POST",

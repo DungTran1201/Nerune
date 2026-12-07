@@ -16,8 +16,9 @@
   - `pnpm validate:governance`
   - `pnpm lint`
   - `pnpm typecheck`
+  - `pnpm quality:check` (review threshold warnings)
   - `pnpm test`
   - `py -3.12 -m pytest services/ai-runtime/tests -v`
   - `pnpm build`
-- Relevant documentation (`docs/`), embedded Markdown Mermaid diagrams (`diagrams/*.md`), and traceability (`docs/TRACEABILITY-INDEX.md`) updated with zero duplicate files or `.mmd` sources.
+- Relevant documentation (`docs/`), embedded Markdown Mermaid diagrams (`diagrams/*.md`), and traceability (`docs/TRACEABILITY-INDEX.md`) updated with zero duplicate files or `.mmd` sources; clearly distinguish verified/unverified checks and any remaining technical debt.
 - Native Electron behaviors that cannot run headless are itemized in a reproducible checklist marked `UNVERIFIED`.

@@ -33,6 +33,19 @@ function flushPromises(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 25));
 }
 
+async function waitForSelector(
+  wrapper: ReturnType<typeof mount>,
+  selector: string,
+  timeoutMs = 3000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await nextTick();
+    if (wrapper.find(selector).exists()) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget", () => {
   enableAutoUnmount(afterEach);
 
@@ -332,8 +345,7 @@ describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget",
       store.state.messages[0]!.content =
         "Here is a widget:\n```html\n<button id='demo'>Click</button>\n```";
       store.state.messages[0]!.status = "complete";
-      await nextTick();
-      await flushPromises();
+      await waitForSelector(wrapper, "#code-pane-html-iframe");
 
       expect(wrapper.find("#chat-code-sandbox-pane").exists()).toBe(true);
       const iframe = wrapper.find("#code-pane-html-iframe");
@@ -356,8 +368,7 @@ describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget",
         timestamp: new Date().toISOString(),
         status: "complete",
       });
-      await nextTick();
-      await flushPromises();
+      await waitForSelector(wrapper, "#code-pane-source-editor");
 
       expect(wrapper.find("#chat-code-sandbox-pane").exists()).toBe(true);
       const editor = wrapper.find("#code-pane-source-editor");
