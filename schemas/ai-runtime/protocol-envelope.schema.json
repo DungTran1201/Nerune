@@ -45,6 +45,8 @@
         "vision_unload_result",
         "vision_infer_frame",
         "vision_infer_result",
+        "local_unload_model",
+        "local_unload_result",
         "cancel_request",
         "error",
         "shutdown",

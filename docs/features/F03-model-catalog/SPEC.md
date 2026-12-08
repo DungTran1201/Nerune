@@ -1,16 +1,16 @@
 ---
 id: FEAT-003
-title: "F03 — Model Manager, Per-Model Parameters & Local Qwen3 Gate"
+title: "F03 — Model Manager, Per-Model Parameters, Resource Saver & Local Qwen3 Gate"
 domain: features
 owner: application-developer
 status: verified
-last_updated: 2026-12-05
+last_updated: 2026-12-08
 ---
 
-# F03 — Model Manager, Per-Model Parameters & Local Qwen3 Gate
+# F03 — Model Manager, Per-Model Parameters, Resource Saver & Local Qwen3 Gate
 
 ## 1. Functional Scope & Purpose
-F03 powers **Model Manager**, maintaining the catalog of supported cloud and local AI models, persisting per-model inference parameters (`temperature`, `maxTokens`, `topP`, `topK`, `presencePenalty`, `frequencyPenalty`, `repeatPenalty`, `contextLength`), evaluating host hardware capability, and gating downloads of local open-weight **Qwen3-0.6B** and **Qwen3-1.7B** models.
+F03 powers **Model Manager**, maintaining the catalog of supported cloud and local AI models, persisting per-model inference parameters (`temperature`, `maxTokens`, `topP`, `topK`, `presencePenalty`, `frequencyPenalty`, `repeatPenalty`, `contextLength`), managing **Resource Saver Mode** (replacing legacy client-side token/quota limits), evaluating host hardware capability, and gating downloads of local open-weight **Qwen3-0.6B** and **Qwen3-1.7B** models.
 
 ## 2. Supported Provider Catalog & Local Models
 - **Google Gemini (`gemini`)**: Dynamically discovered via `POST /api/v1/providers/test` (`gemini-2.5-flash`, `gemini-2.5-pro`, etc.).
@@ -26,10 +26,12 @@ F03 powers **Model Manager**, maintaining the catalog of supported cloud and loc
 - `LocalModelManagerService` (`local-model-manager.service.ts`) enforces the hardware evaluation gate before starting any download: requests for incompatible hardware fail safely with HTTP `422` (`hardware_requirements_not_met`).
 - Downloads stream to a temporary `.part` file, support explicit cancellation (`POST /api/v1/models/local/cancel`), atomically rename on completion, and can be deleted (`DELETE /api/v1/models/local/:modelId`).
 
-## 4. Per-Model Parameter Customization
+## 4. Per-Model Parameter Customization & Resource Saver Mode
 - Users configure per-model parameters in Model Manager (`PUT /api/v1/models/config`), persisted in `user_model_configs` and resettable via `DELETE /api/v1/models/config`.
 - Parameter validation bounds: `temperature` `[0, 2]`, `maxTokens` `[64, 131072]`, `topP` `[0.01, 1]`, `topK` `[1, 200]`, `presencePenalty` `[-2, 2]`, `frequencyPenalty` `[-2, 2]`, `repeatPenalty` `[0.5, 2]`, `contextLength` `[512, 131072]`.
-- `chat.routes.ts` resolves the active `(provider, model)` config automatically and forwards parameters to `AIRuntimeGateway`.
+- `chat.routes.ts` resolves the active `(provider, model)` config automatically, passes it through `ResourceSaverService` (`balanced` / `aggressive` / `off`), and forwards bounded parameters to `AIRuntimeGateway`.
+- **Resource Saver (`ADR-0019`)**: Replaces legacy client-side token/quota limits (`user_model_quotas` dropped in Migration `012`) with deterministic context optimization (history turn trimming, memory item budgeting, output/context clamping, attachment compaction) and idle GGUF model unloading (`localIdleUnloadSeconds`, `maxLocalThreads`, plus manual `POST /api/v1/models/resource-saver/unload-local`).
+- Real-time usage telemetry (`GET /api/v1/models/usage`) tracks token consumption and measured resource savings (`totalTokensSaved`, `turnsTrimmedCount`, `requestsOptimized`, `localModelsUnloaded`, `estimatedRamSavedMb`).
 
 ## 5. Requirements & Acceptance Criteria
 - AC-01: Default curated models load immediately for both authenticated and Guest Preview sessions.

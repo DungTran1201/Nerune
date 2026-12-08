@@ -32,6 +32,8 @@ MessageType = Literal[
     "vision_unload_result",
     "vision_infer_frame",
     "vision_infer_result",
+    "local_unload_model",
+    "local_unload_result",
     "cancel_request",
     "error",
     "shutdown",
@@ -170,6 +172,8 @@ class ChatRequestPayload(StrictModel):
     frequencyPenalty: float | None = None
     repeatPenalty: float | None = None
     contextLength: int | None = None
+    maxLocalThreads: int | None = Field(default=None, ge=1, le=16)
+    localIdleUnloadSeconds: int | None = Field(default=None, ge=0, le=3600)
     maxToolTurns: int = Field(default=4, ge=0, le=8)
     timeoutMs: int = Field(default=180000, ge=1000, le=600000)
     stream: bool = True
@@ -398,6 +402,10 @@ class MemoryIngestResultPayload(StrictModel):
 class CancelRequestPayload(StrictModel):
     targetRequestId: str
     reason: str = "USER_CANCELLED"
+
+
+class LocalUnloadModelPayload(StrictModel):
+    reason: str = "manual_resource_saver"
 
 
 class HandshakePayload(StrictModel):

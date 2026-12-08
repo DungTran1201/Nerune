@@ -629,6 +629,12 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
               frequencyPenalty: input.frequencyPenalty,
               repeatPenalty: input.repeatPenalty,
               contextLength: input.contextLength,
+              ...(typeof input.maxLocalThreads === "number"
+                ? { maxLocalThreads: input.maxLocalThreads }
+                : {}),
+              ...(typeof input.localIdleUnloadSeconds === "number"
+                ? { localIdleUnloadSeconds: input.localIdleUnloadSeconds }
+                : {}),
               ...(input.modelPath ? { modelPath: input.modelPath } : {}),
               maxToolTurns: input.maxToolTurns ?? 4,
               timeoutMs: input.timeoutMs ?? 180000,
@@ -864,6 +870,23 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
       requestId: id,
       timestamp: new Date().toISOString(),
     };
+  }
+
+  public async unloadLocalModels(
+    reason = "manual_resource_saver",
+    signal?: AbortSignal,
+  ): Promise<{ unloadedCount: number; rssMb: number }> {
+    await this.ensureStarted();
+    const id = `lunload_${crypto.randomUUID()}`;
+    return this.rpcCall<{ unloadedCount: number; rssMb: number }>(
+      "local_unload_model",
+      "local_unload_result",
+      id,
+      id,
+      { reason },
+      10000,
+      signal,
+    );
   }
 
   public async dispose(): Promise<void> {

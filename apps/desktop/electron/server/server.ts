@@ -34,6 +34,7 @@ import { ConversationService } from "./services/conversation.service.js";
 import { HardwareEvaluatorService } from "./services/hardware-evaluator.service.js";
 import { LocalModelManagerService } from "./services/local-model-manager.service.js";
 import { ModelUsageService } from "./services/model-usage.service.js";
+import { ResourceSaverService } from "./services/resource-saver.service.js";
 import { VisionEvaluationService } from "./services/vision-evaluation.service.js";
 import { VisionModelManagerService } from "./services/vision-model-manager.service.js";
 import { createLogger } from "./services/logger.js";
@@ -211,6 +212,14 @@ class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
     return gw.visionInferFrame(input, signal);
   }
 
+  public async unloadLocalModels(reason?: string, signal?: AbortSignal) {
+    const gw = await this.pick();
+    if (!gw.unloadLocalModels) {
+      return { unloadedCount: 0, rssMb: 0 };
+    }
+    return gw.unloadLocalModels(reason, signal);
+  }
+
   public async dispose() {
     await this.sidecar.dispose();
     await this.fallbackLocal.dispose();
@@ -294,7 +303,11 @@ export function createManagedServer(
       resolvedModelsDir,
       hardwareEvaluator,
     );
-  const modelUsageService = new ModelUsageService(options.db);
+  const resourceSaverService = new ResourceSaverService();
+  const modelUsageService = new ModelUsageService(
+    options.db,
+    resourceSaverService,
+  );
   const visionModelManager =
     options.visionModelManager ||
     new VisionModelManagerService(
@@ -560,7 +573,12 @@ export function createManagedServer(
           authService,
           companionRepo,
           runtimeLifecycle,
-          { hardwareEvaluator, localModelManager, modelUsageService },
+          {
+            hardwareEvaluator,
+            localModelManager,
+            modelUsageService,
+            resourceSaverService,
+          },
         )
       ) {
         return;
@@ -576,6 +594,7 @@ export function createManagedServer(
           autonomousMemory,
           localModelManager,
           modelUsageService,
+          resourceSaverService,
         })
       ) {
         return;

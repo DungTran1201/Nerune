@@ -365,9 +365,24 @@ export interface ModelConfigEntry {
   updatedAt: string;
 }
 
+export type ResourceSaverProfile = "off" | "balanced" | "aggressive";
+
+export interface ResourceSaverConfig {
+  enabled: boolean;
+  profile: ResourceSaverProfile;
+  maxHistoryTurns: number;
+  maxOutputTokensCap: number;
+  maxContextLengthCap: number;
+  maxMemoryItems: number;
+  localIdleUnloadSeconds: number;
+  maxLocalThreads: number;
+  compactAttachments: boolean;
+}
+
 export interface ModelManagerPreferences {
   autoFallbackToLocal: boolean;
   preferredFallbackModelId: string | null;
+  resourceSaver: ResourceSaverConfig;
 }
 
 export type LocalModelId = "qwen3-0.6b" | "qwen3-1.7b";
@@ -492,39 +507,19 @@ export interface ModelUsageRecord {
   fallbackFromProvider?: AIProviderId;
   fallbackFromModel?: string;
   errorCode?: string;
+  resourceSaverMode?: ResourceSaverProfile;
+  savedTokensEst?: number;
   createdAt: string;
 }
 
-export interface ModelQuotaLimitConfig {
-  provider: AIProviderId;
-  modelId: string; // "*" for provider-wide quota or specific modelId
-  dailyTokenLimit: number | null;
-  monthlyTokenLimit: number | null;
-  dailyRequestLimit: number | null;
-  warningThresholdPct: number; // 50..99, default 80
-  lastRateLimitedAt?: string | null;
-  cooldownUntil?: string | null;
-  lastQuotaError?: string | null;
-  updatedAt: string;
-}
-
-export type QuotaAlertSeverity = "warning" | "critical" | "cooldown";
-
-export type QuotaAlertKind =
-  "daily_tokens" | "monthly_tokens" | "daily_requests" | "rate_limit_cooldown";
-
-export interface QuotaAlertItem {
-  id: string;
-  provider: AIProviderId;
-  modelId: string;
-  severity: QuotaAlertSeverity;
-  kind: QuotaAlertKind;
-  percentUsed: number | null;
-  used: number;
-  limit: number | null;
-  cooldownUntil?: string | null;
-  message: string;
-  recommendedAction: string;
+export interface ResourceSaverMetrics {
+  enabled: boolean;
+  profile: ResourceSaverProfile;
+  totalTokensSaved: number;
+  turnsTrimmedCount: number;
+  requestsOptimized: number;
+  localModelsUnloaded: number;
+  estimatedRamSavedMb: number;
 }
 
 export interface UsageTimeBucket {
@@ -571,8 +566,7 @@ export interface ModelUsageDashboardSnapshot {
   providerShare: UsageBreakdownItem[];
   modelBreakdown: UsageBreakdownItem[];
   recentRequests: ModelUsageRecord[];
-  quotas: ModelQuotaLimitConfig[];
-  alerts: QuotaAlertItem[];
+  resourceSaver: ResourceSaverMetrics;
 }
 
 export interface MemoryItem {
@@ -691,6 +685,8 @@ export type AIRuntimeMessageType =
   | "vision_unload_result"
   | "vision_infer_frame"
   | "vision_infer_result"
+  | "local_unload_model"
+  | "local_unload_result"
   | "cancel_request"
   | "error"
   | "shutdown"

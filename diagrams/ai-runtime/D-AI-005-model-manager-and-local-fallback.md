@@ -33,8 +33,9 @@ flowchart TD
   StreamDL --> Ready["Local Model Ready (userData/models/*.gguf)"]
 
   Mode -- "Chat Turn" --> Params["Resolve Per-Model Parameters (user_model_configs)"]
-  Params --> ProviderType{Target Provider}
-  ProviderType -- "local" --> RunLocal["Execute via LocalProviderAdapter (no API key)"]
+  Params --> Saver["ResourceSaverService: Trim History, Clamp Context/Tokens, Compact Attachments"]
+  Saver --> ProviderType{Target Provider}
+  ProviderType -- "local" --> RunLocal["Execute via LocalProviderAdapter (Bounded Threads + Idle Unload TTL)"]
   ProviderType -- "gemini / openai / anthropic" --> HasKey{"API Key in SafeStorage?"}
   HasKey -- "Yes" --> CallCloud["Execute Cloud Provider Request"]
   CallCloud -- "Success" --> Done["Stream SSE Response"]

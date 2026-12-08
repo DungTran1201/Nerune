@@ -58,7 +58,7 @@ function makeSyntheticGgufResponse(bytes: Uint8Array): Response {
   });
 }
 
-describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Quota Alerts", () => {
+describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Resource Saver", () => {
   let tmpDir: string;
   let db: DatabaseSync;
   let server: http.Server;
@@ -224,7 +224,7 @@ describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Quot
     vi.restoreAllMocks();
   });
 
-  describe("1. Backend Telemetry, Multi-Provider Aggregation & Quota Guardrails", () => {
+  describe("1. Backend Telemetry, Multi-Provider Aggregation & Resource Saver", () => {
     it("persists token usage across providers/models and exposes aggregated dashboard snapshot without leaking secrets", async () => {
       const secretGemini = "AIzaSySecretKeyForAliceGemini999";
       const secretOpenAI = "sk-SecretKeyForAliceOpenAI888888";
@@ -302,59 +302,94 @@ describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Quot
       expect(bobUsage.json.summary.totalTokens).toBe(0);
     });
 
-    it("triggers warning & critical quota alerts when consumption reaches configured thresholds and surfaces 429 cooldown", async () => {
+    it("retires quota limit endpoints and optimizes chat context with Resource Saver telemetry", async () => {
       await api("/api/v1/users/me/secrets", {
         method: "POST",
-        body: { provider: "gemini", apiKey: "AIzaSyQuotaCheckKey123456" },
+        body: { provider: "gemini", apiKey: "AIzaSySaverCheckKey123456" },
       });
 
-      // Configure tight daily quota for Gemini: 240 tokens, warn at 80% (192 tokens)
+      // Retired quota endpoints must return 404
       const putQuota = await api("/api/v1/models/quotas", {
         method: "PUT",
+        body: { provider: "gemini", modelId: "*", dailyTokenLimit: 240 },
+      });
+      expect(putQuota.status).toBe(404);
+
+      const delQuota = await api(
+        "/api/v1/models/quotas?provider=gemini&modelId=*",
+        { method: "DELETE" },
+      );
+      expect(delQuota.status).toBe(404);
+
+      // Enable Resource Saver (aggressive: maxHistoryTurns=6, maxOutputTokensCap=512, maxContextLengthCap=2048)
+      const prefRes = await api("/api/v1/models/preferences", {
+        method: "PATCH",
         body: {
-          provider: "gemini",
-          modelId: "*",
-          dailyTokenLimit: 240,
-          monthlyTokenLimit: 5000,
-          dailyRequestLimit: 10,
-          warningThresholdPct: 80,
+          resourceSaver: {
+            enabled: true,
+            profile: "aggressive",
+          },
         },
       });
-      expect(putQuota.status).toBe(200);
-      expect(putQuota.json.quota.dailyTokenLimit).toBe(240);
-      expect(putQuota.json.quota.warningThresholdPct).toBe(80);
+      expect(prefRes.status).toBe(200);
+      expect(prefRes.json.preferences.resourceSaver.enabled).toBe(true);
+      expect(prefRes.json.preferences.resourceSaver.profile).toBe("aggressive");
+      expect(prefRes.json.preferences.resourceSaver.maxHistoryTurns).toBe(6);
 
-      // 1 request consumes 200 tokens -> 200/240 = 83% -> triggers "warning"
-      await api("/api/v1/chat/completions", {
+      // Seed > 6 turns in a conversation so Resource Saver trims history & records token savings
+      const seedConv = await api("/api/v1/chat/completions", {
         method: "POST",
         body: {
-          message: "First request",
+          message: "Turn 1",
           provider: "gemini",
           model: "gemini-2.5-flash",
         },
       });
+      const convId = seedConv.json.conversationId as string;
+      for (let i = 2; i <= 5; i++) {
+        await api("/api/v1/chat/completions", {
+          method: "POST",
+          body: {
+            conversationId: convId,
+            message: `Turn ${i} with enough filler text to generate measurable savings when trimmed`,
+            provider: "gemini",
+            model: "gemini-2.5-flash",
+          },
+        });
+      }
 
-      const warnDash = (await api("/api/v1/models/usage?window=1h"))
-        .json as ModelUsageDashboardSnapshot;
-      expect(warnDash.timeSeries).toHaveLength(12);
-      expect(warnDash.alerts.some((a) => a.severity === "warning")).toBe(true);
-      expect(warnDash.alerts[0]?.percentUsed).toBe(83);
-
-      // 2nd request consumes another 200 tokens -> 400/240 = 167% -> triggers "critical"
-      await api("/api/v1/chat/completions", {
+      // Large text attachment gets compacted by Resource Saver
+      const longText = "A".repeat(4200);
+      const compactRes = await api("/api/v1/chat/completions", {
         method: "POST",
         body: {
-          message: "Second request",
+          conversationId: convId,
+          message: "Turn 6 summarize attachment",
           provider: "gemini",
           model: "gemini-2.5-flash",
+          attachments: [
+            {
+              id: "att_big",
+              kind: "text",
+              name: "notes.txt",
+              textContent: longText,
+            },
+          ],
         },
       });
+      expect(compactRes.status).toBe(200);
 
-      const critDash = (await api("/api/v1/models/usage?window=1h"))
+      const saverDash = (await api("/api/v1/models/usage?window=1h"))
         .json as ModelUsageDashboardSnapshot;
-      expect(critDash.alerts.some((a) => a.severity === "critical")).toBe(true);
+      expect(saverDash.resourceSaver.enabled).toBe(true);
+      expect(saverDash.resourceSaver.profile).toBe("aggressive");
+      expect(saverDash.resourceSaver.requestsOptimized).toBeGreaterThanOrEqual(
+        6,
+      );
+      expect(saverDash.resourceSaver.totalTokensSaved).toBeGreaterThan(0);
+      expect(saverDash.resourceSaver.turnsTrimmedCount).toBeGreaterThan(0);
 
-      // Simulate 429 rate limit with local fallback -> records cooldown + fallback row
+      // 429 automatic local fallback still works without quota limit rules
       await localManager.startDownload("qwen3-0.6b");
       await new Promise((r) => setTimeout(r, 60));
       failGeminiWith429 = true;
@@ -362,7 +397,7 @@ describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Quot
       const fbRes = await api("/api/v1/chat/completions", {
         method: "POST",
         body: {
-          message: "Trigger 429 cooldown",
+          message: "Trigger 429 fallback",
           provider: "gemini",
           model: "gemini-2.5-flash",
         },
@@ -370,29 +405,21 @@ describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Quot
       expect(fbRes.status).toBe(200);
       expect(fbRes.json.provider).toBe("local");
 
-      const cdDash = (await api("/api/v1/models/usage?window=1h"))
+      const afterFb = (await api("/api/v1/models/usage?window=1h"))
         .json as ModelUsageDashboardSnapshot;
-      expect(cdDash.alerts.some((a) => a.severity === "cooldown")).toBe(true);
-      expect(cdDash.summary.rateLimitCount).toBe(1);
-      expect(cdDash.summary.fallbackCount).toBe(1);
+      expect(afterFb.summary.rateLimitCount).toBe(1);
+      expect(afterFb.summary.fallbackCount).toBe(1);
 
-      // Delete quota rule
-      const delQuota = await api(
-        "/api/v1/models/quotas?provider=gemini&modelId=*",
+      // Manual local RAM release endpoint returns clean response
+      const unloadRes = await api(
+        "/api/v1/models/resource-saver/unload-local",
         {
-          method: "DELETE",
+          method: "POST",
+          body: {},
         },
       );
-      expect(delQuota.status).toBe(200);
-      expect(delQuota.json.deleted).toBe(true);
-
-      // Invalid quota payload returns 400
-      const badQuota = await api("/api/v1/models/quotas", {
-        method: "PUT",
-        body: { provider: "invalid_prov", dailyTokenLimit: 500 },
-      });
-      expect(badQuota.status).toBe(400);
-      expect(badQuota.json.error).toBe("invalid_payload");
+      expect(unloadRes.status).toBe(200);
+      expect(typeof unloadRes.json.unloadedCount).toBe("number");
     });
 
     it("persists token usage and chat_messages.token_count over SSE /api/v1/chat/stream", async () => {
@@ -458,7 +485,7 @@ describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Quot
       expect(store.state.currentTab).toBe("connections");
     });
 
-    it("renders unified API Key Vault, real-time bar chart, pie chart, detailed rows, and quota alerts inside ConnectionsView", async () => {
+    it("renders unified API Key Vault, Resource Saver panel, real-time bar chart, pie chart, and detailed rows without quota drawers", async () => {
       const store = useAppStore();
       store.state.isAuthenticated = true;
       store.state.isGuest = false;
@@ -470,6 +497,17 @@ describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Quot
           updatedAt: "2026-12-06T12:00:00.000Z",
         },
       ];
+      store.state.modelPreferences.resourceSaver = {
+        enabled: true,
+        profile: "balanced",
+        maxHistoryTurns: 10,
+        maxOutputTokensCap: 1024,
+        maxContextLengthCap: 4096,
+        maxMemoryItems: 6,
+        localIdleUnloadSeconds: 120,
+        maxLocalThreads: 4,
+        compactAttachments: true,
+      };
 
       // Build deterministic snapshot via ModelUsageService directly so UI matches real backend contract
       const svc = new ModelUsageService(db);
@@ -483,12 +521,6 @@ describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Quot
         "2026-12-01T00:00:00Z",
       );
 
-      svc.upsertQuotaConfig(userId, {
-        provider: "gemini",
-        modelId: "*",
-        dailyTokenLimit: 1000,
-        warningThresholdPct: 80,
-      });
       svc.recordUsage(userId, {
         provider: "gemini",
         modelId: "gemini-2.5-flash",
@@ -498,6 +530,8 @@ describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Quot
         totalTokens: 850,
         latencyMs: 420,
         status: "success",
+        resourceSaverMode: "balanced",
+        savedTokensEst: 320,
       });
       svc.recordUsage(userId, {
         provider: "openai",
@@ -508,9 +542,16 @@ describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Quot
         totalTokens: 350,
         latencyMs: 610,
         status: "success",
+        resourceSaverMode: "balanced",
+        savedTokensEst: 180,
       });
 
-      const snapshot = svc.getUsageDashboard(userId, "24h");
+      const snapshot = svc.getUsageDashboard(
+        userId,
+        "24h",
+        Date.now(),
+        store.state.modelPreferences.resourceSaver,
+      );
       store.state.modelUsageDashboard = snapshot;
 
       const originalFetch = globalThis.fetch;
@@ -544,12 +585,22 @@ describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Quot
         expect(wrapper.find("#vault-item-gemini").text()).toContain("...AB12");
         expect(wrapper.find("#rotate-key-gemini").exists()).toBe(true);
 
-        // Quota Alert Banner
-        expect(wrapper.find("#quota-alerts-banner").exists()).toBe(true);
-        expect(wrapper.find("#quota-alerts-banner").text()).toContain(
-          "QUOTA WARNING",
+        // Legacy Quota Banner & Drawer must NOT exist
+        expect(wrapper.find("#quota-alerts-banner").exists()).toBe(false);
+        expect(wrapper.find("#quota-config-drawer").exists()).toBe(false);
+
+        // Resource Saver Panel replaces quota guardrails
+        expect(wrapper.find("#resource-saver-panel").exists()).toBe(true);
+        expect(wrapper.find("#resource-saver-panel").text()).toContain(
+          "BALANCED",
         );
-        expect(wrapper.find("#quota-alerts-banner").text()).toContain("85%");
+        expect(wrapper.find("#saver-tokens-saved").text()).toBe("500");
+        expect(wrapper.find("#saver-requests-opt").text()).toBe("2");
+
+        // Open Resource Saver Tuning Drawer
+        await wrapper.find("#toggle-saver-advanced-btn").trigger("click");
+        expect(wrapper.find("#resource-saver-drawer").exists()).toBe(true);
+        expect(wrapper.find("#save-resource-saver-btn").exists()).toBe(true);
 
         // KPI Summary Cards
         expect(wrapper.find("#kpi-total-tokens").text()).toBe("1,200");
@@ -572,11 +623,6 @@ describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Quot
         expect(wrapper.text()).toContain("850");
         expect(wrapper.text()).toContain("350");
         expect(wrapper.text()).toContain("420 ms");
-
-        // Open Quota Drawer & test Live Toggle
-        await wrapper.find("#toggle-quota-drawer-btn").trigger("click");
-        expect(wrapper.find("#quota-config-drawer").exists()).toBe(true);
-        expect(wrapper.find("#save-quota-btn").exists()).toBe(true);
 
         await wrapper.find("#usage-live-toggle").trigger("click");
         expect(wrapper.find("#usage-live-toggle").text()).toContain("PAUSED");

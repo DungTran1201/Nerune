@@ -122,6 +122,7 @@ class ProviderChatRequest:
     frequency_penalty: float | None = None
     repeat_penalty: float | None = None
     context_length: int | None = None
+    max_local_threads: int | None = None
     model_path: str | None = None
     timeout_sec: float = 180.0
     base_url: str | None = None

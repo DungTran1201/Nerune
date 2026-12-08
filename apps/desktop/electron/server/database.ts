@@ -683,6 +683,50 @@ export function initSchema(
   if (!appliedVersions.has(11)) {
     runMigration011(db);
   }
+
+  // Migration 012: Resource Saver Mode (retires user_model_quotas, adds resource_saver_json & savings telemetry)
+  if (!appliedVersions.has(12)) {
+    runMigration012(db);
+  }
+}
+
+function runMigration012(db: DatabaseSync): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const prefCols = db
+      .prepare("PRAGMA table_info(user_model_preferences)")
+      .all() as Array<{ name: string }>;
+    if (!prefCols.some((c) => c.name === "resource_saver_json")) {
+      db.exec(
+        "ALTER TABLE user_model_preferences ADD COLUMN resource_saver_json TEXT;",
+      );
+    }
+
+    const usageCols = db
+      .prepare("PRAGMA table_info(model_usage_logs)")
+      .all() as Array<{ name: string }>;
+    if (!usageCols.some((c) => c.name === "resource_saver_mode")) {
+      db.exec(
+        "ALTER TABLE model_usage_logs ADD COLUMN resource_saver_mode TEXT;",
+      );
+    }
+    if (!usageCols.some((c) => c.name === "saved_tokens_est")) {
+      db.exec(
+        "ALTER TABLE model_usage_logs ADD COLUMN saved_tokens_est INTEGER NOT NULL DEFAULT 0;",
+      );
+    }
+
+    db.exec("DROP TABLE IF EXISTS user_model_quotas;");
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(12, "012_resource_saver_mode", new Date().toISOString());
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 function runMigration011(db: DatabaseSync): void {

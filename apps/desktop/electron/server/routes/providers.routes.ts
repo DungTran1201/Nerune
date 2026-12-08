@@ -9,6 +9,7 @@ import {
   type LocalModelManagerService,
 } from "../services/local-model-manager.service.js";
 import type { ModelUsageService } from "../services/model-usage.service.js";
+import type { ResourceSaverService } from "../services/resource-saver.service.js";
 import { createLogger } from "../services/logger.js";
 
 const logger = createLogger("ProvidersRoutes");
@@ -33,6 +34,7 @@ export async function handleProvidersRoutes(
     hardwareEvaluator: HardwareEvaluatorService;
     localModelManager: LocalModelManagerService;
     modelUsageService?: ModelUsageService;
+    resourceSaverService?: ResourceSaverService;
   },
 ): Promise<boolean> {
   const {
@@ -204,87 +206,33 @@ export async function handleProvidersRoutes(
       );
       return true;
     }
+    const prefs = companionRepo.getModelManagerPreferences(userId);
     const dashboard = modelServices.modelUsageService.getUsageDashboard(
       userId,
       windowParam,
+      Date.now(),
+      prefs.resourceSaver,
     );
     sendJson(200, dashboard, rateHeaders);
     return true;
   }
 
-  if (method === "PUT" && pathname === "/api/v1/models/quotas") {
-    if (!modelServices?.modelUsageService) {
-      sendError(
-        503,
-        "model_usage_unavailable",
-        "Model usage telemetry service is not initialized",
+  if (
+    method === "POST" &&
+    pathname === "/api/v1/models/resource-saver/unload-local"
+  ) {
+    const res = runtime.gateway.unloadLocalModels
+      ? await runtime.gateway.unloadLocalModels("manual_resource_saver")
+      : { unloadedCount: 0, rssMb: 0 };
+    if (res.unloadedCount > 0) {
+      // Conservative estimate of ~480 MB per resident Qwen3 GGUF instance reclaimed
+      modelServices?.resourceSaverService?.recordLocalModelUnload(
+        userId,
+        res.unloadedCount,
+        res.unloadedCount * 480,
       );
-      return true;
     }
-    const provider = String(body.provider || "") as AIProviderId;
-    if (!VALID_PROVIDERS.has(provider)) {
-      sendError(400, "invalid_payload", "Valid provider is required");
-      return true;
-    }
-    const modelId =
-      typeof body.modelId === "string" && body.modelId.trim()
-        ? body.modelId.trim().slice(0, 120)
-        : "*";
-    const quota = modelServices.modelUsageService.upsertQuotaConfig(userId, {
-      provider,
-      modelId,
-      dailyTokenLimit:
-        body.dailyTokenLimit === null ||
-        typeof body.dailyTokenLimit === "number"
-          ? body.dailyTokenLimit
-          : undefined,
-      monthlyTokenLimit:
-        body.monthlyTokenLimit === null ||
-        typeof body.monthlyTokenLimit === "number"
-          ? body.monthlyTokenLimit
-          : undefined,
-      dailyRequestLimit:
-        body.dailyRequestLimit === null ||
-        typeof body.dailyRequestLimit === "number"
-          ? body.dailyRequestLimit
-          : undefined,
-      warningThresholdPct:
-        typeof body.warningThresholdPct === "number"
-          ? body.warningThresholdPct
-          : undefined,
-      clearCooldown: Boolean(body.clearCooldown),
-    });
-    const quotas = modelServices.modelUsageService.listQuotaConfigs(userId);
-    sendJson(200, { quota, quotas }, rateHeaders);
-    return true;
-  }
-
-  if (method === "DELETE" && pathname === "/api/v1/models/quotas") {
-    if (!modelServices?.modelUsageService) {
-      sendError(
-        503,
-        "model_usage_unavailable",
-        "Model usage telemetry service is not initialized",
-      );
-      return true;
-    }
-    const provider = String(
-      url.searchParams.get("provider") || body.provider || "",
-    ) as AIProviderId;
-    const modelId = String(
-      url.searchParams.get("modelId") || body.modelId || "*",
-    ).trim();
-    if (!VALID_PROVIDERS.has(provider)) {
-      sendError(400, "invalid_payload", "Valid provider is required");
-      return true;
-    }
-    const deleted = modelServices.modelUsageService.deleteQuotaConfig(
-      userId,
-      provider,
-      modelId || "*",
-    );
-    const quotas = modelServices.modelUsageService.listQuotaConfigs(userId);
-    sendJson(200, { deleted, quotas }, rateHeaders);
+    sendJson(200, res, rateHeaders);
     return true;
   }
 
@@ -345,6 +293,10 @@ export async function handleProvidersRoutes(
         body.preferredFallbackModelId === null ||
         typeof body.preferredFallbackModelId === "string"
           ? body.preferredFallbackModelId
+          : undefined,
+      resourceSaver:
+        body.resourceSaver && typeof body.resourceSaver === "object"
+          ? body.resourceSaver
           : undefined,
     });
     sendJson(200, { preferences: updated }, rateHeaders);

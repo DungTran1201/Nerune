@@ -63,13 +63,6 @@ function getSecretHint(provider: string): string | null {
   return getSecretRecord(provider)?.keyHint || null;
 }
 
-function isProviderInCooldown(provider: AIProviderId): boolean {
-  const alerts = store.state.modelUsageDashboard?.alerts || [];
-  return alerts.some(
-    (a) => a.provider === provider && a.severity === "cooldown",
-  );
-}
-
 async function handleSaveVaultKey() {
   const trimmed = vaultApiKey.value.trim();
   if (trimmed.length < 8) return;
@@ -94,12 +87,6 @@ function openRotateKeyFor(provider: AIProviderId) {
   activeInputProvider.value = provider;
   newApiKey.value = "";
   showInlineKey.value = false;
-}
-
-async function handleSwitchToLocalFallback() {
-  const ready = readyLocalModels.value[0];
-  if (!ready) return;
-  await handleUseModelInChat("local", ready.id);
 }
 
 async function handleSaveKey(provider: AIProviderId) {
@@ -290,9 +277,9 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
       <div>
         <h2>Model Manager</h2>
         <p>
-          Manage encrypted API keys, monitor real-time token usage &amp; quota
-          alerts, tune per-model parameters, evaluate host hardware, and run
-          offline Qwen3 models.
+          Manage encrypted API keys, monitor real-time token usage, enable
+          Resource Saver mode, tune per-model parameters, evaluate host
+          hardware, and run offline Qwen3 models.
         </p>
       </div>
     </div>
@@ -458,15 +445,14 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
 
         <section
           class="fallback-card"
-          aria-label="Quota and Key Fallback Policy"
+          aria-label="Automatic Local Fallback Policy"
         >
           <div class="fallback-main">
             <div>
               <h3 class="card-subtitle">Automatic Local Fallback</h3>
               <p class="provider-desc">
                 Automatically route chat turns to a downloaded Qwen3 model when
-                no cloud API key is configured or provider quota (HTTP 429) is
-                exceeded.
+                no cloud API key is configured or provider returns HTTP 429.
               </p>
             </div>
             <label class="toggle-label">
@@ -585,11 +571,8 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
       </div>
 
       <div class="mm-right-col">
-        <!-- Real-Time Usage Dashboard, Charts & Quota Limit Alerts -->
-        <ModelUsageDashboard
-          @rotate-key="openRotateKeyFor"
-          @switch-local="handleSwitchToLocalFallback"
-        />
+        <!-- Real-Time Usage Dashboard & Resource Saver -->
+        <ModelUsageDashboard />
       </div>
     </div>
 
@@ -608,23 +591,19 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
               <span
                 :class="[
                   'status-badge',
-                  isProviderInCooldown(conn.provider)
-                    ? 'status-incompatible'
-                    : getSecretHint(conn.provider)
-                      ? 'status-ready'
-                      : 'status-not-configured',
+                  getSecretHint(conn.provider)
+                    ? 'status-ready'
+                    : 'status-not-configured',
                 ]"
               >
                 {{
-                  isProviderInCooldown(conn.provider)
-                    ? "Quota Cooldown"
-                    : getSecretHint(conn.provider)
-                      ? conn.status === "ready"
-                        ? "Ready"
-                        : conn.status === "error"
-                          ? "Error"
-                          : "Configured"
-                      : "Not Configured"
+                  getSecretHint(conn.provider)
+                    ? conn.status === "ready"
+                      ? "Ready"
+                      : conn.status === "error"
+                        ? "Error"
+                        : "Configured"
+                    : "Not Configured"
                 }}
               </span>
             </div>

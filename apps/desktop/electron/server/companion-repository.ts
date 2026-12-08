@@ -17,8 +17,10 @@ import type {
 } from "@vrm/platform-contracts";
 import {
   DEFAULT_MODEL_PARAMETERS,
+  DEFAULT_RESOURCE_SAVER_CONFIG,
   LOCAL_QWEN3_MODELS,
   sanitizeModelParameters,
+  sanitizeResourceSaverConfig,
 } from "@vrm/shared";
 import {
   coerceLegacyCategory,
@@ -1810,33 +1812,58 @@ export class CompanionRepository {
   }
 
   public getModelManagerPreferences(userId: string): ModelManagerPreferences {
+    const defaultPrefs: ModelManagerPreferences = {
+      autoFallbackToLocal: true,
+      preferredFallbackModelId: null,
+      resourceSaver: { ...DEFAULT_RESOURCE_SAVER_CONFIG },
+    };
     const tableExists = this.db
       .prepare(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_model_preferences'",
       )
       .get();
     if (!tableExists) {
-      return { autoFallbackToLocal: true, preferredFallbackModelId: null };
+      return defaultPrefs;
     }
+
+    const cols = this.db
+      .prepare("PRAGMA table_info(user_model_preferences)")
+      .all() as Array<{ name: string }>;
+    const hasSaverCol = cols.some((c) => c.name === "resource_saver_json");
 
     const row = this.db
       .prepare(
-        `SELECT auto_fallback_to_local, preferred_fallback_model_id
-         FROM user_model_preferences WHERE user_id = ?`,
+        hasSaverCol
+          ? `SELECT auto_fallback_to_local, preferred_fallback_model_id, resource_saver_json
+             FROM user_model_preferences WHERE user_id = ?`
+          : `SELECT auto_fallback_to_local, preferred_fallback_model_id
+             FROM user_model_preferences WHERE user_id = ?`,
       )
       .get(userId) as
       | {
           auto_fallback_to_local: number;
           preferred_fallback_model_id: string | null;
+          resource_saver_json?: string | null;
         }
       | undefined;
 
     if (!row) {
-      return { autoFallbackToLocal: true, preferredFallbackModelId: null };
+      return defaultPrefs;
     }
+
+    let parsedSaver: unknown = null;
+    if (row.resource_saver_json) {
+      try {
+        parsedSaver = JSON.parse(row.resource_saver_json);
+      } catch {
+        parsedSaver = null;
+      }
+    }
+
     return {
       autoFallbackToLocal: Boolean(row.auto_fallback_to_local),
       preferredFallbackModelId: row.preferred_fallback_model_id || null,
+      resourceSaver: sanitizeResourceSaverConfig(parsedSaver as any),
     };
   }
 
@@ -1845,6 +1872,14 @@ export class CompanionRepository {
     prefs: Partial<ModelManagerPreferences>,
   ): ModelManagerPreferences {
     const current = this.getModelManagerPreferences(userId);
+    const nextResourceSaver =
+      prefs.resourceSaver !== undefined
+        ? sanitizeResourceSaverConfig(
+            prefs.resourceSaver,
+            current.resourceSaver,
+          )
+        : current.resourceSaver;
+
     const next: ModelManagerPreferences = {
       autoFallbackToLocal:
         prefs.autoFallbackToLocal !== undefined
@@ -1854,24 +1889,50 @@ export class CompanionRepository {
         prefs.preferredFallbackModelId !== undefined
           ? prefs.preferredFallbackModelId || null
           : current.preferredFallbackModelId,
+      resourceSaver: nextResourceSaver,
     };
 
     const now = new Date().toISOString();
-    this.db
-      .prepare(
-        `INSERT INTO user_model_preferences (user_id, auto_fallback_to_local, preferred_fallback_model_id, updated_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(user_id) DO UPDATE SET
-           auto_fallback_to_local = excluded.auto_fallback_to_local,
-           preferred_fallback_model_id = excluded.preferred_fallback_model_id,
-           updated_at = excluded.updated_at`,
-      )
-      .run(
-        userId,
-        next.autoFallbackToLocal ? 1 : 0,
-        next.preferredFallbackModelId,
-        now,
-      );
+    const cols = this.db
+      .prepare("PRAGMA table_info(user_model_preferences)")
+      .all() as Array<{ name: string }>;
+    const hasSaverCol = cols.some((c) => c.name === "resource_saver_json");
+
+    if (hasSaverCol) {
+      this.db
+        .prepare(
+          `INSERT INTO user_model_preferences (user_id, auto_fallback_to_local, preferred_fallback_model_id, resource_saver_json, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             auto_fallback_to_local = excluded.auto_fallback_to_local,
+             preferred_fallback_model_id = excluded.preferred_fallback_model_id,
+             resource_saver_json = excluded.resource_saver_json,
+             updated_at = excluded.updated_at`,
+        )
+        .run(
+          userId,
+          next.autoFallbackToLocal ? 1 : 0,
+          next.preferredFallbackModelId,
+          JSON.stringify(next.resourceSaver),
+          now,
+        );
+    } else {
+      this.db
+        .prepare(
+          `INSERT INTO user_model_preferences (user_id, auto_fallback_to_local, preferred_fallback_model_id, updated_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             auto_fallback_to_local = excluded.auto_fallback_to_local,
+             preferred_fallback_model_id = excluded.preferred_fallback_model_id,
+             updated_at = excluded.updated_at`,
+        )
+        .run(
+          userId,
+          next.autoFallbackToLocal ? 1 : 0,
+          next.preferredFallbackModelId,
+          now,
+        );
+    }
 
     return next;
   }

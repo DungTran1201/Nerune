@@ -21,6 +21,7 @@ from ..protocol.models import (
     CancelRequestPayload,
     ChatRequestPayload,
     HandshakePayload,
+    LocalUnloadModelPayload,
     MemoryExtractRequestPayload,
     MemoryIngestRequestPayload,
     MemoryRankRequestPayload,
@@ -87,6 +88,12 @@ class RuntimeManager:
                 psutil.Process(os.getpid()).cpu_percent(interval=None)
             except Exception:
                 pass
+
+    def _get_local_adapter(self) -> Any | None:
+        try:
+            return self.router.get("local")
+        except ProviderError:
+            return None
 
     def get_health_payload(self) -> dict[str, Any]:
         active = len(self._active_tasks)
@@ -190,14 +197,44 @@ class RuntimeManager:
                         "langchain_models",
                         "langgraph_orchestration",
                         "agent_vision_yolo_onnx",
+                        "resource_saver_local_unload",
                     ],
                 },
             )
             return
 
         if env.type == "health_check":
+            local_adapter = self._get_local_adapter()
+            sweep = getattr(local_adapter, "unload_idle_models", None)
+            if callable(sweep):
+                sweep()
             await self.transport.emit(
                 "health_status", req_id, corr_id, self.get_health_payload()
+            )
+            return
+
+        if env.type == "local_unload_model":
+            try:
+                _unload_req = LocalUnloadModelPayload.model_validate(env.payload)
+            except ValidationError:
+                pass
+            local_adapter = self._get_local_adapter()
+            unload_fn = getattr(local_adapter, "unload_all", None)
+            unloaded = int(unload_fn()) if callable(unload_fn) else 0
+            rss_mb = 0.0
+            if psutil is not None:
+                try:
+                    rss_mb = round(
+                        psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024),
+                        2,
+                    )
+                except Exception:
+                    pass
+            await self.transport.emit(
+                "local_unload_result",
+                req_id,
+                corr_id,
+                {"unloadedCount": unloaded, "rssMb": rss_mb},
             )
             return
 
@@ -302,6 +339,13 @@ class RuntimeManager:
 
             if env.type == "chat_request":
                 payload = ChatRequestPayload.model_validate(env.payload)
+                local_adapter = self._get_local_adapter()
+                set_ttl = getattr(local_adapter, "set_idle_unload_seconds", None)
+                if callable(set_ttl) and payload.localIdleUnloadSeconds is not None:
+                    set_ttl(payload.localIdleUnloadSeconds)
+                sweep = getattr(local_adapter, "unload_idle_models", None)
+                if callable(sweep):
+                    sweep()
                 result = await asyncio.wait_for(
                     self.agent_runner.run_chat(req_id, corr_id, payload),
                     timeout=max(1.0, payload.timeoutMs / 1000.0),
@@ -504,6 +548,13 @@ class RuntimeManager:
 
     async def shutdown(self) -> None:
         await self.drain_and_close_providers()
+        try:
+            local_adapter = self._get_local_adapter()
+            unload_fn = getattr(local_adapter, "unload_all", None)
+            if callable(unload_fn):
+                unload_fn()
+        except Exception:
+            pass
         try:
             self.vision_engine.unload_model()
         except Exception:

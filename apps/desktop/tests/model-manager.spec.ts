@@ -25,6 +25,8 @@ import {
   LocalModelGateError,
   LocalModelManagerService,
 } from "../electron/server/services/local-model-manager.service.js";
+import { ResourceSaverService } from "../electron/server/services/resource-saver.service.js";
+import { RESOURCE_SAVER_PRESETS } from "@vrm/shared";
 import ConnectionsView from "../src/workspace/views/ConnectionsView.vue";
 
 function makeProbe(
@@ -568,6 +570,70 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
       await wrapper.find("#save-params-gemini").trigger("click");
       await wrapper.vm.$nextTick();
       expect(store.state.modelConfigs.length).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  describe("5. ResourceSaverService Deterministic Optimization", () => {
+    it("optimizes history, memories, attachments, and parameter caps when balanced/aggressive while leaving off untouched", () => {
+      const svc = new ResourceSaverService();
+      const history = Array.from({ length: 14 }, (_, idx) => ({
+        role: (idx % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
+        content: `Message #${idx + 1} with context payload text`,
+      }));
+      const memories = Array.from({ length: 10 }, (_, idx) => ({
+        id: `mem_${idx}`,
+        category: "fact" as const,
+        content: `Memory item ${idx + 1} detail`,
+        createdAt: new Date().toISOString(),
+        confidence: 0.9,
+      }));
+      const params = {
+        temperature: 0.7,
+        maxTokens: 4096,
+        topP: 0.9,
+        contextLength: 16384,
+      };
+
+      const offRes = svc.optimizeChatContext({
+        config: RESOURCE_SAVER_PRESETS.off,
+        history,
+        memories,
+        candidateMemories: [],
+        attachments: [],
+        parameters: params,
+      });
+      expect(offRes.applied).toBe(false);
+      expect(offRes.history).toHaveLength(14);
+      expect(offRes.parameters.maxTokens).toBe(4096);
+
+      const balRes = svc.optimizeChatContext(
+        {
+          config: RESOURCE_SAVER_PRESETS.balanced,
+          history,
+          memories,
+          candidateMemories: [],
+          attachments: [
+            {
+              id: "att_1",
+              kind: "text",
+              name: "big.md",
+              textContent: "X".repeat(3500),
+            },
+          ],
+          parameters: params,
+        },
+        "usr_saver",
+      );
+      expect(balRes.applied).toBe(true);
+      expect(balRes.history).toHaveLength(10);
+      expect(balRes.turnsTrimmed).toBe(4);
+      expect(balRes.memories).toHaveLength(6);
+      expect(balRes.memoriesTrimmed).toBe(4);
+      expect(balRes.attachmentsCompacted).toBe(1);
+      expect(balRes.parameters.maxTokens).toBe(1024);
+      expect(balRes.parameters.contextLength).toBe(4096);
+      expect(balRes.savedTokensEst).toBeGreaterThan(200);
+      expect(svc.getRuntimeStats("usr_saver").turnsTrimmedCount).toBe(4);
     });
   });
 });

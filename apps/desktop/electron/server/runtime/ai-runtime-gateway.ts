@@ -57,6 +57,8 @@ export interface ChatGatewayInput {
   frequencyPenalty?: number;
   repeatPenalty?: number;
   contextLength?: number;
+  maxLocalThreads?: number;
+  localIdleUnloadSeconds?: number;
   modelPath?: string;
   maxToolTurns?: number;
   timeoutMs?: number;
@@ -186,6 +188,11 @@ export interface AIRuntimeGateway {
     },
     signal?: AbortSignal,
   ): Promise<VisionInferenceResult>;
+
+  unloadLocalModels?(
+    reason?: string,
+    signal?: AbortSignal,
+  ): Promise<{ unloadedCount: number; rssMb: number }>;
 
   dispose(): Promise<void>;
 }

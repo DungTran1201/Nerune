@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import os
 from pathlib import Path
 import threading
+import time
 from typing import Any
 
 import httpx
@@ -110,6 +112,42 @@ class LocalProviderAdapter(ProviderAdapter):
 
     def __init__(self) -> None:
         self._loaded_models: dict[str, Any] = {}
+        self._last_used_at: dict[str, float] = {}
+        self._idle_unload_seconds: int = 0
+        self._unloaded_count: int = 0
+
+    def set_idle_unload_seconds(self, seconds: int | None) -> None:
+        if seconds is None:
+            return
+        self._idle_unload_seconds = max(0, min(3600, int(seconds)))
+
+    def unload_all(self) -> int:
+        count = len(self._loaded_models)
+        if count <= 0:
+            return 0
+        self._loaded_models.clear()
+        self._last_used_at.clear()
+        self._unloaded_count += count
+        gc.collect()
+        return count
+
+    def unload_idle_models(self, now_monotonic: float | None = None) -> int:
+        if self._idle_unload_seconds <= 0 or not self._loaded_models:
+            return 0
+        now = time.monotonic() if now_monotonic is None else now_monotonic
+        expired = [
+            key
+            for key, last_ts in self._last_used_at.items()
+            if (now - last_ts) >= self._idle_unload_seconds
+        ]
+        if not expired:
+            return 0
+        for key in expired:
+            self._loaded_models.pop(key, None)
+            self._last_used_at.pop(key, None)
+        self._unloaded_count += len(expired)
+        gc.collect()
+        return len(expired)
 
     def _build_messages(self, req: ProviderChatRequest) -> list[dict[str, str]]:
         messages: list[dict[str, str]] = []
@@ -175,13 +213,24 @@ class LocalProviderAdapter(ProviderAdapter):
             "availableModels": ["qwen3-0.6b", "qwen3-1.7b"],
         }
 
-    def _get_or_load_llama(self, model_path: Path, context_length: int) -> Any:
+    def _get_or_load_llama(
+        self,
+        model_path: Path,
+        context_length: int,
+        max_local_threads: int | None = None,
+    ) -> Any:
         key = f"{model_path}::{context_length}"
         if key in self._loaded_models:
+            self._last_used_at[key] = time.monotonic()
             return self._loaded_models[key]
         from llama_cpp import Llama  # type: ignore
 
-        n_threads = max(1, min(8, (os.cpu_count() or 4) // 2 or 2))
+        default_threads = max(1, min(8, (os.cpu_count() or 4) // 2 or 2))
+        n_threads = (
+            max(1, min(16, int(max_local_threads)))
+            if max_local_threads is not None
+            else min(default_threads, 8)
+        )
         llm = Llama(
             model_path=str(model_path),
             n_ctx=context_length,
@@ -189,8 +238,10 @@ class LocalProviderAdapter(ProviderAdapter):
             verbose=False,
         )
         # Keep at most 1 model loaded in memory to protect desktop RAM
-        self._loaded_models.clear()
+        if self._loaded_models:
+            self.unload_all()
         self._loaded_models[key] = llm
+        self._last_used_at[key] = time.monotonic()
         return llm
 
     async def _run_llama_cpp(
@@ -216,7 +267,9 @@ class LocalProviderAdapter(ProviderAdapter):
 
         def _worker() -> None:
             try:
-                llm = self._get_or_load_llama(model_path, n_ctx)
+                llm = self._get_or_load_llama(
+                    model_path, n_ctx, req.max_local_threads
+                )
                 if use_stream:
                     token_stream = llm.create_chat_completion(
                         messages=messages,

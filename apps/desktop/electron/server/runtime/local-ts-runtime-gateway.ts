@@ -589,6 +589,15 @@ export class LocalTSRuntimeGateway implements AIRuntimeGateway {
     };
   }
 
+  public async unloadLocalModels(): Promise<{
+    unloadedCount: number;
+    rssMb: number;
+  }> {
+    const rssMb =
+      Math.round((process.memoryUsage().rss / (1024 * 1024)) * 10) / 10;
+    return { unloadedCount: 0, rssMb };
+  }
+
   public async dispose(): Promise<void> {
     this.requestRegistry.abortAll("LOCAL_GATEWAY_DISPOSED");
   }

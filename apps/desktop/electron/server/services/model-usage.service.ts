@@ -2,17 +2,18 @@ import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type {
   AIProviderId,
-  ModelQuotaLimitConfig,
   ModelUsageDashboardSnapshot,
   ModelUsageRecord,
   ModelUsageStatus,
-  QuotaAlertItem,
+  ResourceSaverConfig,
+  ResourceSaverMetrics,
+  ResourceSaverProfile,
   UsageBreakdownItem,
   UsageTimeBucket,
   UsageTimeWindow,
 } from "@vrm/platform-contracts";
-import { sanitizeQuotaThresholds } from "@vrm/shared";
-import { scrubTextSecrets } from "./logger.js";
+import { DEFAULT_RESOURCE_SAVER_CONFIG } from "@vrm/shared";
+import type { ResourceSaverService } from "./resource-saver.service.js";
 
 const PROVIDER_DISPLAY_NAMES: Record<AIProviderId, string> = {
   gemini: "Google Gemini",
@@ -87,25 +88,20 @@ export interface RecordUsageInput {
   fallbackFromProvider?: AIProviderId;
   fallbackFromModel?: string;
   errorCode?: string;
+  resourceSaverMode?: ResourceSaverProfile;
+  savedTokensEst?: number;
   createdAt?: string;
-}
-
-export interface UpsertQuotaInput {
-  provider: AIProviderId;
-  modelId?: string;
-  dailyTokenLimit?: number | null;
-  monthlyTokenLimit?: number | null;
-  dailyRequestLimit?: number | null;
-  warningThresholdPct?: number;
-  clearCooldown?: boolean;
 }
 
 /**
  * Owns real-time token consumption telemetry, per-request logging,
- * provider/model quota thresholds, and proactive quota warning evaluation.
+ * and aggregated Resource Saver savings metrics.
  */
 export class ModelUsageService {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly resourceSaverService?: ResourceSaverService,
+  ) {}
 
   private hasTables(): boolean {
     const row = this.db
@@ -114,6 +110,16 @@ export class ModelUsageService {
       )
       .get();
     return Boolean(row);
+  }
+
+  private hasSavingsColumns(): boolean {
+    const cols = this.db
+      .prepare("PRAGMA table_info(model_usage_logs)")
+      .all() as Array<{ name: string }>;
+    return (
+      cols.some((c) => c.name === "resource_saver_mode") &&
+      cols.some((c) => c.name === "saved_tokens_est")
+    );
   }
 
   public recordUsage(
@@ -134,33 +140,66 @@ export class ModelUsageService {
     const status: ModelUsageStatus = input.status || "success";
     const createdAt = input.createdAt || new Date().toISOString();
     const modelId = (input.modelId || "unknown").trim() || "unknown";
+    const savedTokensEst = clampNonNegInt(input.savedTokensEst);
+    const resourceSaverMode = input.resourceSaverMode;
 
     if (this.hasTables()) {
-      this.db
-        .prepare(
-          `INSERT INTO model_usage_logs (
-            id, user_id, provider, model_id, conversation_id, request_id,
-            prompt_tokens, completion_tokens, total_tokens, latency_ms, status,
-            fallback_from_provider, fallback_from_model, error_code, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          id,
-          userId,
-          input.provider,
-          modelId,
-          input.conversationId || null,
-          input.requestId,
-          promptTokens,
-          completionTokens,
-          totalTokens,
-          latencyMs,
-          status,
-          input.fallbackFromProvider || null,
-          input.fallbackFromModel || null,
-          input.errorCode || null,
-          createdAt,
-        );
+      if (this.hasSavingsColumns()) {
+        this.db
+          .prepare(
+            `INSERT INTO model_usage_logs (
+              id, user_id, provider, model_id, conversation_id, request_id,
+              prompt_tokens, completion_tokens, total_tokens, latency_ms, status,
+              fallback_from_provider, fallback_from_model, error_code,
+              resource_saver_mode, saved_tokens_est, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            id,
+            userId,
+            input.provider,
+            modelId,
+            input.conversationId || null,
+            input.requestId,
+            promptTokens,
+            completionTokens,
+            totalTokens,
+            latencyMs,
+            status,
+            input.fallbackFromProvider || null,
+            input.fallbackFromModel || null,
+            input.errorCode || null,
+            resourceSaverMode || null,
+            savedTokensEst,
+            createdAt,
+          );
+      } else {
+        this.db
+          .prepare(
+            `INSERT INTO model_usage_logs (
+              id, user_id, provider, model_id, conversation_id, request_id,
+              prompt_tokens, completion_tokens, total_tokens, latency_ms, status,
+              fallback_from_provider, fallback_from_model, error_code, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            id,
+            userId,
+            input.provider,
+            modelId,
+            input.conversationId || null,
+            input.requestId,
+            promptTokens,
+            completionTokens,
+            totalTokens,
+            latencyMs,
+            status,
+            input.fallbackFromProvider || null,
+            input.fallbackFromModel || null,
+            input.errorCode || null,
+            createdAt,
+          );
+      }
     }
 
     return {
@@ -177,6 +216,8 @@ export class ModelUsageService {
       fallbackFromProvider: input.fallbackFromProvider,
       fallbackFromModel: input.fallbackFromModel,
       errorCode: input.errorCode,
+      resourceSaverMode,
+      savedTokensEst,
       createdAt,
     };
   }
@@ -186,183 +227,36 @@ export class ModelUsageService {
     provider: AIProviderId,
     modelId: string,
     requestId: string,
-    errorMessage: string,
+    _errorMessage: string,
     options?: {
       conversationId?: string;
       latencyMs?: number;
-      cooldownSeconds?: number;
       logUsageRow?: boolean;
       nowMs?: number;
     },
   ): void {
-    if (!this.hasTables()) return;
-    const nowMs = options?.nowMs ?? Date.now();
-    const nowIso = new Date(nowMs).toISOString();
-    const cooldownSecs = Math.max(
-      15,
-      Math.min(3600, options?.cooldownSeconds ?? 120),
-    );
-    const cooldownUntil = new Date(nowMs + cooldownSecs * 1000).toISOString();
-    const safeErr = scrubTextSecrets(
-      errorMessage || "Rate limit exceeded",
-    ).slice(0, 280);
-
-    if (options?.logUsageRow !== false) {
-      this.recordUsage(userId, {
-        provider,
-        modelId,
-        conversationId: options?.conversationId,
-        requestId,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
-        latencyMs: options?.latencyMs ?? 0,
-        status: "rate_limited",
-        errorCode: "rate_limit_exceeded",
-        createdAt: nowIso,
-      });
-    }
-
-    // Update provider-wide quota cooldown state (preserving any existing limits)
-    const targetModelKey = "*";
-    const id = `umq_${crypto.randomUUID()}`;
-    this.db
-      .prepare(
-        `INSERT INTO user_model_quotas (
-          id, user_id, provider, model_id, daily_token_limit, monthly_token_limit,
-          daily_request_limit, warning_threshold_pct, last_rate_limited_at,
-          cooldown_until, last_quota_error, updated_at
-        ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, 80, ?, ?, ?, ?)
-        ON CONFLICT(user_id, provider, model_id) DO UPDATE SET
-          last_rate_limited_at = excluded.last_rate_limited_at,
-          cooldown_until = excluded.cooldown_until,
-          last_quota_error = excluded.last_quota_error,
-          updated_at = excluded.updated_at`,
-      )
-      .run(
-        id,
-        userId,
-        provider,
-        targetModelKey,
-        nowIso,
-        cooldownUntil,
-        safeErr,
-        nowIso,
-      );
-  }
-
-  public upsertQuotaConfig(
-    userId: string,
-    input: UpsertQuotaInput,
-  ): ModelQuotaLimitConfig {
-    const modelId = (input.modelId || "*").trim() || "*";
-    const sanitized = sanitizeQuotaThresholds({
-      dailyTokenLimit: input.dailyTokenLimit,
-      monthlyTokenLimit: input.monthlyTokenLimit,
-      dailyRequestLimit: input.dailyRequestLimit,
-      warningThresholdPct: input.warningThresholdPct,
+    if (!this.hasTables() || options?.logUsageRow === false) return;
+    const nowIso = new Date(options?.nowMs ?? Date.now()).toISOString();
+    this.recordUsage(userId, {
+      provider,
+      modelId,
+      conversationId: options?.conversationId,
+      requestId,
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      latencyMs: options?.latencyMs ?? 0,
+      status: "rate_limited",
+      errorCode: "rate_limit_exceeded",
+      createdAt: nowIso,
     });
-    const nowIso = new Date().toISOString();
-
-    if (this.hasTables()) {
-      const id = `umq_${crypto.randomUUID()}`;
-      this.db
-        .prepare(
-          `INSERT INTO user_model_quotas (
-            id, user_id, provider, model_id, daily_token_limit, monthly_token_limit,
-            daily_request_limit, warning_threshold_pct, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-          ON CONFLICT(user_id, provider, model_id) DO UPDATE SET
-            daily_token_limit = excluded.daily_token_limit,
-            monthly_token_limit = excluded.monthly_token_limit,
-            daily_request_limit = excluded.daily_request_limit,
-            warning_threshold_pct = excluded.warning_threshold_pct,
-            cooldown_until = CASE WHEN ? = 1 THEN NULL ELSE user_model_quotas.cooldown_until END,
-            last_quota_error = CASE WHEN ? = 1 THEN NULL ELSE user_model_quotas.last_quota_error END,
-            updated_at = excluded.updated_at`,
-        )
-        .run(
-          id,
-          userId,
-          input.provider,
-          modelId,
-          sanitized.dailyTokenLimit,
-          sanitized.monthlyTokenLimit,
-          sanitized.dailyRequestLimit,
-          sanitized.warningThresholdPct,
-          nowIso,
-          input.clearCooldown ? 1 : 0,
-          input.clearCooldown ? 1 : 0,
-        );
-    }
-
-    const all = this.listQuotaConfigs(userId);
-    return (
-      all.find(
-        (q) => q.provider === input.provider && q.modelId === modelId,
-      ) || {
-        provider: input.provider,
-        modelId,
-        ...sanitized,
-        lastRateLimitedAt: null,
-        cooldownUntil: null,
-        lastQuotaError: null,
-        updatedAt: nowIso,
-      }
-    );
-  }
-
-  public deleteQuotaConfig(
-    userId: string,
-    provider: AIProviderId,
-    modelId = "*",
-  ): boolean {
-    if (!this.hasTables()) return false;
-    const cleanModel = modelId.trim() || "*";
-    const res = this.db
-      .prepare(
-        "DELETE FROM user_model_quotas WHERE user_id = ? AND provider = ? AND model_id = ?",
-      )
-      .run(userId, provider, cleanModel);
-    return Number(res.changes || 0) > 0;
-  }
-
-  public listQuotaConfigs(userId: string): ModelQuotaLimitConfig[] {
-    if (!this.hasTables()) return [];
-    const rows = this.db
-      .prepare(
-        `SELECT provider, model_id, daily_token_limit, monthly_token_limit,
-                daily_request_limit, warning_threshold_pct, last_rate_limited_at,
-                cooldown_until, last_quota_error, updated_at
-         FROM user_model_quotas WHERE user_id = ? ORDER BY provider ASC, model_id ASC`,
-      )
-      .all(userId) as Array<Record<string, any>>;
-
-    return rows.map((r) => ({
-      provider: r.provider as AIProviderId,
-      modelId: r.model_id,
-      dailyTokenLimit:
-        typeof r.daily_token_limit === "number" ? r.daily_token_limit : null,
-      monthlyTokenLimit:
-        typeof r.monthly_token_limit === "number"
-          ? r.monthly_token_limit
-          : null,
-      dailyRequestLimit:
-        typeof r.daily_request_limit === "number"
-          ? r.daily_request_limit
-          : null,
-      warningThresholdPct: Number(r.warning_threshold_pct || 80),
-      lastRateLimitedAt: r.last_rate_limited_at || null,
-      cooldownUntil: r.cooldown_until || null,
-      lastQuotaError: r.last_quota_error || null,
-      updatedAt: r.updated_at,
-    }));
   }
 
   public getUsageDashboard(
     userId: string,
     window: UsageTimeWindow = "24h",
     nowMs = Date.now(),
+    resourceSaverConfig: ResourceSaverConfig = DEFAULT_RESOURCE_SAVER_CONFIG,
   ): ModelUsageDashboardSnapshot {
     const validWindow: UsageTimeWindow =
       window === "1h" || window === "24h" || window === "7d" || window === "30d"
@@ -387,6 +281,22 @@ export class ModelUsageService {
       });
     }
 
+    const runtimeStats = this.resourceSaverService?.getRuntimeStats(userId) ?? {
+      turnsTrimmedCount: 0,
+      localModelsUnloaded: 0,
+      estimatedRamSavedMb: 0,
+    };
+
+    const emptyResourceSaver: ResourceSaverMetrics = {
+      enabled: resourceSaverConfig.enabled,
+      profile: resourceSaverConfig.profile,
+      totalTokensSaved: 0,
+      turnsTrimmedCount: runtimeStats.turnsTrimmedCount,
+      requestsOptimized: 0,
+      localModelsUnloaded: runtimeStats.localModelsUnloaded,
+      estimatedRamSavedMb: runtimeStats.estimatedRamSavedMb,
+    };
+
     if (!this.hasTables()) {
       return {
         window: validWindow,
@@ -406,16 +316,22 @@ export class ModelUsageService {
         providerShare: [],
         modelBreakdown: [],
         recentRequests: [],
-        quotas: [],
-        alerts: [],
+        resourceSaver: emptyResourceSaver,
       };
     }
 
+    const selectCols = this.hasSavingsColumns()
+      ? `id, provider, model_id, conversation_id, request_id,
+         prompt_tokens, completion_tokens, total_tokens, latency_ms,
+         status, fallback_from_provider, fallback_from_model, error_code,
+         resource_saver_mode, saved_tokens_est, created_at`
+      : `id, provider, model_id, conversation_id, request_id,
+         prompt_tokens, completion_tokens, total_tokens, latency_ms,
+         status, fallback_from_provider, fallback_from_model, error_code, created_at`;
+
     const windowRows = this.db
       .prepare(
-        `SELECT id, provider, model_id, conversation_id, request_id,
-                prompt_tokens, completion_tokens, total_tokens, latency_ms,
-                status, fallback_from_provider, fallback_from_model, error_code, created_at
+        `SELECT ${selectCols}
          FROM model_usage_logs
          WHERE user_id = ? AND created_at >= ?
          ORDER BY created_at DESC`,
@@ -429,6 +345,8 @@ export class ModelUsageService {
     let fallbackCount = 0;
     let rateLimitCount = 0;
     let errorCount = 0;
+    let totalTokensSaved = 0;
+    let requestsOptimized = 0;
 
     const providerMap = new Map<
       AIProviderId,
@@ -462,6 +380,9 @@ export class ModelUsageService {
       const tTok = Number(r.total_tokens || 0);
       const lat = Number(r.latency_ms || 0);
       const st = String(r.status || "success") as ModelUsageStatus;
+      const savedEst = Number(r.saved_tokens_est || 0);
+      const saverMode = r.resource_saver_mode as
+        ResourceSaverProfile | undefined;
       const createdIso = String(r.created_at);
 
       totalTokens += tTok;
@@ -471,8 +392,9 @@ export class ModelUsageService {
       if (st === "fallback") fallbackCount++;
       if (st === "rate_limited") rateLimitCount++;
       if (st === "error") errorCount++;
+      if (savedEst > 0) totalTokensSaved += savedEst;
+      if (saverMode && saverMode !== "off") requestsOptimized++;
 
-      // Bucket assignment
       const rowMs = Date.parse(createdIso);
       if (Number.isFinite(rowMs) && rowMs >= windowStartMs && rowMs <= nowMs) {
         const idx = Math.min(
@@ -487,7 +409,6 @@ export class ModelUsageService {
         bucket.byProvider[prov] = (bucket.byProvider[prov] || 0) + tTok;
       }
 
-      // Provider breakdown
       const pEntry = providerMap.get(prov) || {
         promptTokens: 0,
         completionTokens: 0,
@@ -504,7 +425,6 @@ export class ModelUsageService {
       }
       providerMap.set(prov, pEntry);
 
-      // Model breakdown
       const mKey = `${prov}:${modelId}`;
       const mEntry = modelMap.get(mKey) || {
         provider: prov,
@@ -591,11 +511,10 @@ export class ModelUsageService {
         fallbackFromProvider: r.fallback_from_provider || undefined,
         fallbackFromModel: r.fallback_from_model || undefined,
         errorCode: r.error_code || undefined,
+        resourceSaverMode: r.resource_saver_mode || undefined,
+        savedTokensEst: Number(r.saved_tokens_est || 0),
         createdAt: r.created_at,
       }));
-
-    const quotas = this.listQuotaConfigs(userId);
-    const alerts = this.evaluateQuotaAlerts(userId, quotas, nowMs);
 
     return {
       window: validWindow,
@@ -617,160 +536,15 @@ export class ModelUsageService {
       providerShare,
       modelBreakdown,
       recentRequests,
-      quotas,
-      alerts,
+      resourceSaver: {
+        enabled: resourceSaverConfig.enabled,
+        profile: resourceSaverConfig.profile,
+        totalTokensSaved,
+        turnsTrimmedCount: runtimeStats.turnsTrimmedCount,
+        requestsOptimized,
+        localModelsUnloaded: runtimeStats.localModelsUnloaded,
+        estimatedRamSavedMb: runtimeStats.estimatedRamSavedMb,
+      },
     };
-  }
-
-  private evaluateQuotaAlerts(
-    userId: string,
-    quotas: ModelQuotaLimitConfig[],
-    nowMs: number,
-  ): QuotaAlertItem[] {
-    const alerts: QuotaAlertItem[] = [];
-    const nowDate = new Date(nowMs);
-    const dayStartIso = new Date(
-      Date.UTC(
-        nowDate.getUTCFullYear(),
-        nowDate.getUTCMonth(),
-        nowDate.getUTCDate(),
-      ),
-    ).toISOString();
-    const monthStartIso = new Date(
-      Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), 1),
-    ).toISOString();
-
-    for (const quota of quotas) {
-      const provName = PROVIDER_DISPLAY_NAMES[quota.provider] || quota.provider;
-      const scopeLabel =
-        quota.modelId === "*" ? provName : `${provName} (${quota.modelId})`;
-
-      if (quota.cooldownUntil) {
-        const cooldownMs = Date.parse(quota.cooldownUntil);
-        if (Number.isFinite(cooldownMs) && cooldownMs > nowMs) {
-          const remainingSecs = Math.max(
-            1,
-            Math.ceil((cooldownMs - nowMs) / 1000),
-          );
-          alerts.push({
-            id: `alert_cd_${quota.provider}_${quota.modelId}`,
-            provider: quota.provider,
-            modelId: quota.modelId,
-            severity: "cooldown",
-            kind: "rate_limit_cooldown",
-            percentUsed: 100,
-            used: 0,
-            limit: null,
-            cooldownUntil: quota.cooldownUntil,
-            message: `${scopeLabel} hit provider rate limit (HTTP 429). Cooldown active (~${remainingSecs}s remaining).`,
-            recommendedAction:
-              "Rotate API key, wait for cooldown expiry, or use Local Qwen3 fallback.",
-          });
-        }
-      }
-
-      const isAllModels = quota.modelId === "*";
-      const dailyRow = isAllModels
-        ? (this.db
-            .prepare(
-              `SELECT COALESCE(SUM(total_tokens), 0) AS tokens, COUNT(*) AS reqs
-               FROM model_usage_logs WHERE user_id = ? AND provider = ? AND created_at >= ?`,
-            )
-            .get(userId, quota.provider, dayStartIso) as {
-            tokens: number;
-            reqs: number;
-          })
-        : (this.db
-            .prepare(
-              `SELECT COALESCE(SUM(total_tokens), 0) AS tokens, COUNT(*) AS reqs
-               FROM model_usage_logs WHERE user_id = ? AND provider = ? AND model_id = ? AND created_at >= ?`,
-            )
-            .get(userId, quota.provider, quota.modelId, dayStartIso) as {
-            tokens: number;
-            reqs: number;
-          });
-
-      const monthlyRow = isAllModels
-        ? (this.db
-            .prepare(
-              `SELECT COALESCE(SUM(total_tokens), 0) AS tokens
-               FROM model_usage_logs WHERE user_id = ? AND provider = ? AND created_at >= ?`,
-            )
-            .get(userId, quota.provider, monthStartIso) as { tokens: number })
-        : (this.db
-            .prepare(
-              `SELECT COALESCE(SUM(total_tokens), 0) AS tokens
-               FROM model_usage_logs WHERE user_id = ? AND provider = ? AND model_id = ? AND created_at >= ?`,
-            )
-            .get(userId, quota.provider, quota.modelId, monthStartIso) as {
-            tokens: number;
-          });
-
-      const dailyTokens = Number(dailyRow?.tokens || 0);
-      const dailyReqs = Number(dailyRow?.reqs || 0);
-      const monthlyTokens = Number(monthlyRow?.tokens || 0);
-      const warnPct = quota.warningThresholdPct || 80;
-
-      const checkThreshold = (
-        kind: QuotaAlertItem["kind"],
-        used: number,
-        limit: number | null,
-        unitLabel: string,
-      ) => {
-        if (!limit || limit <= 0) return;
-        const pct = Math.round((used / limit) * 100);
-        if (pct < warnPct) return;
-        const severity = pct >= 95 ? "critical" : "warning";
-        const stateText =
-          pct >= 100
-            ? `exceeded (${pct}% of ${limit.toLocaleString()} ${unitLabel})`
-            : `approaching limit (${pct}% — ${used.toLocaleString()} / ${limit.toLocaleString()} ${unitLabel})`;
-        alerts.push({
-          id: `alert_${kind}_${quota.provider}_${quota.modelId}`,
-          provider: quota.provider,
-          modelId: quota.modelId,
-          severity,
-          kind,
-          percentUsed: pct,
-          used,
-          limit,
-          message: `${scopeLabel} ${kind.replace("_", " ")} ${stateText}.`,
-          recommendedAction:
-            pct >= 100
-              ? "Switch active model to Local Qwen3 or raise/rotate quota."
-              : "Monitor usage or enable Automatic Local Fallback.",
-        });
-      };
-
-      checkThreshold(
-        "daily_tokens",
-        dailyTokens,
-        quota.dailyTokenLimit,
-        "tokens/day",
-      );
-      checkThreshold(
-        "monthly_tokens",
-        monthlyTokens,
-        quota.monthlyTokenLimit,
-        "tokens/month",
-      );
-      checkThreshold(
-        "daily_requests",
-        dailyReqs,
-        quota.dailyRequestLimit,
-        "requests/day",
-      );
-    }
-
-    const severityRank: Record<QuotaAlertItem["severity"], number> = {
-      cooldown: 0,
-      critical: 1,
-      warning: 2,
-    };
-    return alerts.sort(
-      (a, b) =>
-        severityRank[a.severity] - severityRank[b.severity] ||
-        (b.percentUsed ?? 0) - (a.percentUsed ?? 0),
-    );
   }
 }

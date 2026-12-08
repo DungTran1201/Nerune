@@ -47,7 +47,7 @@ describe("Phase 1: Companion Domain Durable Storage & Migrations", () => {
       )
       .all() as { version: number; name: string }[];
 
-    expect(migrations.length).toBe(11);
+    expect(migrations.length).toBe(12);
     expect(migrations[0]?.version).toBe(1);
     expect(migrations[0]?.name).toBe("001_base_auth");
     expect(migrations[1]?.version).toBe(2);
@@ -70,6 +70,8 @@ describe("Phase 1: Companion Domain Durable Storage & Migrations", () => {
     expect(migrations[9]?.name).toBe("010_model_usage_and_quotas");
     expect(migrations[10]?.version).toBe(11);
     expect(migrations[10]?.name).toBe("011_agent_vision");
+    expect(migrations[11]?.version).toBe(12);
+    expect(migrations[11]?.name).toBe("012_resource_saver_mode");
 
     // Verify key tables exist
     const tables = db
@@ -94,7 +96,7 @@ describe("Phase 1: Companion Domain Durable Storage & Migrations", () => {
     expect(tableNames).toContain("chat_messages");
     expect(tableNames).toContain("user_provider_settings");
     expect(tableNames).toContain("model_usage_logs");
-    expect(tableNames).toContain("user_model_quotas");
+    expect(tableNames).not.toContain("user_model_quotas");
   });
 
   it("upgrades existing database safely while preserving prior user records", () => {
@@ -194,7 +196,7 @@ describe("Phase 1: Companion Domain Durable Storage & Migrations", () => {
       .prepare("SELECT version FROM schema_migrations ORDER BY version ASC")
       .all() as { version: number }[];
     expect(migrations.map((m) => m.version)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
     ]);
 
     const user = legacyDb

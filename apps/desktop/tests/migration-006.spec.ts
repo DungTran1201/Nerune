@@ -38,7 +38,7 @@ describe("P2 Migration 006 & Learning Queue Priority", () => {
       )
       .all() as Array<{ version: number; name: string }>;
     expect(migRows.map((r) => r.version)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
     ]);
 
     const tables = db

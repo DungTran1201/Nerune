@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from "vue";
+import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import { useAppStore } from "@vrm/app-core";
 import type {
   AIProviderId,
-  ModelQuotaLimitConfig,
   ModelUsageDashboardSnapshot,
-  QuotaAlertItem,
   UsageBreakdownItem,
   UsageTimeWindow,
 } from "@vrm/platform-contracts";
+import { DEFAULT_RESOURCE_SAVER_CONFIG } from "@vrm/shared";
 import AppIcon from "../../components/AppIcon.vue";
+import ResourceSaverPanel from "./ResourceSaverPanel.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -19,11 +19,6 @@ const props = withDefaults(
     liveIntervalMs: 4000,
   },
 );
-
-const emit = defineEmits<{
-  (e: "rotate-key", provider: AIProviderId): void;
-  (e: "switch-local"): void;
-}>();
 
 const store = useAppStore();
 
@@ -41,13 +36,6 @@ const PROVIDER_COLORS: Record<AIProviderId, string> = {
   local: "#818cf8",
 };
 
-const PROVIDER_LABELS: Record<AIProviderId, string> = {
-  gemini: "Google Gemini",
-  openai: "OpenAI GPT",
-  anthropic: "Anthropic Claude",
-  local: "Local Qwen3",
-};
-
 const MODEL_PALETTE = [
   "#38bdf8",
   "#10b981",
@@ -63,27 +51,8 @@ const providerFilter = ref<"all" | AIProviderId>("all");
 const pieMode = ref<"provider" | "model">("provider");
 const detailTab = ref<"models" | "requests">("models");
 const liveAutoRefresh = ref(true);
-const showQuotaDrawer = ref(false);
 const hoveredBucketIndex = ref<number | null>(null);
 const hoveredPieKey = ref<string | null>(null);
-const quotaSaveMessage = ref<string | null>(null);
-const savingQuota = ref(false);
-
-const quotaDraft = reactive<{
-  provider: AIProviderId;
-  modelId: string;
-  dailyTokenLimit: number | null;
-  monthlyTokenLimit: number | null;
-  dailyRequestLimit: number | null;
-  warningThresholdPct: number;
-}>({
-  provider: "gemini",
-  modelId: "*",
-  dailyTokenLimit: 100000,
-  monthlyTokenLimit: 2000000,
-  dailyRequestLimit: 250,
-  warningThresholdPct: 80,
-});
 
 const emptySnapshot: ModelUsageDashboardSnapshot = {
   window: "24h",
@@ -103,15 +72,20 @@ const emptySnapshot: ModelUsageDashboardSnapshot = {
   providerShare: [],
   modelBreakdown: [],
   recentRequests: [],
-  quotas: [],
-  alerts: [],
+  resourceSaver: {
+    enabled: DEFAULT_RESOURCE_SAVER_CONFIG.enabled,
+    profile: DEFAULT_RESOURCE_SAVER_CONFIG.profile,
+    totalTokensSaved: 0,
+    turnsTrimmedCount: 0,
+    requestsOptimized: 0,
+    localModelsUnloaded: 0,
+    estimatedRamSavedMb: 0,
+  },
 };
 
 const dashboard = computed<ModelUsageDashboardSnapshot>(
   () => store.state.modelUsageDashboard || emptySnapshot,
 );
-
-const alerts = computed<QuotaAlertItem[]>(() => dashboard.value.alerts || []);
 
 const filteredRequests = computed(() => {
   const list = dashboard.value.recentRequests || [];
@@ -305,27 +279,6 @@ const pieSegments = computed(() => {
   });
 });
 
-const readyLocalExists = computed(() =>
-  store.state.localModels.some((m) => m.status === "ready"),
-);
-
-const availableModelsForQuota = computed(() => {
-  if (quotaDraft.provider === "local") {
-    return store.state.localModels.map((m) => m.id);
-  }
-  const conn = store.state.modelConnections.find(
-    (c) => c.provider === quotaDraft.provider,
-  );
-  return conn?.availableModels || [];
-});
-
-watch(
-  () => quotaDraft.provider,
-  () => {
-    quotaDraft.modelId = "*";
-  },
-);
-
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 function startPolling() {
@@ -368,46 +321,6 @@ async function handleManualRefresh() {
   await store.fetchModelUsageDashboard(store.state.modelUsageWindow);
 }
 
-function openQuotaEditorFor(quota?: ModelQuotaLimitConfig) {
-  if (quota) {
-    quotaDraft.provider = quota.provider;
-    quotaDraft.modelId = quota.modelId;
-    quotaDraft.dailyTokenLimit = quota.dailyTokenLimit;
-    quotaDraft.monthlyTokenLimit = quota.monthlyTokenLimit;
-    quotaDraft.dailyRequestLimit = quota.dailyRequestLimit;
-    quotaDraft.warningThresholdPct = quota.warningThresholdPct;
-  }
-  showQuotaDrawer.value = true;
-}
-
-async function handleSaveQuota(clearCooldown = false) {
-  savingQuota.value = true;
-  quotaSaveMessage.value = null;
-  try {
-    await store.saveModelQuotaConfig({
-      provider: quotaDraft.provider,
-      modelId: quotaDraft.modelId || "*",
-      dailyTokenLimit: quotaDraft.dailyTokenLimit,
-      monthlyTokenLimit: quotaDraft.monthlyTokenLimit,
-      dailyRequestLimit: quotaDraft.dailyRequestLimit,
-      warningThresholdPct: quotaDraft.warningThresholdPct,
-      clearCooldown,
-    });
-    quotaSaveMessage.value = clearCooldown
-      ? `Cleared cooldown & saved limits for ${PROVIDER_LABELS[quotaDraft.provider]}`
-      : `Saved quota limits for ${PROVIDER_LABELS[quotaDraft.provider]}`;
-    setTimeout(() => {
-      quotaSaveMessage.value = null;
-    }, 3000);
-  } finally {
-    savingQuota.value = false;
-  }
-}
-
-async function handleDeleteQuota(provider: AIProviderId, modelId: string) {
-  await store.deleteModelQuotaConfig(provider, modelId);
-}
-
 function formatCompactNumber(num: number): string {
   if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`;
   if (num >= 1_000) return `${(num / 1_000).toFixed(1)}k`;
@@ -426,12 +339,6 @@ function formatTime(iso: string): string {
   }
 }
 
-function alertBadgeLabel(severity: QuotaAlertItem["severity"]): string {
-  if (severity === "cooldown") return "RATE LIMIT COOLDOWN";
-  if (severity === "critical") return "CRITICAL LIMIT";
-  return "QUOTA WARNING";
-}
-
 function statusLabel(status: string): string {
   if (status === "fallback") return "Fallback";
   if (status === "rate_limited") return "429 Limit";
@@ -444,293 +351,9 @@ function statusLabel(status: string): string {
   <section
     id="model-usage-dashboard"
     class="usage-dashboard"
-    aria-label="Real-Time Model Usage Analytics and Quota Monitor"
+    aria-label="Real-Time Model Usage Analytics and Resource Saver"
   >
-    <!-- Quota & Token Limit Warnings Banner -->
-    <div
-      id="quota-alerts-banner"
-      :class="[
-        'quota-alerts-panel',
-        alerts.length > 0 ? 'has-alerts' : 'alerts-healthy',
-      ]"
-      role="region"
-      aria-label="Model Quota and Token Limit Alerts"
-    >
-      <div class="quota-banner-header">
-        <div class="quota-banner-title">
-          <AppIcon
-            :name="alerts.length > 0 ? 'warning' : 'check-circle'"
-            size="16"
-          />
-          <div>
-            <h3>
-              {{
-                alerts.length > 0
-                  ? `${alerts.length} Active Quota / Token Limit Alert${alerts.length > 1 ? "s" : ""}`
-                  : "Quota & Token Limit Guardrails"
-              }}
-            </h3>
-            <p class="quota-sub">
-              {{
-                alerts.length > 0
-                  ? "Monitor approaching token limits or HTTP 429 cooldowns across providers."
-                  : "Configure daily/monthly token limits & warning thresholds to get notified before running out of quota."
-              }}
-            </p>
-          </div>
-        </div>
-
-        <button
-          id="toggle-quota-drawer-btn"
-          type="button"
-          class="btn-secondary btn-sm"
-          @click="showQuotaDrawer = !showQuotaDrawer"
-        >
-          <AppIcon name="settings" size="13" />
-          <span>{{
-            showQuotaDrawer ? "Hide Quota Rules" : "Configure Limits"
-          }}</span>
-        </button>
-      </div>
-
-      <!-- Active Alert Cards -->
-      <div v-if="alerts.length > 0" class="alerts-list" role="list">
-        <div
-          v-for="alert in alerts"
-          :key="alert.id"
-          :class="['alert-card', `severity-${alert.severity}`]"
-          role="listitem"
-        >
-          <div class="alert-top">
-            <div class="alert-badge-group">
-              <span :class="['severity-pill', `pill-${alert.severity}`]">
-                {{ alertBadgeLabel(alert.severity) }}
-              </span>
-              <span class="alert-provider-tag">
-                {{ PROVIDER_LABELS[alert.provider] || alert.provider }}
-                <template v-if="alert.modelId !== '*'">
-                  · {{ alert.modelId }}
-                </template>
-              </span>
-            </div>
-            <span v-if="alert.percentUsed !== null" class="alert-pct font-mono">
-              {{ alert.percentUsed }}%
-            </span>
-          </div>
-
-          <p class="alert-message">{{ alert.message }}</p>
-
-          <div
-            v-if="alert.percentUsed !== null && alert.limit"
-            class="quota-progress-track"
-            role="progressbar"
-            :aria-valuenow="Math.min(100, alert.percentUsed)"
-            aria-valuemin="0"
-            aria-valuemax="100"
-          >
-            <div
-              :class="['quota-progress-fill', `fill-${alert.severity}`]"
-              :style="{ width: `${Math.min(100, alert.percentUsed)}%` }"
-            ></div>
-          </div>
-
-          <div class="alert-footer">
-            <span class="alert-action-hint">{{ alert.recommendedAction }}</span>
-            <div class="alert-btns">
-              <button
-                v-if="alert.provider !== 'local'"
-                type="button"
-                class="btn-secondary btn-xs"
-                @click="emit('rotate-key', alert.provider)"
-              >
-                Rotate Key
-              </button>
-              <button
-                v-if="readyLocalExists && alert.provider !== 'local'"
-                type="button"
-                class="btn-secondary btn-xs"
-                @click="emit('switch-local')"
-              >
-                Use Local Qwen3
-              </button>
-              <button
-                type="button"
-                class="btn-secondary btn-xs"
-                @click="showQuotaDrawer = true"
-              >
-                Adjust Limit
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Inline Quota Configuration Drawer -->
-      <div v-if="showQuotaDrawer" id="quota-config-drawer" class="quota-drawer">
-        <div v-if="quotaSaveMessage" class="quota-save-notice" role="status">
-          {{ quotaSaveMessage }}
-        </div>
-
-        <div class="quota-form-grid">
-          <div class="q-field">
-            <label for="quota-provider-select">Provider</label>
-            <select
-              id="quota-provider-select"
-              v-model="quotaDraft.provider"
-              class="q-input"
-            >
-              <option value="gemini">Google Gemini</option>
-              <option value="openai">OpenAI GPT</option>
-              <option value="anthropic">Anthropic Claude</option>
-              <option value="local">Local Qwen3</option>
-            </select>
-          </div>
-
-          <div class="q-field">
-            <label for="quota-model-input">Model Scope</label>
-            <input
-              id="quota-model-input"
-              v-model="quotaDraft.modelId"
-              type="text"
-              list="quota-model-suggestions"
-              class="q-input"
-              placeholder="* (All Models) or model id"
-            />
-            <datalist id="quota-model-suggestions">
-              <option value="*">All Models (*)</option>
-              <option
-                v-for="m in availableModelsForQuota"
-                :key="m"
-                :value="m"
-              />
-            </datalist>
-          </div>
-
-          <div class="q-field">
-            <label for="quota-daily-tokens">Daily Token Limit</label>
-            <input
-              id="quota-daily-tokens"
-              v-model.number="quotaDraft.dailyTokenLimit"
-              type="number"
-              min="100"
-              step="1000"
-              class="q-input"
-              placeholder="e.g. 100000"
-            />
-          </div>
-
-          <div class="q-field">
-            <label for="quota-monthly-tokens">Monthly Token Limit</label>
-            <input
-              id="quota-monthly-tokens"
-              v-model.number="quotaDraft.monthlyTokenLimit"
-              type="number"
-              min="1000"
-              step="10000"
-              class="q-input"
-              placeholder="e.g. 2000000"
-            />
-          </div>
-
-          <div class="q-field">
-            <label for="quota-daily-reqs">Daily Request Limit</label>
-            <input
-              id="quota-daily-reqs"
-              v-model.number="quotaDraft.dailyRequestLimit"
-              type="number"
-              min="1"
-              step="10"
-              class="q-input"
-              placeholder="e.g. 250"
-            />
-          </div>
-
-          <div class="q-field">
-            <label for="quota-warn-pct"
-              >Warn At ({{ quotaDraft.warningThresholdPct }}%)</label
-            >
-            <input
-              id="quota-warn-pct"
-              v-model.number="quotaDraft.warningThresholdPct"
-              type="range"
-              min="50"
-              max="99"
-              step="1"
-            />
-          </div>
-        </div>
-
-        <div class="quota-form-actions">
-          <button
-            id="save-quota-btn"
-            type="button"
-            class="btn-primary btn-sm"
-            :disabled="savingQuota"
-            @click="handleSaveQuota(false)"
-          >
-            {{ savingQuota ? "Saving..." : "Save Quota Rule" }}
-          </button>
-          <button
-            type="button"
-            class="btn-secondary btn-sm"
-            :disabled="savingQuota"
-            @click="handleSaveQuota(true)"
-          >
-            Save &amp; Clear Cooldown
-          </button>
-        </div>
-
-        <!-- Existing Quota Rules Table -->
-        <div v-if="dashboard.quotas.length > 0" class="quota-rules-list">
-          <div class="quota-rules-title">Configured Quota Rules</div>
-          <div
-            v-for="q in dashboard.quotas"
-            :key="`${q.provider}:${q.modelId}`"
-            class="quota-rule-row"
-          >
-            <div class="quota-rule-info">
-              <strong>{{ PROVIDER_LABELS[q.provider] || q.provider }}</strong>
-              <code>{{ q.modelId === "*" ? "All Models" : q.modelId }}</code>
-              <span class="rule-meta">
-                Daily:
-                {{
-                  q.dailyTokenLimit ? q.dailyTokenLimit.toLocaleString() : "∞"
-                }}
-                tok · Monthly:
-                {{
-                  q.monthlyTokenLimit
-                    ? q.monthlyTokenLimit.toLocaleString()
-                    : "∞"
-                }}
-                tok · Reqs/day:
-                {{
-                  q.dailyRequestLimit
-                    ? q.dailyRequestLimit.toLocaleString()
-                    : "∞"
-                }}
-                · Warn @ {{ q.warningThresholdPct }}%
-              </span>
-            </div>
-            <div class="quota-rule-btns">
-              <button
-                type="button"
-                class="btn-secondary btn-xs"
-                @click="openQuotaEditorFor(q)"
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                class="btn-danger btn-xs"
-                @click="handleDeleteQuota(q.provider, q.modelId)"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <ResourceSaverPanel :metrics="dashboard.resourceSaver" />
 
     <!-- Dashboard Header & Controls -->
     <div class="dash-toolbar">
@@ -1226,262 +849,6 @@ function statusLabel(status: string): string {
   flex-direction: column;
   gap: 16px;
   margin: 0;
-}
-
-.quota-alerts-panel {
-  background: var(--bg-card);
-  border-radius: var(--radius-md);
-  padding: 16px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.quota-alerts-panel.has-alerts {
-  box-shadow: inset 3px 0 0 var(--accent-warning);
-}
-
-.quota-banner-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.quota-banner-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--text-primary);
-}
-
-.quota-banner-title h3 {
-  font-size: 0.98rem;
-  font-weight: 600;
-  margin: 0 0 2px;
-}
-
-.quota-sub {
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-  margin: 0;
-}
-
-.alerts-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.alert-card {
-  background: var(--bg-surface);
-  border-radius: var(--radius-sm);
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.alert-card.severity-warning {
-  background: var(--alert-warning-bg);
-}
-
-.alert-card.severity-critical,
-.alert-card.severity-cooldown {
-  background: var(--alert-error-bg);
-}
-
-.alert-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.alert-badge-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.severity-pill {
-  font-size: 0.7rem;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 4px;
-  letter-spacing: 0.03em;
-}
-
-.pill-warning {
-  background: rgba(245, 158, 11, 0.25);
-  color: var(--alert-warning-text);
-}
-
-.pill-critical,
-.pill-cooldown {
-  background: rgba(239, 68, 68, 0.25);
-  color: var(--alert-error-text);
-}
-
-.alert-provider-tag {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.alert-pct {
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.alert-message {
-  font-size: 0.83rem;
-  color: var(--text-primary);
-  margin: 0;
-}
-
-.quota-progress-track {
-  width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  background: rgba(128, 128, 128, 0.22);
-  overflow: hidden;
-}
-
-.quota-progress-fill {
-  height: 100%;
-  transition: width 0.25s ease;
-}
-
-.fill-warning {
-  background: var(--accent-warning);
-}
-
-.fill-critical,
-.fill-cooldown {
-  background: var(--accent-danger);
-}
-
-.alert-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.alert-action-hint {
-  font-size: 0.76rem;
-  color: var(--text-secondary);
-}
-
-.alert-btns {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.quota-drawer {
-  background: var(--bg-surface);
-  border-radius: var(--radius-sm);
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.quota-save-notice {
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--alert-success-bg);
-  color: var(--alert-success-text);
-  font-size: 0.8rem;
-}
-
-.quota-form-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
-  gap: 10px;
-}
-
-.q-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.q-field label {
-  font-size: 0.75rem;
-  color: var(--text-secondary);
-}
-
-.q-input {
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-size: 0.82rem;
-  font-family: var(--font-family-mono);
-}
-
-.quota-form-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.quota-rules-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 6px;
-}
-
-.quota-rules-title {
-  font-size: 0.76rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.quota-rule-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 8px 10px;
-  background: var(--bg-primary);
-  border-radius: var(--radius-sm);
-  font-size: 0.8rem;
-}
-
-.quota-rule-info {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.quota-rule-info code {
-  color: var(--accent-cyan);
-  font-family: var(--font-family-mono);
-}
-
-.rule-meta {
-  color: var(--text-secondary);
-  font-size: 0.76rem;
-}
-
-.quota-rule-btns {
-  display: flex;
-  gap: 6px;
 }
 
 .dash-toolbar {

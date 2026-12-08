@@ -714,6 +714,7 @@ class AgentRunner:
                     frequency_penalty=req.frequencyPenalty,
                     repeat_penalty=req.repeatPenalty,
                     context_length=req.contextLength,
+                    max_local_threads=req.maxLocalThreads,
                     model_path=req.modelPath,
                     timeout_sec=max(1.0, req.timeoutMs / 1000.0),
                     base_url=req.baseUrl,

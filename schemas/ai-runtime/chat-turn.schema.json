@@ -154,6 +154,12 @@
         "frequencyPenalty": { "type": "number", "minimum": -2, "maximum": 2 },
         "repeatPenalty": { "type": "number", "minimum": 0.5, "maximum": 2 },
         "contextLength": { "type": "integer", "minimum": 256 },
+        "maxLocalThreads": { "type": "integer", "minimum": 1, "maximum": 16 },
+        "localIdleUnloadSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        },
         "maxToolTurns": {
           "type": "integer",
           "minimum": 0,

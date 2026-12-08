@@ -42,7 +42,8 @@ F02 evolves from passive API-key storage into **Model Manager**, orchestrating b
 - **`D-AI-005`** (Model Manager Hardware Evaluation & Local Qwen3 Fallback) — [`diagrams/ai-runtime/D-AI-005-model-manager-and-local-fallback.md`](../../../diagrams/ai-runtime/D-AI-005-model-manager-and-local-fallback.md)
 
 ### Related Documents
-- **`FEAT-003`** (F03 — Model Catalog, Parameters & Local Qwen3 Hardware Gate) — [`docs/features/F03-model-catalog/SPEC.md`](../F03-model-catalog/SPEC.md)
+- **`FEAT-003`** (F03 — Model Catalog, Parameters, Resource Saver & Local Qwen3 Gate) — [`docs/features/F03-model-catalog/SPEC.md`](../F03-model-catalog/SPEC.md)
+- **`ADR-0019`** (Removal of Model Quota/Token Limits and Introduction of Resource Saver Mode) — [`docs/architecture/decisions/ADR-0019-model-manager-resource-saver.md`](../../architecture/decisions/ADR-0019-model-manager-resource-saver.md)
 - **`AI-PROVIDERS`** (Model Provider Adapters) — [`docs/ai/providers/provider-adapters.md`](../../ai/providers/provider-adapters.md)
 - **`SEC-CONTROLS`** (Implemented Security Controls) — [`docs/security/security-controls.md`](../../security/security-controls.md)
 - **`ARCH-AI-RUNTIME`** (Target AI Runtime Architecture) — [`docs/architecture/system/AI-RUNTIME-ARCHITECTURE.md`](../../architecture/system/AI-RUNTIME-ARCHITECTURE.md)

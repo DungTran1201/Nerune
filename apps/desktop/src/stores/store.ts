@@ -23,8 +23,8 @@ import type {
   ModelConfigEntry,
   ModelManagerPreferences,
   ModelParameters,
-  ModelQuotaLimitConfig,
   ModelUsageDashboardSnapshot,
+  ResourceSaverConfig,
   UsageTimeWindow,
   LocalModelId,
   LocalModelItem,
@@ -71,6 +71,7 @@ import {
   DEFAULT_AVATAR_CONFIG,
   INITIAL_STAGE_STATUS,
   DEFAULT_MODEL_PARAMETERS,
+  DEFAULT_RESOURCE_SAVER_CONFIG,
   LOCAL_QWEN3_MODELS,
   sanitizeModelParameters,
   CURATED_YOLO_VISION_MODELS,
@@ -398,6 +399,7 @@ const state = reactive<AppState>({
   modelPreferences: {
     autoFallbackToLocal: true,
     preferredFallbackModelId: null,
+    resourceSaver: { ...DEFAULT_RESOURCE_SAVER_CONFIG },
   },
   localModels: LOCAL_QWEN3_MODELS.map((spec) => ({
     id: spec.id,
@@ -3170,47 +3172,33 @@ export function useAppStore() {
     }
   }
 
-  async function saveModelQuotaConfig(input: {
-    provider: AIProviderId;
-    modelId?: string;
-    dailyTokenLimit?: number | null;
-    monthlyTokenLimit?: number | null;
-    dailyRequestLimit?: number | null;
-    warningThresholdPct?: number;
-    clearCooldown?: boolean;
-  }): Promise<ModelQuotaLimitConfig | null> {
-    state.modelUsageError = null;
-    try {
-      const res = await apiRequest("/api/v1/models/quotas", {
-        method: "PUT",
-        body: JSON.stringify(input),
-      });
-      await fetchModelUsageDashboard(state.modelUsageWindow, true);
-      return (res?.quota as ModelQuotaLimitConfig) || null;
-    } catch (err: any) {
-      state.modelUsageError =
-        err?.message || "Failed to save model quota configuration";
-      throw err;
-    }
+  async function updateResourceSaverConfig(
+    patch: Partial<ResourceSaverConfig>,
+  ): Promise<ModelManagerPreferences> {
+    return updateModelManagerPreferences({
+      resourceSaver: {
+        ...state.modelPreferences.resourceSaver,
+        ...patch,
+      },
+    });
   }
 
-  async function deleteModelQuotaConfig(
-    provider: AIProviderId,
-    modelId = "*",
-  ): Promise<boolean> {
-    state.modelUsageError = null;
-    try {
-      const res = await apiRequest(
-        `/api/v1/models/quotas?provider=${encodeURIComponent(provider)}&modelId=${encodeURIComponent(modelId)}`,
-        { method: "DELETE" },
-      );
-      await fetchModelUsageDashboard(state.modelUsageWindow, true);
-      return Boolean(res?.deleted);
-    } catch (err: any) {
-      state.modelUsageError =
-        err?.message || "Failed to delete model quota configuration";
-      throw err;
+  async function unloadLocalModelsNow(): Promise<{
+    unloadedCount: number;
+    rssMb: number;
+  }> {
+    if (!state.isAuthenticated || state.isGuest) {
+      return { unloadedCount: 0, rssMb: 0 };
     }
+    const res = await apiRequest("/api/v1/models/resource-saver/unload-local", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    await fetchModelUsageDashboard(state.modelUsageWindow, true);
+    return {
+      unloadedCount: Number(res?.unloadedCount || 0),
+      rssMb: Number(res?.rssMb || 0),
+    };
   }
 
   async function testConnection(provider: "gemini" | "openai" | "anthropic") {
@@ -4098,8 +4086,8 @@ export function useAppStore() {
     testConnection,
     fetchModelManagerState,
     fetchModelUsageDashboard,
-    saveModelQuotaConfig,
-    deleteModelQuotaConfig,
+    updateResourceSaverConfig,
+    unloadLocalModelsNow,
     evaluateHardware,
     getModelParameters,
     saveModelConfig,

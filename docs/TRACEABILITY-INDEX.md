@@ -49,6 +49,7 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `ADR-0015` | ADR-0015: Sole-Writer ChangeSetValidator, Untrusted Capsule Boundary & Admin Reconcile | [`docs/architecture/decisions/ADR-0015-validated-changeset-and-untrusted-capsule-security.md`](architecture/decisions/ADR-0015-validated-changeset-and-untrusted-capsule-security.md) |
 | `ADR-0017` | ADR-0017: Chat Code Sandbox Side Pane & Zero-Idle-RAM Execution Budget | [`docs/architecture/decisions/ADR-0017-chat-code-sandbox-and-memory-budget.md`](architecture/decisions/ADR-0017-chat-code-sandbox-and-memory-budget.md) |
 | `ADR-0018` | ADR-0018: Agent Vision (YOLO Detection, Segmentation, Pose) & Single-Residency ONNX Memory Budget | [`docs/architecture/decisions/ADR-0018-agent-vision-yolo-onnx-memory-budget.md`](architecture/decisions/ADR-0018-agent-vision-yolo-onnx-memory-budget.md) |
+| `ADR-0019` | ADR-0019: Removal of Model Quota/Token Limits and Introduction of Resource Saver Mode | [`docs/architecture/decisions/ADR-0019-model-manager-resource-saver.md`](architecture/decisions/ADR-0019-model-manager-resource-saver.md) |
 | `AI-AGENTS` | Agent Orchestration & Prompt Composition | [`docs/ai/agents/orchestration.md`](ai/agents/orchestration.md) |
 | `AI-CHAT-LIFECYCLE` | Chat, Streaming, Tool Calling & Runtime Lifecycle Sequences | [`docs/ai/runtime/CHAT-STREAMING-TOOL-LIFECYCLE.md`](ai/runtime/CHAT-STREAMING-TOOL-LIFECYCLE.md) |
 | `AI-EVAL` | Offline AI Evaluation & Benchmarks | [`docs/ai/evaluation/offline-evaluation.md`](ai/evaluation/offline-evaluation.md) |

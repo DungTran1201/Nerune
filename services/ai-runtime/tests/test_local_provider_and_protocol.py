@@ -435,3 +435,90 @@ async def test_local_provider_surfaces_illegal_instruction_on_backend_init_and_m
     assert "0xc000001d" in load_exc.value.message
 
 
+@pytest.mark.anyio
+async def test_local_provider_resource_saver_thread_clamp_and_idle_unload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ycw_runtime.protocol.ndjson import NdjsonTransport
+    from ycw_runtime.runtime.manager import RuntimeManager
+
+    gguf_file = tmp_path / "Qwen3-0.6B-Q4_K_M.gguf"
+    gguf_file.write_bytes(b"GGUF\x03\x00\x00\x00test_weights")
+    captured_threads: list[int | None] = []
+
+    class FakeLlama:
+        def __init__(self, model_path: str, n_ctx: int = 4096, n_threads: int | None = None, **_kw):
+            captured_threads.append(n_threads)
+
+        def create_chat_completion(self, **_kwargs):
+            return {"choices": [{"message": {"content": "ok"}}]}
+
+    monkeypatch.setitem(sys.modules, "llama_cpp", SimpleNamespace(Llama=FakeLlama))
+
+    emitted: list[dict] = []
+
+    class CaptureTransport(NdjsonTransport):
+        async def emit(self, msg_type, request_id, correlation_id, payload):
+            emitted.append({"type": msg_type, "payload": payload})
+
+    manager = RuntimeManager(transport=CaptureTransport())
+    try:
+        chat_env = {
+            "protocolVersion": "1.0",
+            "type": "chat_request",
+            "requestId": "req_rs_1",
+            "correlationId": "corr_rs_1",
+            "timestamp": "2026-12-08T00:00:00Z",
+            "payload": {
+                "provider": "local",
+                "model": "qwen3-0.6b",
+                "apiKey": "",
+                "modelPath": str(gguf_file),
+                "userMessage": "hi",
+                "history": [],
+                "agent": _sample_agent(),
+                "stream": False,
+                "maxLocalThreads": 2,
+                "localIdleUnloadSeconds": 30,
+            },
+        }
+        await manager._dispatch_raw_line(json.dumps(chat_env))
+        task = manager._active_tasks.get("req_rs_1")
+        if task is not None:
+            await task
+
+        assert captured_threads == [2]
+        local_adapter = manager.router.get("local")
+        assert len(local_adapter._loaded_models) == 1
+
+        # Idle sweep after TTL expires must unload the model
+        unloaded_idle = local_adapter.unload_idle_models(
+            now_monotonic=next(iter(local_adapter._last_used_at.values())) + 35.0
+        )
+        assert unloaded_idle == 1
+        assert len(local_adapter._loaded_models) == 0
+
+        # Reload and verify manual local_unload_model NDJSON command
+        await manager._dispatch_raw_line(json.dumps({**chat_env, "requestId": "req_rs_2"}))
+        task2 = manager._active_tasks.get("req_rs_2")
+        if task2 is not None:
+            await task2
+        assert len(local_adapter._loaded_models) == 1
+
+        unload_env = {
+            "protocolVersion": "1.0",
+            "type": "local_unload_model",
+            "requestId": "req_unload_1",
+            "correlationId": "corr_unload_1",
+            "timestamp": "2026-12-08T00:00:00Z",
+            "payload": {"reason": "test_release"},
+        }
+        await manager._dispatch_raw_line(json.dumps(unload_env))
+        unload_res = next(e for e in emitted if e["type"] == "local_unload_result")
+        assert unload_res["payload"]["unloadedCount"] == 1
+        assert len(local_adapter._loaded_models) == 0
+    finally:
+        await manager.shutdown()
+
+
+

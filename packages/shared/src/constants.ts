@@ -211,39 +211,146 @@ export function sanitizeModelParameters(
   return out;
 }
 
-export interface QuotaThresholdBounds {
-  dailyTokenLimit: number | null;
-  monthlyTokenLimit: number | null;
-  dailyRequestLimit: number | null;
-  warningThresholdPct: number;
+export type ResourceSaverProfileId = "off" | "balanced" | "aggressive";
+
+export interface ResourceSaverPolicyBounds {
+  enabled: boolean;
+  profile: ResourceSaverProfileId;
+  maxHistoryTurns: number;
+  maxOutputTokensCap: number;
+  maxContextLengthCap: number;
+  maxMemoryItems: number;
+  localIdleUnloadSeconds: number;
+  maxLocalThreads: number;
+  compactAttachments: boolean;
 }
 
-export const DEFAULT_QUOTA_WARNING_THRESHOLD_PCT = 80;
+export const RESOURCE_SAVER_PRESETS: Record<
+  ResourceSaverProfileId,
+  ResourceSaverPolicyBounds
+> = {
+  off: {
+    enabled: false,
+    profile: "off",
+    maxHistoryTurns: 24,
+    maxOutputTokensCap: 8192,
+    maxContextLengthCap: 32768,
+    maxMemoryItems: 12,
+    localIdleUnloadSeconds: 0,
+    maxLocalThreads: 8,
+    compactAttachments: false,
+  },
+  balanced: {
+    enabled: true,
+    profile: "balanced",
+    maxHistoryTurns: 10,
+    maxOutputTokensCap: 1024,
+    maxContextLengthCap: 4096,
+    maxMemoryItems: 6,
+    localIdleUnloadSeconds: 120,
+    maxLocalThreads: 4,
+    compactAttachments: true,
+  },
+  aggressive: {
+    enabled: true,
+    profile: "aggressive",
+    maxHistoryTurns: 6,
+    maxOutputTokensCap: 512,
+    maxContextLengthCap: 2048,
+    maxMemoryItems: 3,
+    localIdleUnloadSeconds: 45,
+    maxLocalThreads: 2,
+    compactAttachments: true,
+  },
+};
 
-export function sanitizeQuotaThresholds(
-  raw: Partial<QuotaThresholdBounds> | null | undefined,
-): QuotaThresholdBounds {
-  const clampPositiveOrNull = (val: unknown, max: number): number | null => {
-    if (val === null || val === undefined || val === "") return null;
-    if (typeof val !== "number" || !Number.isFinite(val) || val <= 0) {
-      return null;
-    }
-    return Math.min(max, Math.max(1, Math.round(val)));
+export const DEFAULT_RESOURCE_SAVER_CONFIG: ResourceSaverPolicyBounds = {
+  ...RESOURCE_SAVER_PRESETS.off,
+};
+
+export function sanitizeResourceSaverConfig(
+  raw: Partial<ResourceSaverPolicyBounds> | null | undefined,
+  base: ResourceSaverPolicyBounds = DEFAULT_RESOURCE_SAVER_CONFIG,
+): ResourceSaverPolicyBounds {
+  const clampInt = (
+    val: unknown,
+    min: number,
+    max: number,
+    fallback: number,
+  ): number => {
+    if (typeof val !== "number" || !Number.isFinite(val)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(val)));
   };
 
-  const thresholdRaw = raw?.warningThresholdPct;
-  const warningThresholdPct =
-    typeof thresholdRaw === "number" && Number.isFinite(thresholdRaw)
-      ? Math.min(99, Math.max(50, Math.round(thresholdRaw)))
-      : DEFAULT_QUOTA_WARNING_THRESHOLD_PCT;
+  const rawProfile = raw?.profile;
+  let profile: ResourceSaverProfileId =
+    rawProfile === "off" ||
+    rawProfile === "balanced" ||
+    rawProfile === "aggressive"
+      ? rawProfile
+      : base.profile;
+
+  const enabled =
+    typeof raw?.enabled === "boolean"
+      ? raw.enabled
+      : rawProfile !== undefined
+        ? rawProfile !== "off"
+        : base.enabled;
+
+  if (!enabled) {
+    profile = "off";
+  } else if (profile === "off") {
+    profile = "balanced";
+  }
+
+  // If the caller switches profile without supplying granular overrides, apply the preset bounds cleanly
+  const preset = RESOURCE_SAVER_PRESETS[profile];
+  const switchingProfile =
+    rawProfile !== undefined && rawProfile !== base.profile;
+  const fallbackBase = switchingProfile ? preset : base;
 
   return {
-    dailyTokenLimit: clampPositiveOrNull(raw?.dailyTokenLimit, 1_000_000_000),
-    monthlyTokenLimit: clampPositiveOrNull(
-      raw?.monthlyTokenLimit,
-      10_000_000_000,
+    enabled,
+    profile,
+    maxHistoryTurns: clampInt(
+      raw?.maxHistoryTurns,
+      2,
+      40,
+      fallbackBase.maxHistoryTurns,
     ),
-    dailyRequestLimit: clampPositiveOrNull(raw?.dailyRequestLimit, 1_000_000),
-    warningThresholdPct,
+    maxOutputTokensCap: clampInt(
+      raw?.maxOutputTokensCap,
+      128,
+      16384,
+      fallbackBase.maxOutputTokensCap,
+    ),
+    maxContextLengthCap: clampInt(
+      raw?.maxContextLengthCap,
+      512,
+      32768,
+      fallbackBase.maxContextLengthCap,
+    ),
+    maxMemoryItems: clampInt(
+      raw?.maxMemoryItems,
+      0,
+      20,
+      fallbackBase.maxMemoryItems,
+    ),
+    localIdleUnloadSeconds: clampInt(
+      raw?.localIdleUnloadSeconds,
+      0,
+      3600,
+      fallbackBase.localIdleUnloadSeconds,
+    ),
+    maxLocalThreads: clampInt(
+      raw?.maxLocalThreads,
+      1,
+      16,
+      fallbackBase.maxLocalThreads,
+    ),
+    compactAttachments:
+      typeof raw?.compactAttachments === "boolean"
+        ? raw.compactAttachments
+        : fallbackBase.compactAttachments,
   };
 }

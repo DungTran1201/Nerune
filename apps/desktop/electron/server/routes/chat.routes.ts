@@ -13,6 +13,7 @@ import type { ContextComposerService } from "../services/context-composer.servic
 import type { ConversationService } from "../services/conversation.service.js";
 import type { LocalModelManagerService } from "../services/local-model-manager.service.js";
 import type { ModelUsageService } from "../services/model-usage.service.js";
+import type { ResourceSaverService } from "../services/resource-saver.service.js";
 import type { AutonomousMemoryEngine } from "../memory/engine/index.js";
 import { fetchWebsiteAttachment } from "../services/url-context.service.js";
 import { createLogger } from "../services/logger.js";
@@ -195,6 +196,7 @@ export async function handleChatRoutes(
     autonomousMemory?: AutonomousMemoryEngine;
     localModelManager?: LocalModelManagerService;
     modelUsageService?: ModelUsageService;
+    resourceSaverService?: ResourceSaverService;
   },
 ): Promise<boolean> {
   const {
@@ -437,6 +439,38 @@ export async function handleChatRoutes(
       Object.keys(requestOverrides).length > 0 ? requestOverrides : undefined,
     );
 
+    const optimization = deps.resourceSaverService
+      ? deps.resourceSaverService.optimizeChatContext(
+          {
+            config: modelPrefs.resourceSaver,
+            history: chatHistory,
+            memories: prepared.memories,
+            candidateMemories: prepared.candidateMemories,
+            attachments,
+            parameters: effectiveParams,
+          },
+          userId,
+        )
+      : {
+          applied: false,
+          mode: modelPrefs.resourceSaver.profile,
+          history: chatHistory,
+          memories: prepared.memories,
+          candidateMemories: prepared.candidateMemories,
+          attachments,
+          parameters: effectiveParams,
+          savedTokensEst: 0,
+          turnsTrimmed: 0,
+          memoriesTrimmed: 0,
+          attachmentsCompacted: 0,
+        };
+
+    const effectiveHistory = optimization.history;
+    const effectiveMemories = optimization.memories;
+    const effectiveCandidateMemories = optimization.candidateMemories;
+    const effectiveAttachments = optimization.attachments;
+    const boundedParams = optimization.parameters;
+
     const requestId =
       typeof body.requestId === "string" && body.requestId.trim()
         ? body.requestId.trim()
@@ -529,13 +563,13 @@ export async function handleChatRoutes(
           modelPath: targetModelPath,
           userMessage: rawContent,
           systemPrompt: prepared.systemPrompt,
-          history: chatHistory,
-          attachments,
+          history: effectiveHistory,
+          attachments: effectiveAttachments,
           agent: prepared.agent,
           rules: prepared.rules,
           skills: prepared.skills,
-          memories: prepared.memories,
-          candidateMemories: prepared.candidateMemories,
+          memories: effectiveMemories,
+          candidateMemories: effectiveCandidateMemories,
           tools: prepared.tools,
           stream: isStream,
           temperature: paramsToUse.temperature,
@@ -546,6 +580,12 @@ export async function handleChatRoutes(
           frequencyPenalty: paramsToUse.frequencyPenalty,
           repeatPenalty: paramsToUse.repeatPenalty,
           contextLength: paramsToUse.contextLength,
+          maxLocalThreads: modelPrefs.resourceSaver.enabled
+            ? modelPrefs.resourceSaver.maxLocalThreads
+            : undefined,
+          localIdleUnloadSeconds: modelPrefs.resourceSaver.enabled
+            ? modelPrefs.resourceSaver.localIdleUnloadSeconds
+            : 0,
           timeoutMs: requestTimeoutMs,
           confirmedToolCallIds: Array.isArray(body.confirmedToolCallIds)
             ? body.confirmedToolCallIds.map(String)
@@ -585,7 +625,7 @@ export async function handleChatRoutes(
           activeModel,
           activeApiKey,
           activeModelPath,
-          effectiveParams,
+          boundedParams,
         );
       } catch (primaryErr: any) {
         const primaryMapped = mapProviderFailure(
@@ -626,11 +666,21 @@ export async function handleChatRoutes(
         activeProvider = "local";
         activeModel = readyFallback.id;
         activeModelPath = readyFallback.localPath;
-        const fallbackParams = companionRepo.resolveEffectiveModelParameters(
+        const rawFallbackParams = companionRepo.resolveEffectiveModelParameters(
           userId,
           "local",
           activeModel,
         );
+        const fallbackParams = deps.resourceSaverService
+          ? deps.resourceSaverService.optimizeChatContext({
+              config: modelPrefs.resourceSaver,
+              history: effectiveHistory,
+              memories: effectiveMemories,
+              candidateMemories: effectiveCandidateMemories,
+              attachments: effectiveAttachments,
+              parameters: rawFallbackParams,
+            }).parameters
+          : rawFallbackParams;
         if (isStream) {
           writeSseEvent(res, "meta", {
             requestId,
@@ -676,6 +726,8 @@ export async function handleChatRoutes(
         status: fallbackInfo ? "fallback" : "success",
         fallbackFromProvider: fallbackInfo?.fromProvider,
         fallbackFromModel: fallbackInfo?.fromModel,
+        resourceSaverMode: optimization.mode,
+        savedTokensEst: optimization.savedTokensEst,
       });
 
       // Only persist explicit user model choices (don't overwrite cloud agent preference on transient fallback)

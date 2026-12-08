@@ -45,6 +45,7 @@ class YcwProviderChatModel(BaseChatModel):
     frequency_penalty: float | None = None
     repeat_penalty: float | None = None
     context_length: int | None = None
+    max_local_threads: int | None = None
     model_path: str | None = None
     timeout_sec: float = 180.0
     base_url: str | None = None
@@ -73,6 +74,7 @@ class YcwProviderChatModel(BaseChatModel):
         frequency_penalty: float | None = None,
         repeat_penalty: float | None = None,
         context_length: int | None = None,
+        max_local_threads: int | None = None,
         model_path: str | None = None,
         timeout_sec: float = 180.0,
         base_url: str | None = None,
@@ -90,6 +92,7 @@ class YcwProviderChatModel(BaseChatModel):
             frequency_penalty=frequency_penalty,
             repeat_penalty=repeat_penalty,
             context_length=context_length,
+            max_local_threads=max_local_threads,
             model_path=model_path,
             timeout_sec=timeout_sec,
             base_url=base_url,
@@ -146,6 +149,7 @@ class YcwProviderChatModel(BaseChatModel):
             frequency_penalty=self.frequency_penalty,
             repeat_penalty=self.repeat_penalty,
             context_length=self.context_length,
+            max_local_threads=self.max_local_threads,
             model_path=self.model_path,
             timeout_sec=self.timeout_sec,
             base_url=self.base_url,
