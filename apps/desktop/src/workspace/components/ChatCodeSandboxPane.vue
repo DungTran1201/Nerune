@@ -4,9 +4,11 @@ import { useAppStore } from "@vrm/app-core";
 import type {
   CodeExecutionMode,
   CodeExecutionResult,
+  CodeMissingLocalImport,
   CodePackageInfo,
   CodePreviewLanguage,
 } from "@vrm/platform-contracts";
+import { detectMissingLocalImports } from "@vrm/shared";
 import AppIcon from "../../components/AppIcon.vue";
 import {
   buildClientSandboxHtml,
@@ -79,12 +81,14 @@ const runnerError = ref<string | null>(null);
 const compileSessionId = ref<string | null>(null);
 const sessionExpiresAt = ref<string | null>(null);
 const resolvedWebPackages = ref<CodePackageInfo[]>([]);
+const missingLocalFiles = ref<CodeMissingLocalImport[]>([]);
 const previewWarnings = ref<string[]>([]);
 const isResolvingPreview = ref(false);
 
 let logSeq = 0;
 let activeExecController: AbortController | null = null;
 let previewEpoch = 0;
+let lastTouchHeartbeatAt = 0;
 
 const sessionScopeKey = computed(
   () => `conv:${props.conversationId || "default"}`,
@@ -167,8 +171,24 @@ function handleSandboxMessage(event: MessageEvent): void {
     return;
   }
   const data = event.data as
-    { source?: string; level?: string; text?: string } | undefined;
+    | { source?: string; type?: string; level?: string; text?: string }
+    | undefined;
   if (!data || data.source !== "ycw-code-sandbox") return;
+
+  if (data.type === "interaction") {
+    const now = Date.now();
+    if (
+      props.authenticated &&
+      compileSessionId.value &&
+      now - lastTouchHeartbeatAt >= 45_000
+    ) {
+      lastTouchHeartbeatAt = now;
+      void store.touchCodeSession(compileSessionId.value).then((dto) => {
+        if (dto?.expiresAt) sessionExpiresAt.value = dto.expiresAt;
+      });
+    }
+    return;
+  }
 
   const lv =
     data.level === "error" || data.level === "warn" || data.level === "info"
@@ -205,6 +225,7 @@ async function renderHtmlPreview(): Promise<void> {
   runnerError.value = null;
   consoleLogs.value = [];
   resolvedWebPackages.value = [];
+  missingLocalFiles.value = [];
   previewWarnings.value = [];
   isResolvingPreview.value = true;
 
@@ -234,6 +255,7 @@ async function renderHtmlPreview(): Promise<void> {
       compileSessionId.value = created.sessionId;
       sessionExpiresAt.value = created.sessionExpiresAt;
       resolvedWebPackages.value = created.resolvedPackages || [];
+      missingLocalFiles.value = created.missingLocalFiles || [];
       previewWarnings.value = created.warnings || [];
       fallbackSrcdoc.value = null;
       isResolvingPreview.value = false;
@@ -247,6 +269,7 @@ async function renderHtmlPreview(): Promise<void> {
     isResolvingPreview.value = false;
     return;
   }
+  missingLocalFiles.value = detectMissingLocalImports(editableCode.value);
   previewUrl.value = null;
   fallbackSrcdoc.value = buildClientSandboxHtml(
     previewLang,
@@ -306,6 +329,7 @@ async function resetCompileSession(): Promise<void> {
   compileSessionId.value = null;
   sessionExpiresAt.value = null;
   resolvedWebPackages.value = [];
+  missingLocalFiles.value = [];
   previewWarnings.value = [];
   if (sid && props.authenticated) {
     await store.deleteCodeSession(sid);
@@ -635,6 +659,28 @@ onBeforeUnmount(() => {
             >
               {{ warn }}
             </span>
+          </div>
+
+          <div
+            v-if="missingLocalFiles.length > 0"
+            id="code-pane-missing-imports"
+            class="missing-imports-banner"
+            role="alert"
+          >
+            <div class="missing-imports-title">
+              Missing Local User Imports ({{ missingLocalFiles.length }})
+            </div>
+            <ul class="missing-imports-list">
+              <li
+                v-for="item in missingLocalFiles"
+                :key="`${item.kind}-${item.specifier}`"
+                class="missing-import-item"
+              >
+                <code>{{ item.specifier }}</code>
+                <span class="missing-kind-pill">{{ item.kind }}</span>
+                <span class="missing-hint">{{ item.suggestion }}</span>
+              </li>
+            </ul>
           </div>
 
           <div class="iframe-stage">
@@ -1172,6 +1218,47 @@ onBeforeUnmount(() => {
 .pkg-chip.pkg-failed {
   background: var(--alert-error-bg);
   color: var(--alert-error-text);
+}
+
+.missing-imports-banner {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--liquid-glass-border);
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--text-primary);
+  font-size: 0.7rem;
+  flex-shrink: 0;
+}
+
+.missing-imports-title {
+  font-weight: 700;
+  color: #f59e0b;
+  margin-bottom: 4px;
+}
+
+.missing-imports-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.missing-import-item {
+  line-height: 1.35;
+}
+
+.missing-kind-pill {
+  display: inline-block;
+  margin: 0 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+}
+
+.missing-hint {
+  color: var(--text-secondary);
 }
 
 .iframe-stage {

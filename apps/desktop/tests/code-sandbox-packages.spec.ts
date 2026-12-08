@@ -14,10 +14,13 @@ import { useAppStore } from "@vrm/app-core";
 import ChatCodeSandboxPane from "../src/workspace/components/ChatCodeSandboxPane.vue";
 import { CodeSandboxService } from "../electron/server/services/code-sandbox.service.js";
 import {
+  detectMissingLocalImports,
   extractMissingModuleFromStderr,
+  HTML_LIBRARY_REGISTRY,
   inspectPythonDependencies,
   parsePythonRequirementDirectives,
   resolveAndRewriteHtmlAssets,
+  resolveBareSpecifierToCdnUrl,
   validateExternalAssetUrl,
   validatePipPackageSpec,
   WebAssetDiskCache,
@@ -497,9 +500,53 @@ describe("Compilation Sessions, Ephemeral Package Resolution & Auto-Cleanup", ()
         expect(servedHtml).toContain('import * as THREE from "');
         expect(servedHtml).toContain("window.rotateCamera = rotateCamera");
         expect(servedHtml).toContain('addEventListener("pointerdown"');
+        expect(servedHtml).toContain('type: "interaction"');
       } finally {
         await sandbox.dispose();
       }
+    });
+
+    it("detects missing local user-created imports and resolves broad HTML library registry specifiers", () => {
+      const sampleHtml = `<!DOCTYPE html><html><head>
+        <link rel="stylesheet" href="./styles.css" />
+        <script type="importmap">{ "imports": { "custom": "./local-lib.js", "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }</script>
+        <style>.hero { background: url('./bg.png'); }</style>
+      </head><body>
+        <img src="assets/logo.svg" />
+        <img src="data:image/png;base64,AAA" />
+        <script src="./app.js"></script>
+        <script type="module">
+          import { helper } from "../utils/helper.mjs";
+          fetch("./data.json");
+        </script>
+      </body></html>`;
+
+      const missing = detectMissingLocalImports(sampleHtml);
+      const specs = missing.map((m) => m.specifier);
+      expect(specs).toEqual(
+        expect.arrayContaining([
+          "./styles.css",
+          "./local-lib.js",
+          "./bg.png",
+          "assets/logo.svg",
+          "./app.js",
+          "../utils/helper.mjs",
+          "./data.json",
+        ]),
+      );
+      expect(specs).not.toContain("data:image/png;base64,AAA");
+      expect(specs.some((s) => s.includes("jsdelivr"))).toBe(false);
+
+      expect(HTML_LIBRARY_REGISTRY.length).toBeGreaterThanOrEqual(20);
+      expect(
+        resolveBareSpecifierToCdnUrl("three/addons/controls/OrbitControls.js")
+          ?.url,
+      ).toContain("examples/jsm/controls/OrbitControls.js");
+      expect(resolveBareSpecifierToCdnUrl("gsap")?.pkgName).toBe("gsap");
+      expect(resolveBareSpecifierToCdnUrl("chart.js")?.pkgName).toBe(
+        "chart.js",
+      );
+      expect(resolveBareSpecifierToCdnUrl("mermaid")?.pkgName).toBe("mermaid");
     });
   });
 
@@ -591,6 +638,22 @@ describe("Compilation Sessions, Ephemeral Package Resolution & Auto-Cleanup", ()
       const listJson = (await listRes.json()) as any;
       expect(listJson.sessions.length).toBe(1);
 
+      // Heartbeat /touch extends active session TTL
+      const touchRes = await fetch(
+        `${apiUrl}/api/v1/code/sessions/${sessJson.sessionId}/touch`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({}),
+        },
+      );
+      expect(touchRes.status).toBe(200);
+      const touched = (await touchRes.json()) as any;
+      expect(touched.sessionId).toBe(sessJson.sessionId);
+
       const delRes = await fetch(
         `${apiUrl}/api/v1/code/sessions/${sessJson.sessionId}`,
         {
@@ -652,6 +715,45 @@ describe("Compilation Sessions, Ephemeral Package Resolution & Auto-Cleanup", ()
       });
       const listJson = (await listRes.json()) as any;
       expect(listJson.sessions.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it("notifies user in ChatCodeSandboxPane when single-file HTML references missing local imports", async () => {
+      (window as any).VITE_API_BASE_URL = apiUrl;
+      const store = useAppStore();
+      store.state.isAuthenticated = true;
+      store.state.isGuest = false;
+      store.state.sessionToken = token;
+
+      const wrapper = mount(ChatCodeSandboxPane, {
+        props: {
+          authenticated: true,
+          conversationId: "conv_ui_missing_imports",
+          artifact: {
+            id: "art_html_missing",
+            index: 0,
+            language: "html",
+            rawLanguage: "html",
+            title: "HTML With Missing Local Imports",
+            code: '<!DOCTYPE html><html><head><link rel="stylesheet" href="./theme.css"></head><body><script src="./custom-helper.js"></script><h1>Hi</h1></body></html>',
+            lineCount: 1,
+            byteLength: 148,
+            isComplete: true,
+            isRunnable: true,
+            previewLanguage: "html",
+          },
+        },
+      });
+
+      for (let i = 0; i < 60; i += 1) {
+        await new Promise((r) => setTimeout(r, 40));
+        await nextTick();
+        if (wrapper.find("#code-pane-missing-imports").exists()) break;
+      }
+
+      const banner = wrapper.find("#code-pane-missing-imports");
+      expect(banner.exists()).toBe(true);
+      expect(banner.text()).toContain("./theme.css");
+      expect(banner.text()).toContain("./custom-helper.js");
     });
   });
 });

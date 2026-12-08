@@ -707,6 +707,15 @@ export interface CodePreviewCreateRequest {
   autoResolvePackages?: boolean;
 }
 
+export type CodeMissingLocalImportKind =
+  "script" | "stylesheet" | "module" | "asset" | "style-asset";
+
+export interface CodeMissingLocalImport {
+  specifier: string;
+  kind: CodeMissingLocalImportKind;
+  suggestion: string;
+}
+
 export interface CodePreviewCreateResponse {
   previewId: string;
   previewPath: string;
@@ -714,6 +723,7 @@ export interface CodePreviewCreateResponse {
   sessionId: string;
   sessionExpiresAt: string;
   resolvedPackages: CodePackageInfo[];
+  missingLocalFiles?: CodeMissingLocalImport[];
   warnings?: string[];
 }
 

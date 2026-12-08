@@ -115,6 +115,24 @@ export async function handleCodeSandboxRoutes(
     return true;
   }
 
+  const touchMatch = pathname.match(
+    /^\/api\/v1\/code\/sessions\/([a-f0-9]{16,64})\/touch$/i,
+  );
+  if (method === "POST" && touchMatch && touchMatch[1]) {
+    const dto = await sandbox.touchSessionById(userId, touchMatch[1]);
+    if (!dto) {
+      sendError(
+        404,
+        "session_not_found",
+        "Compilation session expired or not found",
+        rateHeaders,
+      );
+      return true;
+    }
+    sendJson(200, dto, rateHeaders);
+    return true;
+  }
+
   const sessionMatch = pathname.match(
     /^\/api\/v1\/code\/sessions\/([a-f0-9]{16,64})$/i,
   );

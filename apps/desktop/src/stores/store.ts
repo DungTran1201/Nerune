@@ -60,6 +60,7 @@ import type {
   CodeExecutionRequest,
   CodeExecutionResult,
   CodeCompileSessionDTO,
+  CodeMissingLocalImport,
   CodePackageInfo,
   VisionDashboardSnapshot,
   VisionInferenceResult,
@@ -2392,6 +2393,7 @@ export function useAppStore() {
     sessionId: string;
     sessionExpiresAt: string;
     resolvedPackages: CodePackageInfo[];
+    missingLocalFiles: CodeMissingLocalImport[];
     warnings?: string[];
   }> {
     const baseUrl = await resolveApiBaseUrl();
@@ -2414,6 +2416,7 @@ export function useAppStore() {
       sessionId: res.sessionId,
       sessionExpiresAt: res.sessionExpiresAt,
       resolvedPackages: res.resolvedPackages || [],
+      missingLocalFiles: res.missingLocalFiles || [],
       warnings: res.warnings,
     };
   }
@@ -2432,6 +2435,20 @@ export function useAppStore() {
     try {
       return (await apiRequest(
         `/api/v1/code/sessions/${encodeURIComponent(sessionId)}`,
+      )) as CodeCompileSessionDTO;
+    } catch {
+      return null;
+    }
+  }
+
+  async function touchCodeSession(
+    sessionId: string,
+  ): Promise<CodeCompileSessionDTO | null> {
+    if (!sessionId) return null;
+    try {
+      return (await apiRequest(
+        `/api/v1/code/sessions/${encodeURIComponent(sessionId)}/touch`,
+        { method: "POST", body: JSON.stringify({}) },
       )) as CodeCompileSessionDTO;
     } catch {
       return null;
@@ -4148,6 +4165,7 @@ export function useAppStore() {
     createCodePreview,
     deleteCodePreview,
     getCodeSession,
+    touchCodeSession,
     deleteCodeSession,
     executeCodeSnippet,
     setChatModel,

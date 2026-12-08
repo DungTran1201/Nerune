@@ -1,19 +1,21 @@
 import crypto from "node:crypto";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs/promises";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type {
   CodeCompileSessionDTO,
   CodeExecutionMode,
   CodeExecutionResult,
+  CodeMissingLocalImport,
   CodePackageInfo,
   CodePreviewCreateResponse,
   CodePreviewLanguage,
 } from "@vrm/platform-contracts";
 import { createLogger } from "./logger.js";
 import {
+  buildSandboxedHtmlDocument,
   extractMissingModuleFromStderr,
   inspectPythonDependencies,
   normalizePyPiPackageName,
@@ -23,6 +25,8 @@ import {
   type ExternalAssetFetcher,
   type SessionAssetRecord,
 } from "./code-sandbox-packages.js";
+
+export { buildSandboxedHtmlDocument };
 
 const logger = createLogger("CodeSandboxService");
 
@@ -53,7 +57,7 @@ interface PreviewEntry {
   id: string;
   userId: string;
   sessionId: string;
-  html: string;
+  htmlPath: string;
   expiresAtMs: number;
 }
 
@@ -156,146 +160,6 @@ const PYTHON_BOOTSTRAP = [
   "        pass",
   "sys.exit(exit_code)",
 ].join("\n");
-
-const SANDBOX_CONSOLE_BRIDGE_SCRIPT = `<script>
-(function(){
-  if (window.__ycwSandboxBridge) return;
-  window.__ycwSandboxBridge = true;
-  function fmt(v){
-    if (v === null) return "null";
-    if (v === undefined) return "undefined";
-    if (typeof v === "string") return v;
-    if (typeof v === "number" || typeof v === "boolean") return String(v);
-    if (v instanceof Error) return v.stack || v.message || String(v);
-    try { return JSON.stringify(v); } catch(_) { return String(v); }
-  }
-  function emit(level, args){
-    try {
-      var parts = [];
-      for (var i = 0; i < args.length; i++) parts.push(fmt(args[i]));
-      window.parent.postMessage({ source: "ycw-code-sandbox", level: level, text: parts.join(" ").slice(0, 2000) }, "*");
-    } catch(_) {}
-  }
-  ["log","info","warn","error"].forEach(function(lv){
-    var orig = console[lv];
-    console[lv] = function(){
-      emit(lv, arguments);
-      if (orig && orig.apply) orig.apply(console, arguments);
-    };
-  });
-  window.addEventListener("error", function(e){
-    emit("error", [e && e.message ? e.message : "Script error"]);
-  });
-  window.addEventListener("unhandledrejection", function(e){
-    emit("error", ["Unhandled rejection:", e ? e.reason : "unknown"]);
-  });
-  window.addEventListener("pointerdown", function(){
-    try {
-      var ae = document.activeElement;
-      if (!ae || ae === document.body || ae === document.documentElement) window.focus();
-    } catch(_) {}
-  }, { passive: true });
-})();
-</script>`;
-
-/**
- * Wraps user/agent HTML, SVG, or JavaScript in an isolated preview document
- * with a lightweight postMessage console bridge.
- */
-export function buildSandboxedHtmlDocument(
-  language: CodePreviewLanguage,
-  code: string,
-): string {
-  const norm = language.toLowerCase();
-  if (norm === "svg") {
-    return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<style>html,body{margin:0;padding:16px;min-height:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;background:#ffffff;color:#111827;font-family:system-ui,sans-serif;}svg{max-width:100%;height:auto;}</style>
-${SANDBOX_CONSOLE_BRIDGE_SCRIPT}
-</head>
-<body>${code}</body>
-</html>`;
-  }
-
-  if (norm === "javascript" || norm === "js") {
-    // Escape closing script tags inside JS source so HTML parser stays intact
-    const safeJs = code.replace(/<\/script/gi, "<\\/script");
-    return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<style>
-  html,body{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;}
-  .out-line{padding:3px 6px;border-radius:4px;white-space:pre-wrap;word-break:break-word;}
-  .out-error{color:#fca5a5;background:rgba(239,68,68,0.14);}
-  .out-warn{color:#fcd34d;background:rgba(245,158,11,0.14);}
-  .out-empty{color:#94a3b8;font-style:italic;}
-</style>
-${SANDBOX_CONSOLE_BRIDGE_SCRIPT}
-<script>
-(function(){
-  function appendLine(lv, txt){
-    var root = document.getElementById("ycw-js-output");
-    if (!root) return;
-    var empty = document.getElementById("ycw-js-empty");
-    if (empty) empty.remove();
-    var div = document.createElement("div");
-    div.className = "out-line" + (lv === "error" ? " out-error" : lv === "warn" ? " out-warn" : "");
-    div.textContent = txt;
-    root.appendChild(div);
-  }
-  ["log","info","warn","error"].forEach(function(lv){
-    var prev = console[lv];
-    console[lv] = function(){
-      if (prev && prev.apply) prev.apply(console, arguments);
-      var out = [];
-      for (var i = 0; i < arguments.length; i++) {
-        var a = arguments[i];
-        try { out.push(typeof a === "string" ? a : JSON.stringify(a)); } catch(_) { out.push(String(a)); }
-      }
-      appendLine(lv, out.join(" "));
-    };
-  });
-  window.addEventListener("error", function(e){
-    appendLine("error", e && e.message ? e.message : "Runtime error");
-  });
-})();
-</script>
-</head>
-<body>
-<div id="ycw-js-output"><div id="ycw-js-empty" class="out-empty">JavaScript executed (no console output).</div></div>
-<script>
-${safeJs}
-</script>
-</body>
-</html>`;
-  }
-
-  // HTML / HTM: inject console bridge cleanly into <head> or prepend
-  if (/<head[^>]*>/i.test(code)) {
-    return code.replace(
-      /<head([^>]*)>/i,
-      `<head$1>${SANDBOX_CONSOLE_BRIDGE_SCRIPT}`,
-    );
-  }
-  if (/<html[^>]*>/i.test(code)) {
-    return code.replace(
-      /<html([^>]*)>/i,
-      `<html$1><head>${SANDBOX_CONSOLE_BRIDGE_SCRIPT}</head>`,
-    );
-  }
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<style>body{margin:0;padding:14px;font-family:system-ui,-apple-system,sans-serif;}</style>
-${SANDBOX_CONSOLE_BRIDGE_SCRIPT}
-</head>
-<body>${code}</body>
-</html>`;
-}
 
 /**
  * Resolves the real Python executable path directly (avoiding `py.exe` launcher
@@ -783,6 +647,22 @@ export class CodeSandboxService {
     return out;
   }
 
+  public async touchSessionById(
+    userId: string,
+    sessionId: string,
+  ): Promise<CodeCompileSessionDTO | null> {
+    const session = this.sessions.get(sessionId);
+    if (
+      !session ||
+      session.userId !== userId ||
+      Date.now() >= session.expiresAtMs
+    ) {
+      return null;
+    }
+    this.touchSession(session);
+    return this.getSessionDTO(userId, sessionId);
+  }
+
   public async deleteSession(
     userId: string,
     sessionId: string,
@@ -857,34 +737,22 @@ export class CodeSandboxService {
       scopeKey: options?.scopeKey,
     });
 
-    // Keep at most 1 active preview per user in RAM
+    // Keep at most 1 active preview per user
     const previousId = this.userPreviewIds.get(userId);
     if (previousId) {
-      const prevEntry = this.previews.get(previousId);
-      if (prevEntry) {
-        const prevSess = this.sessions.get(prevEntry.sessionId);
-        prevSess?.previewIds.delete(previousId);
-      }
-      this.previews.delete(previousId);
-      this.userPreviewIds.delete(userId);
+      this.removePreviewEntry(previousId);
     }
 
     // Cap total preview entries server-wide
     while (this.previews.size >= MAX_SERVER_PREVIEWS) {
       const oldestKey = this.previews.keys().next().value;
       if (!oldestKey) break;
-      const evicted = this.previews.get(oldestKey);
-      this.previews.delete(oldestKey);
-      if (evicted) {
-        this.sessions.get(evicted.sessionId)?.previewIds.delete(oldestKey);
-        if (this.userPreviewIds.get(evicted.userId) === oldestKey) {
-          this.userPreviewIds.delete(evicted.userId);
-        }
-      }
+      this.removePreviewEntry(oldestKey);
     }
 
     let html = buildSandboxedHtmlDocument(language, code);
     let resolvedPackages: CodePackageInfo[] = [];
+    let missingLocalFiles: CodeMissingLocalImport[] = [];
     let warnings: string[] = [];
 
     if (options?.autoResolvePackages !== false) {
@@ -899,6 +767,7 @@ export class CodeSandboxService {
         });
         html = resolved.html;
         resolvedPackages = resolved.resolvedPackages;
+        missingLocalFiles = resolved.missingLocalFiles;
         warnings = resolved.warnings;
       } finally {
         session.activeRuns = Math.max(0, session.activeRuns - 1);
@@ -908,12 +777,14 @@ export class CodeSandboxService {
 
     const previewId = crypto.randomBytes(24).toString("hex");
     const expiresAtMs = Date.now() + PREVIEW_TTL_MS;
+    const htmlPath = path.join(session.dirPath, `preview_${previewId}.html`);
+    await fs.writeFile(htmlPath, html, "utf8");
 
     this.previews.set(previewId, {
       id: previewId,
       userId,
       sessionId: session.sessionId,
-      html,
+      htmlPath,
       expiresAtMs,
     });
     session.previewIds.add(previewId);
@@ -926,24 +797,41 @@ export class CodeSandboxService {
       sessionId: session.sessionId,
       sessionExpiresAt: new Date(session.expiresAtMs).toISOString(),
       resolvedPackages,
+      ...(missingLocalFiles.length > 0 ? { missingLocalFiles } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
     };
+  }
+
+  private removePreviewEntry(previewId: string): void {
+    const entry = this.previews.get(previewId);
+    if (!entry) return;
+    this.previews.delete(previewId);
+    this.sessions.get(entry.sessionId)?.previewIds.delete(previewId);
+    if (this.userPreviewIds.get(entry.userId) === previewId) {
+      this.userPreviewIds.delete(entry.userId);
+    }
+    try {
+      rmSync(entry.htmlPath, { force: true });
+    } catch {
+      // Ignore cleanup race
+    }
   }
 
   public getPreviewHtml(previewId: string): string | null {
     const entry = this.previews.get(previewId);
     if (!entry) return null;
     if (Date.now() > entry.expiresAtMs) {
-      this.previews.delete(previewId);
-      this.sessions.get(entry.sessionId)?.previewIds.delete(previewId);
-      if (this.userPreviewIds.get(entry.userId) === previewId) {
-        this.userPreviewIds.delete(entry.userId);
-      }
+      this.removePreviewEntry(previewId);
       return null;
     }
     const sess = this.sessions.get(entry.sessionId);
     if (sess) this.touchSession(sess);
-    return entry.html;
+    try {
+      return readFileSync(entry.htmlPath, "utf8");
+    } catch {
+      this.removePreviewEntry(previewId);
+      return null;
+    }
   }
 
   public deletePreview(userId: string, previewId: string): boolean {
@@ -951,11 +839,7 @@ export class CodeSandboxService {
     if (!entry || entry.userId !== userId) {
       return false;
     }
-    this.previews.delete(previewId);
-    this.sessions.get(entry.sessionId)?.previewIds.delete(previewId);
-    if (this.userPreviewIds.get(userId) === previewId) {
-      this.userPreviewIds.delete(userId);
-    }
+    this.removePreviewEntry(previewId);
     return true;
   }
 
@@ -968,11 +852,7 @@ export class CodeSandboxService {
     const now = Date.now();
     for (const [id, entry] of this.previews.entries()) {
       if (now > entry.expiresAtMs) {
-        this.previews.delete(id);
-        this.sessions.get(entry.sessionId)?.previewIds.delete(id);
-        if (this.userPreviewIds.get(entry.userId) === id) {
-          this.userPreviewIds.delete(entry.userId);
-        }
+        this.removePreviewEntry(id);
       }
     }
   }
