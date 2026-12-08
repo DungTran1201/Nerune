@@ -490,6 +490,10 @@ async def test_local_provider_resource_saver_thread_clamp_and_idle_unload(
         assert captured_threads == [2]
         local_adapter = manager.router.get("local")
         assert len(local_adapter._loaded_models) == 1
+        health_loaded = manager.get_health_payload()["loadedLocalModels"]
+        assert len(health_loaded) == 1
+        assert health_loaded[0]["contextLength"] == 4096
+        assert health_loaded[0]["modelPath"] == str(gguf_file)
 
         # Idle sweep after TTL expires must unload the model
         unloaded_idle = local_adapter.unload_idle_models(

@@ -52,7 +52,7 @@ function findExistingParent(dirPath: string): string {
   return current;
 }
 
-async function readDiskStats(
+export async function readDiskStats(
   targetDir: string,
 ): Promise<{ freeGb: number; totalGb: number }> {
   try {
@@ -70,7 +70,7 @@ async function readDiskStats(
   }
 }
 
-async function readLinuxAvailableRamGb(
+export async function readLinuxAvailableRamGb(
   fallbackFreeGb: number,
 ): Promise<number> {
   if (process.platform !== "linux") return fallbackFreeGb;
@@ -86,7 +86,7 @@ async function readLinuxAvailableRamGb(
   return fallbackFreeGb;
 }
 
-function runCommandWithTimeout(
+export function runCommandWithTimeout(
   cmd: string,
   args: string[],
   timeoutMs = 1500,

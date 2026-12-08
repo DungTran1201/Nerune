@@ -25,8 +25,9 @@ Previously, Model Manager (`ConnectionsView.vue` / `ModelUsageDashboard.vue` / `
 2. **Introduce Table-Driven Resource Saver (`ResourceSaverService`)**:
    - Store `resourceSaver` policy in `user_model_preferences.resource_saver_json` with 3 profiles (`off`, `balanced`, `aggressive`) and explicit bounded parameters (`maxHistoryTurns`, `maxOutputTokensCap`, `maxContextLengthCap`, `maxMemoryItems`, `localIdleUnloadSeconds`, `maxLocalThreads`, `compactAttachments`).
    - `ResourceSaverService.optimizeChatContext()` runs deterministically in the TypeScript Control Plane prior to provider dispatch, recording `resource_saver_mode` and `saved_tokens_est` in `model_usage_logs`.
-3. **Real Local Runtime Memory Reclamation (`services/ai-runtime`)**:
+3. **Real Local Runtime Memory Reclamation & Live Telemetry (`services/ai-runtime`, `LocalResourceMonitorService`)**:
    - `LocalProviderAdapter` tracks per-model last-used timestamps, clamps `n_threads` via `maxLocalThreads`, and sweeps/unloads idle GGUF `Llama` instances (`gc.collect()`) when `localIdleUnloadSeconds > 0`, plus exposes an explicit `POST /api/v1/models/resource-saver/unload-local` endpoint and `local_unload_model` NDJSON command.
+   - `LocalResourceMonitorService` (`GET /api/v1/models/local/telemetry`) reports live host RAM, Control Plane & Sidecar RSS, GPU/VRAM utilization, model disk storage, and resident `loadedLocalModels` to `LocalModelResourceDashboard.vue`.
 
 ## Consequences
 - Zero artificial client-side quota blocks; users retain full visibility into real-time token usage and measurable resource savings (`totalTokensSaved`, `turnsTrimmedCount`, `requestsOptimized`, `localModelsUnloaded`, `estimatedRamSavedMb`).

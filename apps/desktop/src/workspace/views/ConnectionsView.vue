@@ -8,6 +8,7 @@ import type {
   ModelParameters,
 } from "@vrm/platform-contracts";
 import AppIcon from "../../components/AppIcon.vue";
+import LocalModelResourceDashboard from "../components/LocalModelResourceDashboard.vue";
 import ModelUsageDashboard from "../components/ModelUsageDashboard.vue";
 
 const store = useAppStore();
@@ -871,10 +872,12 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
         </h3>
         <p class="provider-desc">
           Hardware compatibility is verified before downloading local GGUF
-          weights.
+          weights, with real-time RAM, GPU/VRAM, and storage telemetry below.
         </p>
       </div>
     </div>
+
+    <LocalModelResourceDashboard />
 
     <!-- Local Qwen3 Model Cards -->
     <div class="local-models-grid">

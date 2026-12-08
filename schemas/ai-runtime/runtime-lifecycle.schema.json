@@ -59,7 +59,21 @@
         "totalRequests": { "type": "integer", "minimum": 0 },
         "failedRequests": { "type": "integer", "minimum": 0 },
         "rssMb": { "type": "number", "minimum": 0 },
-        "cpuPercent": { "type": "number", "minimum": 0 }
+        "cpuPercent": { "type": "number", "minimum": 0 },
+        "loadedLocalModels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key", "modelPath", "contextLength", "idleSeconds"],
+            "properties": {
+              "key": { "type": "string" },
+              "modelPath": { "type": "string" },
+              "contextLength": { "type": "integer", "minimum": 0 },
+              "idleSeconds": { "type": "number", "minimum": 0 }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "additionalProperties": false
     },

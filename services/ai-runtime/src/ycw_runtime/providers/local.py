@@ -149,6 +149,30 @@ class LocalProviderAdapter(ProviderAdapter):
         gc.collect()
         return len(expired)
 
+    def get_loaded_models_info(
+        self, now_monotonic: float | None = None
+    ) -> list[dict[str, Any]]:
+        if not self._loaded_models:
+            return []
+        now = time.monotonic() if now_monotonic is None else now_monotonic
+        info: list[dict[str, Any]] = []
+        for key in self._loaded_models:
+            model_path, _, ctx_str = key.rpartition("::")
+            try:
+                ctx_len = int(ctx_str)
+            except ValueError:
+                ctx_len = 0
+            last_ts = self._last_used_at.get(key, now)
+            info.append(
+                {
+                    "key": key,
+                    "modelPath": model_path or key,
+                    "contextLength": ctx_len,
+                    "idleSeconds": round(max(0.0, now - last_ts), 1),
+                }
+            )
+        return info
+
     def _build_messages(self, req: ProviderChatRequest) -> list[dict[str, str]]:
         messages: list[dict[str, str]] = []
         if req.system_prompt:

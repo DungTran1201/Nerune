@@ -107,6 +107,10 @@ class RuntimeManager:
             except Exception:
                 pass
 
+        local_adapter = self._get_local_adapter()
+        info_fn = getattr(local_adapter, "get_loaded_models_info", None)
+        loaded_local = info_fn() if callable(info_fn) else []
+
         return {
             "status": (
                 "draining"
@@ -125,6 +129,7 @@ class RuntimeManager:
             "failedRequests": self._failed_requests,
             "rssMb": rss_mb,
             "cpuPercent": cpu_pct,
+            "loadedLocalModels": loaded_local,
         }
 
     async def serve(self) -> None:

@@ -8,6 +8,7 @@ import {
   LocalModelGateError,
   type LocalModelManagerService,
 } from "../services/local-model-manager.service.js";
+import type { LocalResourceMonitorService } from "../services/local-resource-monitor.service.js";
 import type { ModelUsageService } from "../services/model-usage.service.js";
 import type { ResourceSaverService } from "../services/resource-saver.service.js";
 import { createLogger } from "../services/logger.js";
@@ -33,6 +34,7 @@ export async function handleProvidersRoutes(
   modelServices?: {
     hardwareEvaluator: HardwareEvaluatorService;
     localModelManager: LocalModelManagerService;
+    localResourceMonitor?: LocalResourceMonitorService;
     modelUsageService?: ModelUsageService;
     resourceSaverService?: ResourceSaverService;
   },
@@ -317,6 +319,21 @@ export async function handleProvidersRoutes(
       forceRefresh,
     });
     sendJson(200, { hardwareReport }, rateHeaders);
+    return true;
+  }
+
+  if (method === "GET" && pathname === "/api/v1/models/local/telemetry") {
+    if (!modelServices?.localResourceMonitor) {
+      sendError(
+        503,
+        "local_resource_monitor_unavailable",
+        "Local resource monitor is not initialized",
+      );
+      return true;
+    }
+    const telemetry =
+      await modelServices.localResourceMonitor.collectSnapshot(runtime);
+    sendJson(200, telemetry, rateHeaders);
     return true;
   }
 

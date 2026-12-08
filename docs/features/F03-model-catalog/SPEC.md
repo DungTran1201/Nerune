@@ -32,6 +32,7 @@ F03 powers **Model Manager**, maintaining the catalog of supported cloud and loc
 - `chat.routes.ts` resolves the active `(provider, model)` config automatically, passes it through `ResourceSaverService` (`balanced` / `aggressive` / `off`), and forwards bounded parameters to `AIRuntimeGateway`.
 - **Resource Saver (`ADR-0019`)**: Replaces legacy client-side token/quota limits (`user_model_quotas` dropped in Migration `012`) with deterministic context optimization (history turn trimming, memory item budgeting, output/context clamping, attachment compaction) and idle GGUF model unloading (`localIdleUnloadSeconds`, `maxLocalThreads`, plus manual `POST /api/v1/models/resource-saver/unload-local`).
 - Real-time usage telemetry (`GET /api/v1/models/usage`) tracks token consumption and measured resource savings (`totalTokensSaved`, `turnsTrimmedCount`, `requestsOptimized`, `localModelsUnloaded`, `estimatedRamSavedMb`).
+- **Local Model Resource Monitor (`LocalModelResourceDashboard.vue`)**: Real-time polling endpoint (`GET /api/v1/models/local/telemetry`) surfaces live host RAM, Control Plane & Python Sidecar RSS, GPU/VRAM utilization (via `nvidia-smi` when CUDA is available or hardware capacity metadata), installed GGUF disk storage, a rolling utilization timeline chart, and active resident GGUF models with one-click RAM release.
 
 ## 5. Requirements & Acceptance Criteria
 - AC-01: Default curated models load immediately for both authenticated and Guest Preview sessions.

@@ -25,6 +25,7 @@ import {
   LocalModelGateError,
   LocalModelManagerService,
 } from "../electron/server/services/local-model-manager.service.js";
+import { LocalResourceMonitorService } from "../electron/server/services/local-resource-monitor.service.js";
 import { ResourceSaverService } from "../electron/server/services/resource-saver.service.js";
 import { RESOURCE_SAVER_PRESETS } from "@vrm/shared";
 import ConnectionsView from "../src/workspace/views/ConnectionsView.vue";
@@ -634,6 +635,120 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
       expect(balRes.parameters.contextLength).toBe(4096);
       expect(balRes.savedTokensEst).toBeGreaterThan(200);
       expect(svc.getRuntimeStats("usr_saver").turnsTrimmedCount).toBe(4);
+    });
+  });
+
+  describe("6. Local Model Real-Time Resource Telemetry & Dashboard", () => {
+    it("serves live RAM, GPU, storage, and sidecar telemetry on GET /api/v1/models/local/telemetry", async () => {
+      const evaluator = new HardwareEvaluatorService(tmpDir, async () =>
+        makeProbe(),
+      );
+      const localMgr = new LocalModelManagerService(
+        db,
+        tmpDir,
+        evaluator,
+        async () =>
+          makeSyntheticGgufResponse(new TextEncoder().encode("GGUF_TELEMETRY")),
+      );
+      await localMgr.startDownload("qwen3-0.6b");
+      await new Promise((r) => setTimeout(r, 60));
+
+      const monitor = new LocalResourceMonitorService(
+        evaluator,
+        localMgr,
+        tmpDir,
+        async () => ({
+          detected: true,
+          name: "NVIDIA GeForce RTX 4070",
+          backend: "cuda",
+          vramTotalMb: 12288,
+          vramUsedMb: 3420,
+          utilizationPct: 46,
+          temperatureC: 58,
+        }),
+      );
+
+      const srv = createServer({
+        db,
+        usePythonSidecar: false,
+        enableMemoryScheduler: false,
+        modelsDir: tmpDir,
+        hardwareEvaluator: evaluator,
+        localModelManager: localMgr,
+        localResourceMonitor: monitor,
+      });
+
+      await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+      const port = (srv.address() as { port: number }).port;
+      const base = `http://127.0.0.1:${port}`;
+
+      try {
+        const unauth = await fetch(`${base}/api/v1/models/local/telemetry`);
+        expect(unauth.status).toBe(401);
+
+        const reg = await fetch(`${base}/api/v1/auth/register`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: "lrd@example.com",
+            password: "Password123!",
+            displayName: "LRD Tester",
+          }),
+        });
+        const cookie =
+          (reg.headers.get("set-cookie") || "").split(";")[0] || "";
+
+        const res = await fetch(`${base}/api/v1/models/local/telemetry`, {
+          headers: { Cookie: cookie },
+        });
+        expect(res.status).toBe(200);
+        const snap = await res.json();
+        expect(snap.ram.totalMb).toBeGreaterThan(0);
+        expect(snap.ram.controlPlaneRssMb).toBeGreaterThan(0);
+        expect(snap.gpu.name).toBe("NVIDIA GeForce RTX 4070");
+        expect(snap.gpu.vramUsedMb).toBe(3420);
+        expect(snap.gpu.utilizationPct).toBe(46);
+        expect(snap.storage.readyModelsCount).toBe(1);
+        expect(snap.storage.modelsBytes).toBeGreaterThan(0);
+
+        const store = useAppStore();
+        store.state.isAuthenticated = true;
+        store.state.isGuest = false;
+        store.state.localResourceTelemetry = {
+          ...snap,
+          runtime: {
+            ...snap.runtime,
+            loadedLocalModels: [
+              {
+                key: "qwen3-0.6b::4096",
+                modelPath: "/tmp/models/Qwen3-0.6B-Q4_K_M.gguf",
+                contextLength: 4096,
+                idleSeconds: 12.5,
+              },
+            ],
+          },
+        };
+
+        const wrapper = mount(ConnectionsView);
+        expect(wrapper.find("#local-resource-dashboard").exists()).toBe(true);
+        expect(wrapper.find("#lrd-ram-card").exists()).toBe(true);
+        expect(wrapper.find("#lrd-gpu-card").text()).toContain("46%");
+        expect(wrapper.find("#lrd-gpu-card").text()).toContain(
+          "NVIDIA GeForce RTX 4070",
+        );
+        expect(wrapper.find("#lrd-storage-card").exists()).toBe(true);
+        expect(wrapper.find("#local-resource-sparkline").exists()).toBe(true);
+        expect(wrapper.find("#lrd-resident-strip").text()).toContain(
+          "Qwen3-0.6B-Q4_K_M.gguf",
+        );
+
+        await wrapper.find("#local-res-live-toggle").trigger("click");
+        expect(wrapper.find("#local-res-live-toggle").text()).toContain(
+          "PAUSED",
+        );
+      } finally {
+        await new Promise<void>((resolve) => srv.close(() => resolve()));
+      }
     });
   });
 });

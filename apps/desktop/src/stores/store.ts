@@ -28,6 +28,7 @@ import type {
   UsageTimeWindow,
   LocalModelId,
   LocalModelItem,
+  LocalResourceTelemetrySnapshot,
   HardwareEvaluationReport,
   UserMemoryProfileDTO,
   AgentMemoryPolicyDTO,
@@ -147,6 +148,8 @@ export interface AppState {
   modelUsageWindow: UsageTimeWindow;
   modelUsageLoading: boolean;
   modelUsageError: string | null;
+  localResourceTelemetry: LocalResourceTelemetrySnapshot | null;
+  localTelemetryLoading: boolean;
   // Agent Vision state (isolated from chat)
   visionModels: VisionModelCatalogItem[];
   visionActiveModelId: string | null;
@@ -436,6 +439,8 @@ const state = reactive<AppState>({
   modelUsageWindow: "24h",
   modelUsageLoading: false,
   modelUsageError: null,
+  localResourceTelemetry: null,
+  localTelemetryLoading: false,
   visionModels: CURATED_YOLO_VISION_MODELS.map((spec) => ({
     id: spec.id,
     displayName: spec.displayName,
@@ -2906,6 +2911,31 @@ export function useAppStore() {
     }
   }
 
+  async function fetchLocalResourceTelemetry(
+    silent = false,
+  ): Promise<LocalResourceTelemetrySnapshot | null> {
+    if (!state.isAuthenticated || state.isGuest) return null;
+    if (!silent) {
+      state.localTelemetryLoading = true;
+    }
+    try {
+      const res = (await apiRequest(
+        "/api/v1/models/local/telemetry",
+      )) as LocalResourceTelemetrySnapshot;
+      if (res && res.ram) {
+        state.localResourceTelemetry = res;
+        return res;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      if (!silent) {
+        state.localTelemetryLoading = false;
+      }
+    }
+  }
+
   let visionDownloadPollTimer: ReturnType<typeof setTimeout> | null = null;
 
   function scheduleVisionDownloadPoll() {
@@ -4086,6 +4116,7 @@ export function useAppStore() {
     testConnection,
     fetchModelManagerState,
     fetchModelUsageDashboard,
+    fetchLocalResourceTelemetry,
     updateResourceSaverConfig,
     unloadLocalModelsNow,
     evaluateHardware,

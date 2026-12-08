@@ -33,6 +33,7 @@ import { CodeSandboxService } from "./services/code-sandbox.service.js";
 import { ConversationService } from "./services/conversation.service.js";
 import { HardwareEvaluatorService } from "./services/hardware-evaluator.service.js";
 import { LocalModelManagerService } from "./services/local-model-manager.service.js";
+import { LocalResourceMonitorService } from "./services/local-resource-monitor.service.js";
 import { ModelUsageService } from "./services/model-usage.service.js";
 import { ResourceSaverService } from "./services/resource-saver.service.js";
 import { VisionEvaluationService } from "./services/vision-evaluation.service.js";
@@ -73,6 +74,7 @@ export interface ServerOptions {
   modelsDir?: string;
   hardwareEvaluator?: HardwareEvaluatorService;
   localModelManager?: LocalModelManagerService;
+  localResourceMonitor?: LocalResourceMonitorService;
   visionModelManager?: VisionModelManagerService;
 }
 
@@ -302,6 +304,13 @@ export function createManagedServer(
       options.db,
       resolvedModelsDir,
       hardwareEvaluator,
+    );
+  const localResourceMonitor =
+    options.localResourceMonitor ||
+    new LocalResourceMonitorService(
+      hardwareEvaluator,
+      localModelManager,
+      resolvedModelsDir,
     );
   const resourceSaverService = new ResourceSaverService();
   const modelUsageService = new ModelUsageService(
@@ -576,6 +585,7 @@ export function createManagedServer(
           {
             hardwareEvaluator,
             localModelManager,
+            localResourceMonitor,
             modelUsageService,
             resourceSaverService,
           },

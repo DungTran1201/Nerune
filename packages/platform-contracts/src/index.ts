@@ -488,6 +488,53 @@ export interface ModelManagerSnapshot {
   hardwareReport: HardwareEvaluationReport;
 }
 
+export interface LoadedLocalModelInfo {
+  key: string;
+  modelPath: string;
+  contextLength: number;
+  idleSeconds: number;
+}
+
+export interface LocalGpuLiveStats {
+  detected: boolean;
+  name: string;
+  backend: HardwareAccelerator;
+  vramTotalMb: number;
+  vramUsedMb: number | null;
+  utilizationPct: number | null;
+  temperatureC: number | null;
+}
+
+export interface LocalResourceTelemetrySnapshot {
+  timestamp: string;
+  ram: {
+    totalMb: number;
+    usedMb: number;
+    availableMb: number;
+    usedPct: number;
+    controlPlaneRssMb: number;
+    sidecarRssMb: number;
+  };
+  gpu: LocalGpuLiveStats;
+  storage: {
+    targetDir: string;
+    totalGb: number;
+    freeGb: number;
+    usedGb: number;
+    usedPct: number;
+    modelsBytes: number;
+    readyModelsCount: number;
+    totalModelsCount: number;
+  };
+  runtime: {
+    gateway: string;
+    sidecarStatus: string;
+    cpuPercent: number;
+    activeRequests: number;
+    loadedLocalModels: LoadedLocalModelInfo[];
+  };
+}
+
 export type UsageTimeWindow = "1h" | "24h" | "7d" | "30d";
 
 export type ModelUsageStatus =
@@ -771,6 +818,7 @@ export interface AIRuntimeHealthStatus {
   failedRequests?: number;
   rssMb?: number;
   cpuPercent?: number;
+  loadedLocalModels?: LoadedLocalModelInfo[];
   memoryMetrics?: import("./neural-memory.js").MemoryRuntimeMetrics;
 }
 
