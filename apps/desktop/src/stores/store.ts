@@ -2989,10 +2989,9 @@ export function useAppStore() {
   async function deleteVisionModel(modelId: string) {
     state.visionError = null;
     try {
-      await apiRequest(
-        `/api/v1/vision/models/${encodeURIComponent(modelId)}`,
-        { method: "DELETE" },
-      );
+      await apiRequest(`/api/v1/vision/models/${encodeURIComponent(modelId)}`, {
+        method: "DELETE",
+      });
       if (state.visionLoadedModelId === modelId) {
         state.visionLoadedModelId = null;
       }

@@ -56,7 +56,10 @@ export function configureSessionSecurity(): void {
 
   session.defaultSession.setPermissionRequestHandler(
     (webContents, permission, callback) => {
-      if (permission === "media" && isTrustedLocalAppOrigin(webContents.getURL())) {
+      if (
+        permission === "media" &&
+        isTrustedLocalAppOrigin(webContents.getURL())
+      ) {
         callback(true);
         return;
       }

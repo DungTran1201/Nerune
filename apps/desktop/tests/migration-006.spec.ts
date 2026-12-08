@@ -37,7 +37,9 @@ describe("P2 Migration 006 & Learning Queue Priority", () => {
         "SELECT version, name FROM schema_migrations ORDER BY version ASC",
       )
       .all() as Array<{ version: number; name: string }>;
-    expect(migRows.map((r) => r.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(migRows.map((r) => r.version)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+    ]);
 
     const tables = db
       .prepare(

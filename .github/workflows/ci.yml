@@ -81,7 +81,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python sidecar dependencies
-        run: python -m pip install -e ./services/ai-runtime
+        run: python -m pip install -e "./services/ai-runtime[vision]"
 
       - name: Install Node dependencies
         run: pnpm install --no-frozen-lockfile
@@ -102,7 +102,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python sidecar & test dependencies
-        run: python -m pip install -e "./services/ai-runtime[dev]"
+        run: python -m pip install -e "./services/ai-runtime[dev,vision]"
 
       - name: Run pytest suite
         run: python -m pytest services/ai-runtime/tests -v

@@ -836,7 +836,9 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
   ): Promise<VisionInferenceResult> {
     await this.ensureStarted();
     const id = input.requestId || `vinfer_${crypto.randomUUID()}`;
-    const raw = await this.rpcCall<Omit<VisionInferenceResult, "requestId" | "timestamp">>(
+    const raw = await this.rpcCall<
+      Omit<VisionInferenceResult, "requestId" | "timestamp">
+    >(
       "vision_infer_frame",
       "vision_infer_result",
       id,

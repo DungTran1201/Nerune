@@ -36,6 +36,13 @@ diagrams:
     status: verified
     owner: ai-engineer
     path: diagrams/ai-runtime/D-AI-005-model-manager-and-local-fallback.md
+  - id: D-AI-006
+    title: "Agent Vision Real-Time YOLO ONNX Pipeline & Single-Residency Memory Control"
+    domain: ai-runtime
+    type: sequence
+    status: approved
+    owner: ai-engineer
+    path: diagrams/ai-runtime/D-AI-006-agent-vision-yolo-pipeline.md
   - id: D-COM-001
     title: "Companion Agent Profile Lifecycle"
     domain: companion

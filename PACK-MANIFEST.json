@@ -5,9 +5,9 @@
   "core_roles": 8,
   "specialist_roles": 8,
   "agent_profiles": 16,
-  "rule_count": 13,
+  "rule_count": 14,
   "skill_count": 19,
-  "workflow_count": 9,
+  "workflow_count": 10,
   "notes": [
     "Standardized P03 multi-agent governance structure (8 Core Roles + 8 Specialist Roles)",
     "Categorized domain rules under global/, frontend/, backend/, ai/, data/, security/, quality/",
