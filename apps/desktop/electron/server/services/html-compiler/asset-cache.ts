@@ -403,6 +403,9 @@ export async function resolveLocalThreeSubpath(
   } else if (rel.includes("/examples/jsm/")) {
     const idx = rel.indexOf("/examples/jsm/");
     rel = rel.slice(idx + 1);
+  } else if (rel.includes("/examples/js/")) {
+    const idx = rel.indexOf("/examples/js/");
+    rel = `examples/jsm/${rel.slice(idx + "/examples/js/".length)}`;
   } else if (rel.includes("/build/")) {
     const idx = rel.indexOf("/build/");
     rel = rel.slice(idx + 1);

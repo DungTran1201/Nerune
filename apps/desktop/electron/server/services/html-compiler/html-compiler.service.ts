@@ -22,6 +22,7 @@ import {
 import {
   HTML_LIBRARY_REGISTRY,
   inferPkgNameFromUrl,
+  normalizeThreeAddonSubpath,
   resolveBareSpecifierToCdnUrl,
 } from "./library-registry.js";
 import { detectMissingLocalImports } from "./local-import-detector.js";
@@ -243,7 +244,8 @@ function upgradeInlineThreeScriptsToModule(
   html: string,
   threeModuleLocalUrl: string,
 ): string {
-  return html.replace(
+  // 1. Upgrade classic inline <script> blocks referencing THREE to <script type="module">
+  let updated = html.replace(
     /<script(?![^>]*\bsrc\s*=)(?![^>]*\btype\s*=)([^>]*)>([\s\S]*?)<\/script>/gi,
     (full, attrs: string, body: string) => {
       if (!/\bTHREE\b/.test(body)) return full;
@@ -262,9 +264,58 @@ function upgradeInlineThreeScriptsToModule(
               )
               .join("\n")}`
           : "";
-      return `<script type="module"${attrs}>\nimport * as THREE from "${threeModuleLocalUrl}";\nwindow.THREE = THREE;\n${body}${exportsSuffix}\n</script>`;
+      return `<script type="module"${attrs}>\nimport * as _YcwThreeNS from "${threeModuleLocalUrl}";\nconst THREE = Object.assign({}, _YcwThreeNS, window.THREE || {});\nwindow.THREE = THREE;\n${body}${exportsSuffix}\n</script>`;
     },
   );
+
+  // 2. Ensure <script type="module"> blocks referencing THREE without importing/declaring it still get THREE
+  updated = updated.replace(
+    /<script\b([^>]*\btype\s*=\s*(['"])module\2[^>]*)>([\s\S]*?)<\/script>/gi,
+    (full, attrs: string, _q: string, body: string) => {
+      if (!/\bTHREE\b/.test(body)) return full;
+      const alreadyBound =
+        /\b(?:import\s+[^;]*?\bTHREE\b|(?:const|let|var|function|class)\s+THREE\b)/.test(
+          body,
+        );
+      if (alreadyBound) {
+        if (!/\bwindow\.THREE\s*=/.test(body)) {
+          return `<script${attrs}>\n${body}\nwindow.THREE = window.THREE || THREE;\n</script>`;
+        }
+        return full;
+      }
+      return `<script${attrs}>\nimport * as _YcwThreeNS from "${threeModuleLocalUrl}";\nconst THREE = Object.assign({}, _YcwThreeNS, window.THREE || {});\nwindow.THREE = THREE;\n${body}\n</script>`;
+    },
+  );
+
+  return updated;
+}
+
+function mergeOrInjectImportMap(
+  html: string,
+  newEntries: Record<string, string>,
+): string {
+  const existingRe =
+    /<script\b[^>]*\btype\s*=\s*(['"])importmap\1[^>]*>([\s\S]*?)<\/script>/i;
+  const match = html.match(existingRe);
+  if (match && match[2] !== undefined) {
+    try {
+      const parsed = JSON.parse(match[2]) as {
+        imports?: Record<string, string>;
+      };
+      const merged = {
+        ...parsed,
+        imports: { ...(parsed.imports || {}), ...newEntries },
+      };
+      return html.replace(
+        match[0],
+        `<script type="importmap">\n${JSON.stringify(merged, null, 2)}\n</script>`,
+      );
+    } catch {
+      // Fall through to injecting a fresh importmap
+    }
+  }
+  const mapScript = `<script type="importmap">\n${JSON.stringify({ imports: newEntries }, null, 2)}\n</script>`;
+  return injectIntoHeadOrTop(html, mapScript);
 }
 
 export interface ResolveHtmlAssetsOptions {
@@ -489,10 +540,11 @@ export async function resolveAndRewriteHtmlAssets(
 
   let html = rawHtml;
   const classicScriptsNeedingGlobalThree: string[] = [];
-  const hasLegacyThreeUmdAddons =
-    /<script\b[^>]*\bsrc\s*=\s*['"][^'"]*three[^'"]*\/examples\/js\/[^'"]*['"]/i.test(
-      html,
-    );
+  const upgradedThreeAddonModules: Array<{ tag: string; localPath: string }> =
+    [];
+  let resolvedThreeModuleUrl: string | null = null;
+
+  const hasUpgradedLegacyThreeAddon = /three[^/]*\/examples\/js\//i.test(html);
 
   // Pass 1: External <script src="https://...">
   const scriptSrcRe =
@@ -501,9 +553,20 @@ export async function resolveAndRewriteHtmlAssets(
     const fullTag = m[0];
     const url = m[3]!;
     const pkgHint = inferPkgNameFromUrl(url);
-    const upgradedEsmUrl = !hasLegacyThreeUmdAddons
-      ? upgradeDeprecatedThreeUmdUrl(url)
-      : null;
+    const isCoreThreeUrl =
+      /\/build\/three(?:\.min|\.module)?\.js(?:$|\?)/i.test(url) ||
+      /\/three(?:\.min)?\.js(?:$|\?)/i.test(url);
+    const isLegacyThreeAddonUrl =
+      /three[^/]*\/examples\/js\//i.test(url) && isThreeCdnUrl(url);
+    const upgradedCore = upgradeDeprecatedThreeUmdUrl(url);
+    const upgradedEsmUrl =
+      isCoreThreeUrl && hasUpgradedLegacyThreeAddon && upgradedCore
+        ? "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+        : upgradedCore
+          ? upgradedCore
+          : isLegacyThreeAddonUrl
+            ? `https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/${url.split(/\/examples\/js\//i)[1]}`
+            : null;
     const effectiveUrl = upgradedEsmUrl || url;
     try {
       const resolved = await resolveExternalOrLocalModule(
@@ -511,12 +574,28 @@ export async function resolveAndRewriteHtmlAssets(
         pkgHint,
         0,
       );
-      if (resolved.isLocalEsmFallback || upgradedEsmUrl) {
+      if (
+        isCoreThreeUrl &&
+        (resolved.isLocalEsmFallback ||
+          upgradedEsmUrl ||
+          /three\.module\.js/i.test(effectiveUrl))
+      ) {
+        resolvedThreeModuleUrl = resolved.localPath;
+      }
+      if (isCoreThreeUrl && (resolved.isLocalEsmFallback || upgradedEsmUrl)) {
         classicScriptsNeedingGlobalThree.push(resolved.localPath);
         html = html.replace(
           fullTag,
           `<!-- upgraded ${pkgHint} to ES module -->`,
         );
+      } else if (
+        !isCoreThreeUrl &&
+        (resolved.isLocalEsmFallback || isLegacyThreeAddonUrl)
+      ) {
+        upgradedThreeAddonModules.push({
+          tag: fullTag,
+          localPath: resolved.localPath,
+        });
       } else {
         const cleanedTag = fullTag
           .replace(url, resolved.localPath)
@@ -585,7 +664,10 @@ export async function resolveAndRewriteHtmlAssets(
           if (specKey.endsWith("/") && targetVal.endsWith("/")) {
             for (const usedSpec of importedSpecifiers) {
               if (usedSpec.startsWith(specKey)) {
-                const sub = usedSpec.slice(specKey.length);
+                const rawSub = usedSpec.slice(specKey.length);
+                const sub = specKey.startsWith("three/")
+                  ? normalizeThreeAddonSubpath(rawSub)
+                  : rawSub;
                 const concreteUrl = `${targetVal}${sub}`;
                 try {
                   const res = await resolveExternalOrLocalModule(
@@ -611,6 +693,9 @@ export async function resolveAndRewriteHtmlAssets(
               );
               nextImports[specKey] = res.localPath;
               resolvedImportMapEntries[specKey] = res.localPath;
+              if (specKey === "three") {
+                resolvedThreeModuleUrl = res.localPath;
+              }
             } catch (err: any) {
               warnings.push(
                 `Failed importmap entry ${specKey}: ${err?.message || "error"}`,
@@ -650,6 +735,12 @@ export async function resolveAndRewriteHtmlAssets(
           body = body
             .split(sm[0])
             .join(`${sm[1]}${sm[2]}${res.localPath}${sm[2]}`);
+          if (
+            /\/three(?:\.module)?\.js(?:$|\?)/i.test(spec) ||
+            /^https:\/\/esm\.sh\/three(?:@|$)/i.test(spec)
+          ) {
+            resolvedThreeModuleUrl = res.localPath;
+          }
         } catch (err: any) {
           warnings.push(
             `Failed module import ${spec}: ${err?.message || "error"}`,
@@ -668,6 +759,25 @@ export async function resolveAndRewriteHtmlAssets(
         );
         if (mapped) {
           bareImportsToMap.set(spec, mapped);
+          if (spec === "three") {
+            resolvedThreeModuleUrl = mapped;
+          } else if (
+            spec.startsWith("three/") &&
+            !resolvedImportMapEntries["three"] &&
+            !bareImportsToMap.has("three")
+          ) {
+            // Addons like `three/addons/controls/OrbitControls.js` internally `import ... from "three"`
+            const coreMapped = await resolveBareModule(
+              "three",
+              resolveExternalOrLocalModule,
+              storeBytesInSession,
+              options.existingAssets,
+            );
+            if (coreMapped) {
+              bareImportsToMap.set("three", coreMapped);
+              resolvedThreeModuleUrl = resolvedThreeModuleUrl || coreMapped;
+            }
+          }
         }
       }
     }
@@ -676,16 +786,31 @@ export async function resolveAndRewriteHtmlAssets(
 
   if (bareImportsToMap.size > 0) {
     const mapEntries = Object.fromEntries(bareImportsToMap.entries());
-    const mapScript = `<script type="importmap">\n${JSON.stringify({ imports: mapEntries }, null, 2)}\n</script>`;
-    html = injectIntoHeadOrTop(html, mapScript);
+    html = mergeOrInjectImportMap(html, mapEntries);
   }
 
-  // Pass 5: Upgrade classic THREE inline scripts or inject implicit global libraries
-  if (classicScriptsNeedingGlobalThree.length > 0) {
-    html = upgradeInlineThreeScriptsToModule(
-      html,
-      classicScriptsNeedingGlobalThree[0]!,
-    );
+  // Pass 5: Ensure inline classic/module scripts referencing THREE have access even when loaded via ESM/importmap
+  const effectiveThreeModuleUrl =
+    classicScriptsNeedingGlobalThree[0] || resolvedThreeModuleUrl;
+  if (upgradedThreeAddonModules.length > 0) {
+    for (const addon of upgradedThreeAddonModules) {
+      const threeBind = effectiveThreeModuleUrl
+        ? `import * as _ThreeCore from "${effectiveThreeModuleUrl}";\n`
+        : "";
+      const threeBase = effectiveThreeModuleUrl
+        ? "_ThreeCore"
+        : "(window.THREE || {})";
+      html = html.replace(
+        addon.tag,
+        `<script type="module">\n${threeBind}import * as _AddonMod from "${addon.localPath}";\nwindow.THREE = Object.assign({}, ${threeBase}, window.THREE || {}, _AddonMod);\n</script>`,
+      );
+    }
+    if (effectiveThreeModuleUrl) {
+      html = mergeOrInjectImportMap(html, { three: effectiveThreeModuleUrl });
+    }
+  }
+  if (effectiveThreeModuleUrl) {
+    html = upgradeInlineThreeScriptsToModule(html, effectiveThreeModuleUrl);
   } else {
     for (const desc of HTML_LIBRARY_REGISTRY) {
       if (!desc.globalPattern || !desc.umdUrl) continue;

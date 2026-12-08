@@ -197,6 +197,58 @@ export const HTML_LIBRARY_REGISTRY: readonly HtmlLibraryDescriptor[] = [
 
 const BARE_SPECIFIER_RE = /^[a-zA-Z@][a-zA-Z0-9._/-]{0,120}$/;
 
+export const THREE_ADDON_ALIASES: Record<string, string> = {
+  OrbitControls: "controls/OrbitControls.js",
+  "OrbitControls.js": "controls/OrbitControls.js",
+  TrackballControls: "controls/TrackballControls.js",
+  "TrackballControls.js": "controls/TrackballControls.js",
+  FlyControls: "controls/FlyControls.js",
+  "FlyControls.js": "controls/FlyControls.js",
+  PointerLockControls: "controls/PointerLockControls.js",
+  "PointerLockControls.js": "controls/PointerLockControls.js",
+  TransformControls: "controls/TransformControls.js",
+  "TransformControls.js": "controls/TransformControls.js",
+  GLTFLoader: "loaders/GLTFLoader.js",
+  "GLTFLoader.js": "loaders/GLTFLoader.js",
+  OBJLoader: "loaders/OBJLoader.js",
+  "OBJLoader.js": "loaders/OBJLoader.js",
+  FBXLoader: "loaders/FBXLoader.js",
+  "FBXLoader.js": "loaders/FBXLoader.js",
+  RGBELoader: "loaders/RGBELoader.js",
+  "RGBELoader.js": "loaders/RGBELoader.js",
+  FontLoader: "loaders/FontLoader.js",
+  "FontLoader.js": "loaders/FontLoader.js",
+  TextGeometry: "geometries/TextGeometry.js",
+  "TextGeometry.js": "geometries/TextGeometry.js",
+  EffectComposer: "postprocessing/EffectComposer.js",
+  "EffectComposer.js": "postprocessing/EffectComposer.js",
+  RenderPass: "postprocessing/RenderPass.js",
+  "RenderPass.js": "postprocessing/RenderPass.js",
+  UnrealBloomPass: "postprocessing/UnrealBloomPass.js",
+  "UnrealBloomPass.js": "postprocessing/UnrealBloomPass.js",
+  CSS2DRenderer: "renderers/CSS2DRenderer.js",
+  "CSS2DRenderer.js": "renderers/CSS2DRenderer.js",
+  CSS3DRenderer: "renderers/CSS3DRenderer.js",
+  "CSS3DRenderer.js": "renderers/CSS3DRenderer.js",
+  RoomEnvironment: "environments/RoomEnvironment.js",
+  "RoomEnvironment.js": "environments/RoomEnvironment.js",
+};
+
+export function normalizeThreeAddonSubpath(subpath: string): string {
+  const cleaned = subpath.replace(/^\/+/, "");
+  if (THREE_ADDON_ALIASES[cleaned]) {
+    return THREE_ADDON_ALIASES[cleaned]!;
+  }
+  const baseName = cleaned.split("/").pop() || cleaned;
+  if (!cleaned.includes("/") && THREE_ADDON_ALIASES[baseName]) {
+    return THREE_ADDON_ALIASES[baseName]!;
+  }
+  if (!/\.[a-z0-9]+$/i.test(cleaned)) {
+    return `${cleaned}.js`;
+  }
+  return cleaned;
+}
+
 /**
  * Resolves a bare ES module specifier (e.g. "three", "three/addons/controls/OrbitControls.js",
  * "chart.js", "gsap") to an authoritative HTTPS CDN module URL.
@@ -217,15 +269,22 @@ export function resolveBareSpecifierToCdnUrl(specifier: string): {
     };
   }
   if (trimmed.startsWith("three/addons/")) {
+    const sub = normalizeThreeAddonSubpath(
+      trimmed.slice("three/addons/".length),
+    );
     return {
       pkgName: trimmed,
-      url: `https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/${trimmed.slice("three/addons/".length)}`,
+      url: `https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/${sub}`,
     };
   }
   if (trimmed.startsWith("three/examples/jsm/")) {
+    let sub = trimmed.slice("three/".length);
+    if (!/\.[a-z0-9]+$/i.test(sub)) {
+      sub = `${sub}.js`;
+    }
     return {
       pkgName: trimmed,
-      url: `https://cdn.jsdelivr.net/npm/three@0.170.0/${trimmed.slice("three/".length)}`,
+      url: `https://cdn.jsdelivr.net/npm/three@0.170.0/${sub}`,
     };
   }
 

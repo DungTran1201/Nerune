@@ -445,7 +445,7 @@ describe("Compilation Sessions, Ephemeral Package Resolution & Auto-Cleanup", ()
         expect(servedHtml).toContain(
           `/api/v1/code/sessions/${preview.sessionId}/assets/`,
         );
-        expect(servedHtml).toContain('import * as THREE from "');
+        expect(servedHtml).toContain('import * as _YcwThreeNS from "');
         expect(servedHtml).toContain("window.THREE = THREE");
 
         // Extract asset key and verify getSessionAsset reads it from disk
@@ -497,10 +497,94 @@ describe("Compilation Sessions, Ephemeral Package Resolution & Auto-Cleanup", ()
         ]);
         const servedHtml = sandbox.getPreviewHtml(preview.previewId)!;
         expect(servedHtml).not.toContain("three.min.js");
-        expect(servedHtml).toContain('import * as THREE from "');
+        expect(servedHtml).toContain('import * as _YcwThreeNS from "');
+        expect(servedHtml).toContain("window.THREE = THREE");
         expect(servedHtml).toContain("window.rotateCamera = rotateCamera");
         expect(servedHtml).toContain('addEventListener("pointerdown"');
         expect(servedHtml).toContain('type: "interaction"');
+      } finally {
+        await sandbox.dispose();
+      }
+    });
+
+    it("binds THREE across mixed module/classic scripts, bare addon aliases without explicit three import, and legacy examples/js addons", async () => {
+      const requestedUrls: string[] = [];
+      const sandbox = new CodeSandboxService({
+        sessionsRootDir: path.join(tmpRoot, "sessions_mixed_three"),
+        cacheRootDir: path.join(tmpRoot, "cache_mixed_three"),
+        externalAssetFetcher: async (url) => {
+          requestedUrls.push(url);
+          if (url.includes("OrbitControls")) {
+            return {
+              bytes: Buffer.from(
+                'import { Controls } from "three"; export class OrbitControls extends Controls {}',
+                "utf8",
+              ),
+              contentType: "application/javascript; charset=utf-8",
+              finalUrl: url,
+            };
+          }
+          return {
+            bytes: Buffer.from(
+              "export class Scene {} export class Controls {}",
+              "utf8",
+            ),
+            contentType: "application/javascript; charset=utf-8",
+            finalUrl: url,
+          };
+        },
+      });
+
+      try {
+        // Case A: bare addon alias without explicit `import * as THREE from 'three'`
+        const htmlA = `<!DOCTYPE html><html><head></head><body>
+          <script type="module">
+            import { OrbitControls } from "three/addons/OrbitControls";
+            const s = new THREE.Scene();
+            console.log(s, OrbitControls);
+          </script>
+        </body></html>`;
+        const prevA = await sandbox.createPreview("u1", "html", htmlA);
+        const servedA = sandbox.getPreviewHtml(prevA.previewId)!;
+        expect(prevA.resolvedPackages.map((p) => p.name)).toEqual(
+          expect.arrayContaining(["three/addons/OrbitControls", "three"]),
+        );
+        expect(servedA).toContain('"three":');
+        expect(servedA).toContain("const THREE = Object.assign");
+        expect(requestedUrls).toContain(
+          "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js",
+        );
+
+        // Case B: module imports three + second classic <script> uses THREE
+        const htmlB = `<!DOCTYPE html><html><head></head><body>
+          <script type="module">
+            import * as THREE from "three";
+            console.log(THREE.Scene);
+          </script>
+          <script>
+            const s2 = new THREE.Scene();
+          </script>
+        </body></html>`;
+        const prevB = await sandbox.createPreview("u1", "html", htmlB);
+        const servedB = sandbox.getPreviewHtml(prevB.previewId)!;
+        expect(servedB).toContain("window.THREE = window.THREE || THREE");
+        expect(servedB).toContain("const THREE = Object.assign");
+
+        // Case C: legacy three@0.153.0/build/three.min.js + examples/js/controls/OrbitControls.js aligned to 0.170.0 ESM
+        const htmlC = `<!DOCTYPE html><html><head></head><body>
+          <script src="https://cdn.jsdelivr.net/npm/three@0.153.0/build/three.min.js"></script>
+          <script src="https://cdn.jsdelivr.net/npm/three@0.153.0/examples/js/controls/OrbitControls.js"></script>
+          <script>
+            const c = new THREE.OrbitControls();
+          </script>
+        </body></html>`;
+        const prevC = await sandbox.createPreview("u1", "html", htmlC);
+        const servedC = sandbox.getPreviewHtml(prevC.previewId)!;
+        expect(servedC).not.toContain("three.min.js");
+        expect(servedC).toContain("Object.assign({}, _ThreeCore");
+        expect(requestedUrls).toContain(
+          "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        );
       } finally {
         await sandbox.dispose();
       }
