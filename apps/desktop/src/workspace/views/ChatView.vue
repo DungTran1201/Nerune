@@ -40,10 +40,77 @@ let lastAutoOpenedMsgId: string | null = null;
 
 // --- Chat Panel Layout, Module Order & Edge Resize State ---
 const layoutPrefs = ref<ChatLayoutPreferences>(loadChatLayoutPrefs());
+const panesStageRef = ref<HTMLDivElement | null>(null);
+const stageWidthPx = ref<number>(
+  typeof window !== "undefined" && window.innerWidth > 0
+    ? window.innerWidth
+    : 1280,
+);
+const isSandboxExpanded = ref(false);
 const activeResizeTarget = ref<"sidebar" | "sandbox" | null>(null);
 let resizeStartX = 0;
 let resizeStartWidth = 0;
 let resizeDirection = 1;
+let stageResizeObserver: ResizeObserver | null = null;
+
+function measureStageWidth(): void {
+  const measured = panesStageRef.value?.clientWidth || 0;
+  stageWidthPx.value =
+    measured > 0
+      ? measured
+      : typeof window !== "undefined" && window.innerWidth > 0
+        ? window.innerWidth
+        : 1280;
+}
+
+const availableDockedSandboxWidth = computed(() => {
+  const sidebarOccupied = store.state.conversationSidebarOpen
+    ? layoutPrefs.value.sidebarWidth
+    : 0;
+  const chatMin = 260;
+  return Math.max(280, stageWidthPx.value - sidebarOccupied - chatMin);
+});
+
+const effectiveSandboxWidth = computed(() => {
+  if (isSandboxExpanded.value) {
+    return clampSandboxWidth(
+      Math.max(
+        layoutPrefs.value.sandboxWidth,
+        Math.round(stageWidthPx.value * 0.88),
+      ),
+    );
+  }
+  return clampSandboxWidth(layoutPrefs.value.sandboxWidth);
+});
+
+const isSandboxOverlay = computed(() => {
+  if (activeCodeArtifact.value === null) return false;
+  return (
+    isSandboxExpanded.value ||
+    effectiveSandboxWidth.value > availableDockedSandboxWidth.value
+  );
+});
+
+const sandboxOverlayAnchor = computed<"left" | "right">(() => {
+  const idx = moduleOrderIndex("sandbox");
+  if (idx === 0) return "left";
+  if (idx === 1 && !isSandboxExpanded.value && moduleOrderIndex("chat") === 2) {
+    return "left";
+  }
+  return "right";
+});
+
+const sandboxOverlayOffsetPx = computed(() => {
+  const idx = moduleOrderIndex("sandbox");
+  if (idx !== 1 || isSandboxExpanded.value) return 0;
+  return store.state.conversationSidebarOpen
+    ? layoutPrefs.value.sidebarWidth
+    : 0;
+});
+
+function toggleSandboxExpand(): void {
+  isSandboxExpanded.value = !isSandboxExpanded.value;
+}
 
 const effectiveModuleOrder = computed(() =>
   computeEffectiveModuleOrder(
@@ -130,6 +197,10 @@ function startSidebarResize(event: MouseEvent): void {
 
 function startSandboxResize(event: MouseEvent, side: "left" | "right"): void {
   stopActiveResize();
+  if (isSandboxExpanded.value) {
+    layoutPrefs.value.sandboxWidth = effectiveSandboxWidth.value;
+    isSandboxExpanded.value = false;
+  }
   activeResizeTarget.value = "sandbox";
   resizeStartX = event.clientX;
   resizeStartWidth = layoutPrefs.value.sandboxWidth;
@@ -443,14 +514,30 @@ function handleGlobalKeydown(event: KeyboardEvent) {
 onMounted(() => {
   document.addEventListener("click", handleClickOutside);
   document.addEventListener("keydown", handleGlobalKeydown);
+  measureStageWidth();
+  if (typeof window !== "undefined") {
+    window.addEventListener("resize", measureStageWidth);
+  }
+  if (typeof ResizeObserver !== "undefined" && panesStageRef.value) {
+    stageResizeObserver = new ResizeObserver(() => measureStageWidth());
+    stageResizeObserver.observe(panesStageRef.value);
+  }
 });
 
 onUnmounted(() => {
   stopActiveResize();
   document.removeEventListener("click", handleClickOutside);
   document.removeEventListener("keydown", handleGlobalKeydown);
+  if (typeof window !== "undefined") {
+    window.removeEventListener("resize", measureStageWidth);
+  }
+  if (stageResizeObserver) {
+    stageResizeObserver.disconnect();
+    stageResizeObserver = null;
+  }
   activeCodeArtifact.value = null;
   activeCodeOwnerMsgId.value = null;
+  isSandboxExpanded.value = false;
   dismissedAutoMessageIds.clear();
 });
 
@@ -581,6 +668,7 @@ function closeCodePane() {
   }
   activeCodeArtifact.value = null;
   activeCodeOwnerMsgId.value = null;
+  isSandboxExpanded.value = false;
 }
 
 function toggleCodePane() {
@@ -763,7 +851,7 @@ watch(
     </header>
 
     <!-- 3-Module Reorderable & Horizontally Resizable Stage -->
-    <div class="chat-panes-stage">
+    <div ref="panesStageRef" class="chat-panes-stage">
       <!-- Module 1: Conversation Manager Sidebar (with Bottom Display Settings) -->
       <ChatConversationSidebar
         :conversations="store.state.conversations"
@@ -1469,14 +1557,20 @@ watch(
         :artifact="activeCodeArtifact"
         :authenticated="store.state.isAuthenticated && !store.state.isGuest"
         :conversation-id="store.state.activeConversationId || ''"
-        :width-px="layoutPrefs.sandboxWidth"
+        :width-px="effectiveSandboxWidth"
         :resizer-side="sandboxResizerSide"
         :module-order-index="moduleOrderIndex('sandbox')"
         :is-centered="isSandboxCentered"
+        :is-overlay="isSandboxOverlay"
+        :overlay-anchor="sandboxOverlayAnchor"
+        :overlay-offset-px="sandboxOverlayOffsetPx"
+        :is-expanded="isSandboxExpanded"
         @close="closeCodePane"
+        @toggle-expand="toggleSandboxExpand"
         @resize-start="startSandboxResize"
         @resize-reset="
-          updateLayoutPrefs({ sandboxWidth: SANDBOX_DEFAULT_WIDTH })
+          isSandboxExpanded = false;
+          updateLayoutPrefs({ sandboxWidth: SANDBOX_DEFAULT_WIDTH });
         "
         @resize-step="stepSandboxWidth"
       />

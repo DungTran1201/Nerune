@@ -17,7 +17,7 @@ export const SIDEBAR_MAX_WIDTH = 440;
 export const SIDEBAR_DEFAULT_WIDTH = 248;
 
 export const SANDBOX_MIN_WIDTH = 280;
-export const SANDBOX_MAX_WIDTH = 760;
+export const SANDBOX_MAX_WIDTH = 1400;
 export const SANDBOX_DEFAULT_WIDTH = 420;
 
 export const DEFAULT_CHAT_MODULE_ORDER: readonly ChatModuleId[] = [

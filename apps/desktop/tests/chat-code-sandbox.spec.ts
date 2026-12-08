@@ -510,7 +510,8 @@ describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget",
       expect(clampSidebarWidth(50)).toBe(200);
       expect(clampSidebarWidth(900)).toBe(440);
       expect(clampSandboxWidth(120)).toBe(280);
-      expect(clampSandboxWidth(1400)).toBe(760);
+      expect(clampSandboxWidth(1100)).toBe(1100);
+      expect(clampSandboxWidth(2000)).toBe(1400);
     });
 
     it("renders unified header above all modules, supports bottom Display Studio customization, auto-center code, and horizontal edge drag-resize", async () => {
@@ -644,6 +645,35 @@ describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget",
         (wrapper.find("#chat-code-sandbox-pane").element as HTMLElement).style
           .width,
       ).toBe("520px");
+      expect(wrapper.find("#chat-code-sandbox-pane").classes()).toContain(
+        "is-overlay",
+      );
+
+      // Dragging wider past old 760px cap works smoothly (e.g. +400px -> 920px)
+      await sandboxResizer.trigger("mousedown", { clientX: 600 });
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 200 }));
+      window.dispatchEvent(new MouseEvent("mouseup"));
+      await nextTick();
+      expect(
+        (wrapper.find("#chat-code-sandbox-pane").element as HTMLElement).style
+          .width,
+      ).toBe("920px");
+
+      // Expand / Dock button toggles overlay expansion cleanly
+      await wrapper
+        .find("#chat-code-sandbox-pane #code-pane-expand-btn")
+        .trigger("click");
+      await nextTick();
+      expect(wrapper.find("#chat-code-sandbox-pane").classes()).toContain(
+        "is-expanded",
+      );
+      await wrapper
+        .find("#chat-code-sandbox-pane #code-pane-expand-btn")
+        .trigger("click");
+      await nextTick();
+      expect(wrapper.find("#chat-code-sandbox-pane").classes()).not.toContain(
+        "is-expanded",
+      );
     });
 
     it("executes Vietnamese UTF-8 Python programs without surrogate UnicodeEncodeError", async () => {

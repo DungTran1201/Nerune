@@ -35,6 +35,10 @@ const props = withDefaults(
     resizerSide?: "left" | "right" | "both";
     moduleOrderIndex?: number;
     isCentered?: boolean;
+    isOverlay?: boolean;
+    overlayAnchor?: "left" | "right";
+    overlayOffsetPx?: number;
+    isExpanded?: boolean;
   }>(),
   {
     conversationId: "",
@@ -42,15 +46,35 @@ const props = withDefaults(
     resizerSide: "left",
     moduleOrderIndex: 2,
     isCentered: false,
+    isOverlay: false,
+    overlayAnchor: "right",
+    overlayOffsetPx: 0,
+    isExpanded: false,
   },
 );
 
 const emit = defineEmits<{
   (e: "close"): void;
+  (e: "toggle-expand"): void;
   (e: "resize-start", event: MouseEvent, side: "left" | "right"): void;
   (e: "resize-reset"): void;
   (e: "resize-step", deltaPx: number): void;
 }>();
+
+const paneInlineStyle = computed(() => {
+  const base: Record<string, string | number> = {
+    width: `${props.widthPx}px`,
+    order: props.moduleOrderIndex,
+  };
+  if (props.isOverlay) {
+    if (props.overlayAnchor === "left") {
+      base.left = `${props.overlayOffsetPx}px`;
+    } else {
+      base.right = `${props.overlayOffsetPx}px`;
+    }
+  }
+  return base;
+});
 
 function handleResizerKeydown(
   event: KeyboardEvent,
@@ -418,11 +442,12 @@ onBeforeUnmount(() => {
     :class="{
       'is-centered': isCentered,
       'resizer-right': resizerSide === 'right',
+      'is-overlay': isOverlay,
+      'is-expanded': isExpanded,
+      'anchor-left': isOverlay && overlayAnchor === 'left',
+      'anchor-right': isOverlay && overlayAnchor === 'right',
     }"
-    :style="{
-      width: `${widthPx}px`,
-      order: moduleOrderIndex,
-    }"
+    :style="paneInlineStyle"
     aria-label="Code Artifact & Live Runner"
   >
     <div
@@ -563,6 +588,23 @@ onBeforeUnmount(() => {
           >
             <AppIcon :name="copied ? 'check' : 'copy'" size="12" />
             <span>{{ copied ? "Copied" : "Copy" }}</span>
+          </button>
+
+          <button
+            id="code-pane-expand-btn"
+            type="button"
+            class="pane-btn"
+            :class="{ 'is-active': isExpanded || isOverlay }"
+            :title="
+              isExpanded
+                ? 'Restore docked width'
+                : 'Expand compiler over adjacent chat pane'
+            "
+            :aria-pressed="isExpanded"
+            @click="emit('toggle-expand')"
+          >
+            <AppIcon :name="isExpanded ? 'minimize' : 'maximize'" size="12" />
+            <span>{{ isExpanded ? "Dock" : "Expand" }}</span>
           </button>
 
           <button
@@ -823,7 +865,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .chat-code-pane {
   position: relative;
-  max-width: 72vw;
+  max-width: calc(100% - 12px);
   flex-shrink: 0;
   height: 100%;
   display: flex;
@@ -834,6 +876,29 @@ onBeforeUnmount(() => {
   border-left: 1px solid var(--liquid-glass-border);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-shadow-sm);
+}
+
+.chat-code-pane.is-overlay {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 45;
+  max-width: calc(100% - 8px);
+  box-shadow: -14px 0 36px rgba(0, 0, 0, 0.28);
+}
+
+.chat-code-pane.is-overlay.anchor-left {
+  box-shadow: 14px 0 36px rgba(0, 0, 0, 0.28);
+}
+
+.chat-code-pane.is-expanded {
+  max-width: 100%;
+}
+
+.pane-btn.is-active {
+  background: var(--btn-info-bg);
+  border-color: var(--btn-info-border);
+  color: var(--btn-info-fg);
 }
 
 .chat-code-pane.resizer-right {
