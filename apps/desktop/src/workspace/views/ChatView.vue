@@ -1468,6 +1468,7 @@ watch(
         v-if="activeCodeArtifact"
         :artifact="activeCodeArtifact"
         :authenticated="store.state.isAuthenticated && !store.state.isGuest"
+        :conversation-id="store.state.activeConversationId || ''"
         :width-px="layoutPrefs.sandboxWidth"
         :resizer-side="sandboxResizerSide"
         :module-order-index="moduleOrderIndex('sandbox')"

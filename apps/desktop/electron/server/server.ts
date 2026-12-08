@@ -492,7 +492,7 @@ export function createManagedServer(
       return;
     }
 
-    if (handlePublicCodePreviewRoute(baseCtx, codeSandbox)) {
+    if (await handlePublicCodePreviewRoute(baseCtx, codeSandbox)) {
       return;
     }
 
@@ -507,7 +507,8 @@ export function createManagedServer(
           method === "PATCH" && pathname === "/api/v1/users/me";
         const isCodeSandboxRoute =
           pathname === "/api/v1/code/preview" ||
-          pathname === "/api/v1/code/execute";
+          pathname === "/api/v1/code/execute" ||
+          pathname === "/api/v1/code/sessions";
         baseCtx.body = await readJsonBody(
           req,
           isLargePayloadRoute
@@ -660,7 +661,7 @@ export function createManagedServer(
   server.requestTimeout = 610_000;
 
   server.on("close", () => {
-    codeSandbox.dispose();
+    void codeSandbox.dispose();
     void autonomousMemory.stop();
     void runtimeLifecycle.shutdown();
   });
@@ -671,7 +672,7 @@ export function createManagedServer(
     companionRepo,
     adminToken,
     dispose: async () => {
-      codeSandbox.dispose();
+      await codeSandbox.dispose();
       await autonomousMemory.stop();
       await runtimeLifecycle.shutdown();
       await new Promise<void>((resolve) => {

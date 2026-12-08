@@ -84,6 +84,8 @@ describe("Desktop Security Invariants", () => {
   it("applies strict isolated CSP only to subFrame code preview requests without weakening main CSP", () => {
     expect(SANDBOX_PREVIEW_CSP_HEADER).toContain("connect-src 'none'");
     expect(SANDBOX_PREVIEW_CSP_HEADER).toContain("form-action 'none'");
+    expect(SANDBOX_PREVIEW_CSP_HEADER).toContain("base-uri 'none'");
+    expect(SANDBOX_PREVIEW_CSP_HEADER).toContain("http://127.0.0.1:*");
     expect(SANDBOX_PREVIEW_CSP_HEADER).not.toContain("'unsafe-eval'");
 
     expect(

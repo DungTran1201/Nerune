@@ -4,7 +4,7 @@ export const CSP_HEADER =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* blob: data:; frame-src 'self' http://localhost:* http://127.0.0.1:* data: blob:;";
 
 export const SANDBOX_PREVIEW_CSP_HEADER =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self' http://localhost:* http://127.0.0.1:* file:;";
+  "default-src 'none'; script-src 'unsafe-inline' http://127.0.0.1:* http://localhost:* blob:; style-src 'unsafe-inline' http://127.0.0.1:* http://localhost:*; img-src http://127.0.0.1:* http://localhost:* data: blob:; font-src http://127.0.0.1:* http://localhost:* data:; worker-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self' http://localhost:* http://127.0.0.1:* file:;";
 
 const CODE_PREVIEW_URL_RE =
   /^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/api\/v1\/code\/preview\/[a-f0-9]+$/i;

@@ -14,39 +14,68 @@ const PREVIEW_LANGUAGES = new Set<CodePreviewLanguage>([
 ]);
 
 /**
- * Serves token-addressed ephemeral HTML/SVG/JS previews to sandboxed iframes.
- * Protected by a 192-bit cryptographic random token and subFrame CSP isolation.
+ * Serves token-addressed ephemeral HTML/SVG/JS previews and session-scoped
+ * cached vendor assets to sandboxed iframes.
  */
-export function handlePublicCodePreviewRoute(
+export async function handlePublicCodePreviewRoute(
   ctx: HttpRequestContext,
   sandbox: CodeSandboxService,
-): boolean {
+): Promise<boolean> {
   const { res, method, pathname, sendError } = ctx;
-  const match = pathname.match(
+
+  const previewMatch = pathname.match(
     /^\/api\/v1\/code\/preview\/([a-f0-9]{24,64})$/i,
   );
-  if (method !== "GET" || !match || !match[1]) {
-    return false;
-  }
+  if (method === "GET" && previewMatch && previewMatch[1]) {
+    const html = sandbox.getPreviewHtml(previewMatch[1]);
+    if (!html) {
+      sendError(404, "preview_not_found", "Code preview expired or not found");
+      return true;
+    }
 
-  const html = sandbox.getPreviewHtml(match[1]);
-  if (!html) {
-    sendError(404, "preview_not_found", "Code preview expired or not found");
+    res.removeHeader("X-Frame-Options");
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store, max-age=0",
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.end(html);
     return true;
   }
 
-  res.removeHeader("X-Frame-Options");
-  res.writeHead(200, {
-    "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": "no-store, max-age=0",
-    "X-Content-Type-Options": "nosniff",
-  });
-  res.end(html);
-  return true;
+  const assetMatch = pathname.match(
+    /^\/api\/v1\/code\/sessions\/([a-f0-9]{16,64})\/assets\/([a-f0-9]{12,64}\.[a-z0-9]{1,8})$/i,
+  );
+  if (method === "GET" && assetMatch && assetMatch[1] && assetMatch[2]) {
+    const asset = await sandbox.getSessionAsset(assetMatch[1], assetMatch[2]);
+    if (!asset) {
+      sendError(
+        404,
+        "asset_not_found",
+        "Sandbox session asset expired or not found",
+      );
+      return true;
+    }
+
+    res.removeHeader("X-Frame-Options");
+    res.writeHead(200, {
+      "Content-Type": asset.contentType,
+      "Content-Length": String(asset.bytes.byteLength),
+      "Cache-Control": "no-store, max-age=0",
+      "X-Content-Type-Options": "nosniff",
+      // Opaque `null`-origin sandboxed iframes use CORS for <script type="module">
+      "Access-Control-Allow-Origin": "*",
+    });
+    res.end(asset.bytes);
+    return true;
+  }
+
+  return false;
 }
 
 /**
- * Handles authenticated code preview registration/eviction and isolated Python compilation/execution.
+ * Handles authenticated compilation sessions, ephemeral HTML previews, and
+ * isolated Python compilation/execution with temporary package resolution.
  */
 export async function handleCodeSandboxRoutes(
   ctx: HttpRequestContext,
@@ -63,6 +92,54 @@ export async function handleCodeSandboxRoutes(
   } = ctx;
   if (!sessionUser) return false;
   const userId = sessionUser.user.id;
+
+  if (method === "GET" && pathname === "/api/v1/code/sessions") {
+    const sessions = await sandbox.listUserSessions(userId);
+    sendJson(200, { sessions }, rateHeaders);
+    return true;
+  }
+
+  if (method === "POST" && pathname === "/api/v1/code/sessions") {
+    const sessionId =
+      typeof body.sessionId === "string" ? body.sessionId.trim() : undefined;
+    const scopeKey =
+      typeof body.scopeKey === "string"
+        ? body.scopeKey.trim().slice(0, 120)
+        : undefined;
+    const session = await sandbox.createOrTouchSession(userId, {
+      sessionId,
+      scopeKey,
+    });
+    const dto = await sandbox.getSessionDTO(userId, session.sessionId);
+    sendJson(200, dto, rateHeaders);
+    return true;
+  }
+
+  const sessionMatch = pathname.match(
+    /^\/api\/v1\/code\/sessions\/([a-f0-9]{16,64})$/i,
+  );
+  if (sessionMatch && sessionMatch[1]) {
+    const targetId = sessionMatch[1];
+    if (method === "GET") {
+      const dto = await sandbox.getSessionDTO(userId, targetId);
+      if (!dto) {
+        sendError(
+          404,
+          "session_not_found",
+          "Compilation session expired or not found",
+          rateHeaders,
+        );
+        return true;
+      }
+      sendJson(200, dto, rateHeaders);
+      return true;
+    }
+    if (method === "DELETE") {
+      const deleted = await sandbox.deleteSession(userId, targetId);
+      sendJson(200, { deleted }, rateHeaders);
+      return true;
+    }
+  }
 
   if (method === "POST" && pathname === "/api/v1/code/preview") {
     const rawLang =
@@ -83,11 +160,23 @@ export async function handleCodeSandboxRoutes(
       return true;
     }
 
+    const sessionId =
+      typeof body.sessionId === "string" ? body.sessionId.trim() : undefined;
+    const scopeKey =
+      typeof body.scopeKey === "string"
+        ? body.scopeKey.trim().slice(0, 120)
+        : undefined;
+    const autoResolvePackages =
+      typeof body.autoResolvePackages === "boolean"
+        ? body.autoResolvePackages
+        : true;
+
     try {
-      const created = sandbox.createPreview(
+      const created = await sandbox.createPreview(
         userId,
         rawLang as CodePreviewLanguage,
         code,
+        { sessionId, scopeKey, autoResolvePackages },
       );
       sendJson(200, created, rateHeaders);
     } catch (err: any) {
@@ -118,6 +207,19 @@ export async function handleCodeSandboxRoutes(
     const mode: CodeExecutionMode = body.mode === "compile" ? "compile" : "run";
     const timeoutMs =
       typeof body.timeoutMs === "number" ? body.timeoutMs : undefined;
+    const sessionId =
+      typeof body.sessionId === "string" ? body.sessionId.trim() : undefined;
+    const scopeKey =
+      typeof body.scopeKey === "string"
+        ? body.scopeKey.trim().slice(0, 120)
+        : undefined;
+    const packages = Array.isArray(body.packages)
+      ? body.packages.filter((p: unknown): p is string => typeof p === "string")
+      : undefined;
+    const autoInstallPackages =
+      typeof body.autoInstallPackages === "boolean"
+        ? body.autoInstallPackages
+        : undefined;
 
     if (rawLang !== "python" && rawLang !== "py") {
       sendError(
@@ -135,6 +237,10 @@ export async function handleCodeSandboxRoutes(
     const result = await sandbox.executePython(userId, code, {
       mode,
       timeoutMs,
+      sessionId,
+      scopeKey,
+      packages,
+      autoInstallPackages,
     });
     if (result.errorCode === "python_unavailable") {
       sendJson(503, result, rateHeaders);

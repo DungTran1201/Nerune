@@ -59,6 +59,8 @@ import type {
   CodePreviewCreateResponse,
   CodeExecutionRequest,
   CodeExecutionResult,
+  CodeCompileSessionDTO,
+  CodePackageInfo,
   VisionDashboardSnapshot,
   VisionInferenceResult,
   VisionModelCatalogItem,
@@ -2378,22 +2380,67 @@ export function useAppStore() {
   async function createCodePreview(
     language: CodePreviewLanguage,
     code: string,
-  ): Promise<{ previewId: string; previewUrl: string; expiresAt: string }> {
+    options?: {
+      sessionId?: string;
+      scopeKey?: string;
+      autoResolvePackages?: boolean;
+    },
+  ): Promise<{
+    previewId: string;
+    previewUrl: string;
+    expiresAt: string;
+    sessionId: string;
+    sessionExpiresAt: string;
+    resolvedPackages: CodePackageInfo[];
+    warnings?: string[];
+  }> {
     const baseUrl = await resolveApiBaseUrl();
     const res = (await apiRequest("/api/v1/code/preview", {
       method: "POST",
-      body: JSON.stringify({ language, code }),
+      body: JSON.stringify({
+        language,
+        code,
+        ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
+        ...(options?.scopeKey ? { scopeKey: options.scopeKey } : {}),
+        ...(typeof options?.autoResolvePackages === "boolean"
+          ? { autoResolvePackages: options.autoResolvePackages }
+          : {}),
+      }),
     })) as CodePreviewCreateResponse;
     return {
       previewId: res.previewId,
       previewUrl: `${baseUrl}${res.previewPath}`,
       expiresAt: res.expiresAt,
+      sessionId: res.sessionId,
+      sessionExpiresAt: res.sessionExpiresAt,
+      resolvedPackages: res.resolvedPackages || [],
+      warnings: res.warnings,
     };
   }
 
   async function deleteCodePreview(previewId: string): Promise<void> {
     if (!previewId) return;
     await apiRequest(`/api/v1/code/preview/${encodeURIComponent(previewId)}`, {
+      method: "DELETE",
+    }).catch(() => {});
+  }
+
+  async function getCodeSession(
+    sessionId: string,
+  ): Promise<CodeCompileSessionDTO | null> {
+    if (!sessionId) return null;
+    try {
+      return (await apiRequest(
+        `/api/v1/code/sessions/${encodeURIComponent(sessionId)}`,
+      )) as CodeCompileSessionDTO;
+    } catch {
+      return null;
+    }
+  }
+
+  async function deleteCodeSession(sessionId: string): Promise<void> {
+    if (!sessionId) return;
+    await apiRequest(`/api/v1/code/sessions/${encodeURIComponent(sessionId)}`, {
       method: "DELETE",
     }).catch(() => {});
   }
@@ -4100,6 +4147,8 @@ export function useAppStore() {
     clearChatMessages,
     createCodePreview,
     deleteCodePreview,
+    getCodeSession,
+    deleteCodeSession,
     executeCodeSnippet,
     setChatModel,
     updateAgent,

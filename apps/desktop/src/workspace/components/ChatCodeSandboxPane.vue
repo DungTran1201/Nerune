@@ -4,6 +4,7 @@ import { useAppStore } from "@vrm/app-core";
 import type {
   CodeExecutionMode,
   CodeExecutionResult,
+  CodePackageInfo,
   CodePreviewLanguage,
 } from "@vrm/platform-contracts";
 import AppIcon from "../../components/AppIcon.vue";
@@ -26,12 +27,14 @@ const props = withDefaults(
   defineProps<{
     artifact: CodeArtifactBlock;
     authenticated: boolean;
+    conversationId?: string;
     widthPx?: number;
     resizerSide?: "left" | "right" | "both";
     moduleOrderIndex?: number;
     isCentered?: boolean;
   }>(),
   {
+    conversationId: "",
     widthPx: 420,
     resizerSide: "left",
     moduleOrderIndex: 2,
@@ -72,10 +75,19 @@ const activePreviewId = ref<string | null>(null);
 const consoleLogs = ref<ConsoleLogEntry[]>([]);
 const pythonResult = ref<CodeExecutionResult | null>(null);
 const runnerError = ref<string | null>(null);
+const compileSessionId = ref<string | null>(null);
+const sessionExpiresAt = ref<string | null>(null);
+const resolvedWebPackages = ref<CodePackageInfo[]>([]);
+const previewWarnings = ref<string[]>([]);
+const isResolvingPreview = ref(false);
 
 let logSeq = 0;
 let activeExecController: AbortController | null = null;
 let previewEpoch = 0;
+
+const sessionScopeKey = computed(
+  () => `conv:${props.conversationId || "default"}`,
+);
 
 const highlightedTokens = computed(() =>
   tokenizeCodeSyntax(editableCode.value, props.artifact.language),
@@ -106,10 +118,16 @@ const codeBytesLabel = computed(() => {
 });
 
 const pythonStatusLabel = computed(() => {
-  if (isRunning.value) return "Compiling & Running...";
+  if (isRunning.value) {
+    return runningMode.value === "compile"
+      ? "Checking Syntax..."
+      : "Installing Packages & Running...";
+  }
   const res = pythonResult.value;
   if (!res) return "Ready — click Run to execute";
   if (res.errorCode === "python_unavailable") return "Python Unavailable";
+  if (res.errorCode === "package_install_failed")
+    return "Package Install Failed";
   if (res.timedOut) return `Timed Out (${res.durationMs} ms)`;
   if (res.truncated) return "Output Truncated (64 KB cap)";
   if (!res.compileOk) return "Syntax Error";
@@ -180,15 +198,26 @@ async function renderHtmlPreview(): Promise<void> {
   const epoch = ++previewEpoch;
   runnerError.value = null;
   consoleLogs.value = [];
+  resolvedWebPackages.value = [];
+  previewWarnings.value = [];
+  isResolvingPreview.value = true;
 
   await releaseActivePreview();
-  if (epoch !== previewEpoch) return;
+  if (epoch !== previewEpoch) {
+    isResolvingPreview.value = false;
+    return;
+  }
 
   if (props.authenticated) {
     try {
       const created = await store.createCodePreview(
         previewLang,
         editableCode.value,
+        {
+          sessionId: compileSessionId.value || undefined,
+          scopeKey: sessionScopeKey.value,
+          autoResolvePackages: true,
+        },
       );
       if (epoch !== previewEpoch) {
         void store.deleteCodePreview(created.previewId);
@@ -196,19 +225,28 @@ async function renderHtmlPreview(): Promise<void> {
       }
       activePreviewId.value = created.previewId;
       previewUrl.value = created.previewUrl;
+      compileSessionId.value = created.sessionId;
+      sessionExpiresAt.value = created.sessionExpiresAt;
+      resolvedWebPackages.value = created.resolvedPackages || [];
+      previewWarnings.value = created.warnings || [];
       fallbackSrcdoc.value = null;
+      isResolvingPreview.value = false;
       return;
     } catch {
       // Fall back to isolated srcdoc if server preview is unavailable
     }
   }
 
-  if (epoch !== previewEpoch) return;
+  if (epoch !== previewEpoch) {
+    isResolvingPreview.value = false;
+    return;
+  }
   previewUrl.value = null;
   fallbackSrcdoc.value = buildClientSandboxHtml(
     previewLang,
     editableCode.value,
   );
+  isResolvingPreview.value = false;
 }
 
 async function runPython(mode: CodeExecutionMode): Promise<void> {
@@ -227,11 +265,20 @@ async function runPython(mode: CodeExecutionMode): Promise<void> {
         language: "python",
         code: editableCode.value,
         mode,
+        sessionId: compileSessionId.value || undefined,
+        scopeKey: sessionScopeKey.value,
+        autoInstallPackages: mode === "run",
       },
       controller.signal,
     );
     if (activeExecController !== controller) return;
     pythonResult.value = result;
+    if (result.sessionId) {
+      compileSessionId.value = result.sessionId;
+    }
+    if (result.sessionExpiresAt) {
+      sessionExpiresAt.value = result.sessionExpiresAt;
+    }
     if (result.errorCode === "python_unavailable") {
       runnerError.value =
         result.errorMessage || "Python interpreter not found on this host.";
@@ -245,6 +292,22 @@ async function runPython(mode: CodeExecutionMode): Promise<void> {
       isRunning.value = false;
       runningMode.value = null;
     }
+  }
+}
+
+async function resetCompileSession(): Promise<void> {
+  const sid = compileSessionId.value;
+  compileSessionId.value = null;
+  sessionExpiresAt.value = null;
+  resolvedWebPackages.value = [];
+  previewWarnings.value = [];
+  if (sid && props.authenticated) {
+    await store.deleteCodeSession(sid);
+  }
+  if (isHtmlLike.value) {
+    await renderHtmlPreview();
+  } else if (isPython.value && props.authenticated) {
+    await runPython("compile");
   }
 }
 
@@ -525,9 +588,47 @@ onBeforeUnmount(() => {
           <div class="output-subheader">
             <span class="output-title">
               <AppIcon name="eye" size="12" />
-              <span>Sandboxed Live Preview</span>
+              <span>{{
+                isResolvingPreview
+                  ? "Resolving Packages..."
+                  : "Sandboxed Live Preview"
+              }}</span>
             </span>
-            <span class="sandbox-badge">Isolated</span>
+            <div class="output-badges">
+              <button
+                v-if="compileSessionId"
+                id="code-pane-reset-session-btn"
+                type="button"
+                class="session-reset-btn"
+                title="Clear temporary session packages & cache immediately (auto-cleans after idle)"
+                @click="resetCompileSession"
+              >
+                Clear Session
+              </button>
+              <span class="sandbox-badge">Isolated</span>
+            </div>
+          </div>
+
+          <div
+            v-if="resolvedWebPackages.length > 0 || previewWarnings.length > 0"
+            class="session-packages-bar"
+          >
+            <span
+              v-for="pkg in resolvedWebPackages"
+              :key="`${pkg.name}-${pkg.status}`"
+              :class="['pkg-chip', `pkg-${pkg.status}`]"
+              :title="pkg.detail || `${pkg.name} (${pkg.source})`"
+            >
+              {{ pkg.name }} &bull; {{ pkg.status }}
+            </span>
+            <span
+              v-for="(warn, wIdx) in previewWarnings"
+              :key="wIdx"
+              class="pkg-chip pkg-failed"
+              :title="warn"
+            >
+              {{ warn }}
+            </span>
           </div>
 
           <div class="iframe-stage">
@@ -595,6 +696,31 @@ onBeforeUnmount(() => {
             >
               Peak Traced RAM: {{ pythonResult.peakMemoryKb }} KB
             </span>
+            <span
+              v-for="pkg in pythonResult.installedPackages || []"
+              :key="`py-pkg-${pkg.name}`"
+              :class="['pkg-chip', `pkg-${pkg.status}`]"
+            >
+              {{ pkg.name }} &bull; {{ pkg.status }}
+            </span>
+            <span
+              v-for="missing in pythonResult.missingPackages || []"
+              :key="`py-need-${missing}`"
+              class="pkg-chip pkg-pending"
+              title="Will install into temporary session on Run"
+            >
+              Needs: {{ missing }}
+            </span>
+            <button
+              v-if="compileSessionId"
+              id="code-pane-reset-session-btn"
+              type="button"
+              class="session-reset-btn"
+              title="Clear temporary Python packages immediately (auto-cleans after idle)"
+              @click="resetCompileSession"
+            >
+              Clear Session
+            </button>
           </div>
 
           <div class="py-output-scroll">
@@ -979,6 +1105,64 @@ onBeforeUnmount(() => {
   border: 1px solid var(--btn-success-border);
   color: var(--btn-success-fg);
   font-weight: 600;
+}
+
+.output-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.session-reset-btn {
+  border: 1px solid var(--liquid-glass-border);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  font-size: 0.62rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.session-reset-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--accent-cyan);
+}
+
+.session-packages-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--liquid-glass-border);
+  background: var(--bg-surface);
+  flex-shrink: 0;
+}
+
+.pkg-chip {
+  font-size: 0.64rem;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--liquid-glass-border);
+  color: var(--text-secondary);
+}
+
+.pkg-chip.pkg-installed,
+.pkg-chip.pkg-cached {
+  background: var(--btn-success-bg);
+  border-color: var(--btn-success-border);
+  color: var(--btn-success-fg);
+}
+
+.pkg-chip.pkg-pending {
+  background: var(--btn-info-bg);
+  border-color: var(--btn-info-border);
+  color: var(--btn-info-fg);
+}
+
+.pkg-chip.pkg-failed {
+  background: var(--alert-error-bg);
+  color: var(--alert-error-text);
 }
 
 .iframe-stage {

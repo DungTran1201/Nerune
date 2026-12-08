@@ -457,7 +457,32 @@ describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget",
 
   describe("Unified Header, Custom Display Studio, Module Reordering & Edge Drag Resizing", () => {
     beforeEach(() => {
-      localStorage.removeItem(CHAT_LAYOUT_STORAGE_KEY);
+      if (typeof window.localStorage === "undefined") {
+        const mem = new Map<string, string>();
+        const storageMock = {
+          getItem: (k: string) => mem.get(k) ?? null,
+          setItem: (k: string, v: string) => {
+            mem.set(k, String(v));
+          },
+          removeItem: (k: string) => {
+            mem.delete(k);
+          },
+          clear: () => mem.clear(),
+          key: (i: number) => Array.from(mem.keys())[i] ?? null,
+          get length() {
+            return mem.size;
+          },
+        } as Storage;
+        Object.defineProperty(window, "localStorage", {
+          value: storageMock,
+          configurable: true,
+        });
+        Object.defineProperty(globalThis, "localStorage", {
+          value: storageMock,
+          configurable: true,
+        });
+      }
+      window.localStorage.removeItem(CHAT_LAYOUT_STORAGE_KEY);
     });
 
     it("normalizes module order, centers sandbox on code when enabled, and clamps pane widths", () => {

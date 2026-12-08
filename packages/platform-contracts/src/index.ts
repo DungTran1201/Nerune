@@ -667,15 +667,54 @@ export type CodePreviewLanguage = "html" | "htm" | "svg" | "javascript" | "js";
 
 export type CodeExecutionMode = "run" | "compile";
 
+export type CodePackageSource = "pypi" | "cdn" | "local" | "stdlib";
+
+export type CodePackageStatus =
+  "ready" | "cached" | "installed" | "failed" | "skipped";
+
+export interface CodePackageInfo {
+  name: string;
+  source: CodePackageSource;
+  status: CodePackageStatus;
+  version?: string;
+  sizeBytes?: number;
+  detail?: string;
+}
+
+export interface CodeCompileSessionDTO {
+  sessionId: string;
+  scopeKey?: string;
+  createdAt: string;
+  lastActivityAt: string;
+  expiresAt: string;
+  idleTtlMs: number;
+  pythonPackages: string[];
+  webAssetCount: number;
+  diskBytes: number;
+  activeRuns: number;
+}
+
+export interface CodeCompileSessionCreateRequest {
+  sessionId?: string;
+  scopeKey?: string;
+}
+
 export interface CodePreviewCreateRequest {
   language: CodePreviewLanguage;
   code: string;
+  sessionId?: string;
+  scopeKey?: string;
+  autoResolvePackages?: boolean;
 }
 
 export interface CodePreviewCreateResponse {
   previewId: string;
   previewPath: string;
   expiresAt: string;
+  sessionId: string;
+  sessionExpiresAt: string;
+  resolvedPackages: CodePackageInfo[];
+  warnings?: string[];
 }
 
 export interface CodeExecutionRequest {
@@ -683,6 +722,10 @@ export interface CodeExecutionRequest {
   code: string;
   mode?: CodeExecutionMode;
   timeoutMs?: number;
+  sessionId?: string;
+  scopeKey?: string;
+  packages?: string[];
+  autoInstallPackages?: boolean;
 }
 
 export interface CodeExecutionResult {
@@ -698,6 +741,13 @@ export interface CodeExecutionResult {
   durationMs: number;
   peakMemoryKb?: number;
   pythonVersion?: string;
+  sessionId?: string;
+  sessionExpiresAt?: string;
+  detectedPackages?: string[];
+  installedPackages?: CodePackageInfo[];
+  missingPackages?: string[];
+  installDurationMs?: number;
+  installLog?: string;
   errorCode?: string;
   errorMessage?: string;
 }
