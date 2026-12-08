@@ -27,6 +27,12 @@ api = [
 ml = [
   "numpy>=1.26.0",
   "onnxruntime>=1.18.0",
+  "pillow>=10.0.0",
+]
+vision = [
+  "numpy>=1.26.0",
+  "onnxruntime>=1.18.0",
+  "pillow>=10.0.0",
 ]
 local = [
   # 0.3.38 prebuilt Windows CPU wheels trigger 0xc000001d (STATUS_ILLEGAL_INSTRUCTION)

@@ -26,6 +26,12 @@ MessageType = Literal[
     "memory_route_result",
     "memory_ingest_request",
     "memory_ingest_result",
+    "vision_load_model",
+    "vision_load_result",
+    "vision_unload_model",
+    "vision_unload_result",
+    "vision_infer_frame",
+    "vision_infer_result",
     "cancel_request",
     "error",
     "shutdown",
@@ -398,3 +404,33 @@ class HandshakePayload(StrictModel):
     clientName: str = "ycw-desktop"
     clientVersion: str = "0.1.0"
     maxConcurrentRequests: int = Field(default=16, ge=1, le=128)
+
+
+VisionTaskType = Literal["detection", "segmentation", "pose"]
+VisionExecutionProvider = Literal["auto", "cpu", "dml", "cuda"]
+
+
+class VisionLoadModelPayload(StrictModel):
+    modelId: str = Field(min_length=1, max_length=128)
+    task: VisionTaskType
+    modelPath: str = Field(min_length=1, max_length=1024)
+    executionProvider: VisionExecutionProvider = "auto"
+    intraOpThreads: int | None = Field(default=None, ge=1, le=16)
+
+
+class VisionUnloadModelPayload(StrictModel):
+    reason: str = "USER_UNLOAD"
+
+
+class VisionInferFramePayload(StrictModel):
+    modelId: str = Field(min_length=1, max_length=128)
+    task: VisionTaskType
+    imageBase64: str = Field(min_length=1, max_length=12_000_000)
+    modelPath: str | None = Field(default=None, max_length=1024)
+    inputSize: Literal[320, 416, 640] = 640
+    confidenceThreshold: float = Field(default=0.35, ge=0.05, le=0.95)
+    iouThreshold: float = Field(default=0.45, ge=0.1, le=0.95)
+    maxDetections: int = Field(default=50, ge=1, le=300)
+    keypointThreshold: float = Field(default=0.3, ge=0.05, le=0.95)
+    classFilter: list[str] = Field(default_factory=list)
+    executionProvider: VisionExecutionProvider = "auto"

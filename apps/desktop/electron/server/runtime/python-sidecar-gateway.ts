@@ -13,6 +13,12 @@ import {
   type MemoryRouteRequestPayload,
   type MemoryRouteResultPayload,
   type StructuredToolCall,
+  type VisionExecutionProvider,
+  type VisionInferenceResult,
+  type VisionModelParameters,
+  type VisionRuntimeLoadResult,
+  type VisionRuntimeUnloadResult,
+  type VisionTaskType,
 } from "@vrm/platform-contracts";
 import { APP_METADATA } from "@vrm/shared";
 import type { ProviderTestResult } from "../provider-adapters.js";
@@ -759,6 +765,103 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
       60000,
       signal,
     );
+  }
+
+  public async visionLoadModel(
+    input: {
+      requestId?: string;
+      modelId: string;
+      task: VisionTaskType;
+      modelPath: string;
+      executionProvider?: VisionExecutionProvider;
+      intraOpThreads?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<VisionRuntimeLoadResult> {
+    await this.ensureStarted();
+    const id = input.requestId || `vload_${crypto.randomUUID()}`;
+    return this.rpcCall<VisionRuntimeLoadResult>(
+      "vision_load_model",
+      "vision_load_result",
+      id,
+      id,
+      {
+        modelId: input.modelId,
+        task: input.task,
+        modelPath: input.modelPath,
+        executionProvider: input.executionProvider || "auto",
+        ...(input.intraOpThreads !== undefined
+          ? { intraOpThreads: input.intraOpThreads }
+          : {}),
+      },
+      30000,
+      signal,
+    );
+  }
+
+  public async visionUnloadModel(
+    input?: { requestId?: string; reason?: string },
+    signal?: AbortSignal,
+  ): Promise<VisionRuntimeUnloadResult> {
+    if (!this.child || this.child.exitCode !== null) {
+      return {
+        unloaded: false,
+        previousModelId: null,
+        rssMb: 0,
+        reclaimedMb: 0,
+      };
+    }
+    const id = input?.requestId || `vunload_${crypto.randomUUID()}`;
+    return this.rpcCall<VisionRuntimeUnloadResult>(
+      "vision_unload_model",
+      "vision_unload_result",
+      id,
+      id,
+      { reason: input?.reason || "USER_UNLOAD" },
+      10000,
+      signal,
+    );
+  }
+
+  public async visionInferFrame(
+    input: {
+      requestId?: string;
+      modelId: string;
+      task: VisionTaskType;
+      modelPath?: string;
+      imageBase64: string;
+      parameters: VisionModelParameters;
+    },
+    signal?: AbortSignal,
+  ): Promise<VisionInferenceResult> {
+    await this.ensureStarted();
+    const id = input.requestId || `vinfer_${crypto.randomUUID()}`;
+    const raw = await this.rpcCall<Omit<VisionInferenceResult, "requestId" | "timestamp">>(
+      "vision_infer_frame",
+      "vision_infer_result",
+      id,
+      id,
+      {
+        modelId: input.modelId,
+        task: input.task,
+        ...(input.modelPath ? { modelPath: input.modelPath } : {}),
+        imageBase64: input.imageBase64,
+        inputSize: input.parameters.inputSize,
+        confidenceThreshold: input.parameters.confidenceThreshold,
+        iouThreshold: input.parameters.iouThreshold,
+        maxDetections: input.parameters.maxDetections,
+        keypointThreshold: input.parameters.keypointThreshold,
+        classFilter: input.parameters.classFilter,
+        executionProvider: input.parameters.executionProvider,
+      },
+      15000,
+      signal,
+    );
+    return {
+      ...raw,
+      requestId: id,
+      timestamp: new Date().toISOString(),
+    };
   }
 
   public async dispose(): Promise<void> {

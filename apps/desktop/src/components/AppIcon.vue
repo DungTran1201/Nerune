@@ -132,6 +132,18 @@ const iconSize = computed(() =>
       <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
     </template>
 
+    <!-- Agent Vision / Eye -->
+    <template v-else-if="name === 'vision' || name === 'eye'">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+      <circle cx="12" cy="12" r="3" />
+    </template>
+
+    <!-- Camera / Video -->
+    <template v-else-if="name === 'camera'">
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+      <circle cx="12" cy="13" r="3" />
+    </template>
+
     <!-- Sign In / LogIn -->
     <template v-else-if="name === 'signin' || name === 'login'">
       <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
@@ -513,6 +525,19 @@ const iconSize = computed(() =>
     <template v-else-if="name === 'terminal'">
       <polyline points="4 17 10 11 4 5" />
       <line x1="12" x2="20" y1="19" y2="19" />
+    </template>
+
+    <!-- Bar Chart -->
+    <template v-else-if="name === 'bar-chart'">
+      <line x1="12" x2="12" y1="20" y2="10" />
+      <line x1="18" x2="18" y1="20" y2="4" />
+      <line x1="6" x2="6" y1="20" y2="16" />
+    </template>
+
+    <!-- Pie Chart -->
+    <template v-else-if="name === 'pie-chart'">
+      <path d="M21.21 15.89A10 10 0 1 1 8 2.83" />
+      <path d="M22 12A10 10 0 0 0 12 2v10z" />
     </template>
 
     <!-- Box / Package -->

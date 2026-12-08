@@ -1,5 +1,6 @@
 export * from "./constants.js";
 export * from "./notch-geometry.js";
+export * from "./agent-vision.js";
 
 export function formatDate(isoString: string): string {
   try {

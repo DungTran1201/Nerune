@@ -19,6 +19,12 @@ import type {
   ToolDefinition,
   ToolExecutionResponse,
   ToolExecutionSummary,
+  VisionExecutionProvider,
+  VisionInferenceResult,
+  VisionModelParameters,
+  VisionRuntimeLoadResult,
+  VisionRuntimeUnloadResult,
+  VisionTaskType,
 } from "@vrm/platform-contracts";
 import type {
   ChatCompletionMessage,
@@ -151,6 +157,35 @@ export interface AIRuntimeGateway {
     },
     signal?: AbortSignal,
   ): Promise<MemoryIngestResultPayload>;
+
+  visionLoadModel?(
+    input: {
+      requestId?: string;
+      modelId: string;
+      task: VisionTaskType;
+      modelPath: string;
+      executionProvider?: VisionExecutionProvider;
+      intraOpThreads?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<VisionRuntimeLoadResult>;
+
+  visionUnloadModel?(
+    input?: { requestId?: string; reason?: string },
+    signal?: AbortSignal,
+  ): Promise<VisionRuntimeUnloadResult>;
+
+  visionInferFrame?(
+    input: {
+      requestId?: string;
+      modelId: string;
+      task: VisionTaskType;
+      modelPath?: string;
+      imageBase64: string;
+      parameters: VisionModelParameters;
+    },
+    signal?: AbortSignal,
+  ): Promise<VisionInferenceResult>;
 
   dispose(): Promise<void>;
 }

@@ -473,6 +473,108 @@ export interface ModelManagerSnapshot {
   hardwareReport: HardwareEvaluationReport;
 }
 
+export type UsageTimeWindow = "1h" | "24h" | "7d" | "30d";
+
+export type ModelUsageStatus =
+  "success" | "fallback" | "rate_limited" | "error";
+
+export interface ModelUsageRecord {
+  id: string;
+  provider: AIProviderId;
+  modelId: string;
+  conversationId?: string;
+  requestId: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  latencyMs: number;
+  status: ModelUsageStatus;
+  fallbackFromProvider?: AIProviderId;
+  fallbackFromModel?: string;
+  errorCode?: string;
+  createdAt: string;
+}
+
+export interface ModelQuotaLimitConfig {
+  provider: AIProviderId;
+  modelId: string; // "*" for provider-wide quota or specific modelId
+  dailyTokenLimit: number | null;
+  monthlyTokenLimit: number | null;
+  dailyRequestLimit: number | null;
+  warningThresholdPct: number; // 50..99, default 80
+  lastRateLimitedAt?: string | null;
+  cooldownUntil?: string | null;
+  lastQuotaError?: string | null;
+  updatedAt: string;
+}
+
+export type QuotaAlertSeverity = "warning" | "critical" | "cooldown";
+
+export type QuotaAlertKind =
+  "daily_tokens" | "monthly_tokens" | "daily_requests" | "rate_limit_cooldown";
+
+export interface QuotaAlertItem {
+  id: string;
+  provider: AIProviderId;
+  modelId: string;
+  severity: QuotaAlertSeverity;
+  kind: QuotaAlertKind;
+  percentUsed: number | null;
+  used: number;
+  limit: number | null;
+  cooldownUntil?: string | null;
+  message: string;
+  recommendedAction: string;
+}
+
+export interface UsageTimeBucket {
+  bucketStart: string;
+  label: string;
+  totalTokens: number;
+  promptTokens: number;
+  completionTokens: number;
+  requestCount: number;
+  byProvider: Record<string, number>;
+}
+
+export interface UsageBreakdownItem {
+  key: string;
+  provider: AIProviderId;
+  modelId?: string;
+  displayName: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  requestCount: number;
+  avgTokensPerRequest: number;
+  lastRequestAt: string | null;
+  sharePct: number;
+}
+
+export interface ModelUsageSummary {
+  totalTokens: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalRequests: number;
+  avgTokensPerRequest: number;
+  avgLatencyMs: number;
+  fallbackCount: number;
+  rateLimitCount: number;
+  errorCount: number;
+}
+
+export interface ModelUsageDashboardSnapshot {
+  window: UsageTimeWindow;
+  generatedAt: string;
+  summary: ModelUsageSummary;
+  timeSeries: UsageTimeBucket[];
+  providerShare: UsageBreakdownItem[];
+  modelBreakdown: UsageBreakdownItem[];
+  recentRequests: ModelUsageRecord[];
+  quotas: ModelQuotaLimitConfig[];
+  alerts: QuotaAlertItem[];
+}
+
 export interface MemoryItem {
   id: string;
   category: "preference" | "fact" | "habit" | "interaction";
@@ -583,6 +685,12 @@ export type AIRuntimeMessageType =
   | "memory_route_result"
   | "memory_ingest_request"
   | "memory_ingest_result"
+  | "vision_load_model"
+  | "vision_load_result"
+  | "vision_unload_model"
+  | "vision_unload_result"
+  | "vision_infer_frame"
+  | "vision_infer_result"
   | "cancel_request"
   | "error"
   | "shutdown"
@@ -792,6 +900,7 @@ export interface DesktopAPI {
   stage?: DesktopStageAPI;
   workspace?: DesktopWorkspaceAPI;
   memory?: DesktopMemoryAPI;
+  vision?: import("./agent-vision.js").DesktopVisionAPI;
 }
 
 export const IPC_CHANNELS = {
@@ -857,12 +966,16 @@ export const IPC_CHANNELS = {
   MEMORY_PICK_INGEST_FILES: "memory:pick-ingest-files",
   MEMORY_PICK_INGEST_DIRECTORY: "memory:pick-ingest-directory",
   MEMORY_INGESTION_PROGRESS: "memory:ingestion-progress",
+
+  // Agent Vision channels
+  VISION_PICK_ONNX_MODEL: "vision:pick-onnx-model",
 } as const;
 
 export type IPCChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
 
 export * from "./neural-memory.js";
 export * from "./autonomous-memory.js";
+export * from "./agent-vision.js";
 
 declare global {
   interface Window {

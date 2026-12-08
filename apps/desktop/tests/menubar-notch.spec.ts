@@ -239,7 +239,31 @@ describe("Menubar Dynamic Edge Notch & 90-Degree Corner Folding", () => {
         true,
       );
       expect(wrapper.find("#nav-tab-chat").exists()).toBe(true);
+      expect(wrapper.find("#nav-tab-capabilities").exists()).toBe(true);
+      expect(wrapper.find("#nav-tab-connections").exists()).toBe(true);
+      expect(wrapper.find("#nav-tab-settings").exists()).toBe(true);
       expect(wrapper.find("#notch-undock-btn").exists()).toBe(true);
+
+      // Verify notch physical outer dimensions remain unchanged
+      expect(NOTCH_HORIZONTAL_WIDTH).toBe(440);
+      expect(NOTCH_HORIZONTAL_HEIGHT).toBe(46);
+      expect(NOTCH_VERTICAL_HEIGHT).toBe(420);
+
+      // Capabilities button cycles cleanly through skills -> rules -> tools -> skills
+      await wrapper.find("#nav-tab-capabilities").trigger("click");
+      expect(store.state.currentTab).toBe("skills");
+      await wrapper.find("#nav-tab-capabilities").trigger("click");
+      expect(store.state.currentTab).toBe("rules");
+      await wrapper.find("#nav-tab-capabilities").trigger("click");
+      expect(store.state.currentTab).toBe("tools");
+      await wrapper.find("#nav-tab-capabilities").trigger("click");
+      expect(store.state.currentTab).toBe("skills");
+
+      // Settings & Model Manager direct notch navigation
+      await wrapper.find("#nav-tab-connections").trigger("click");
+      expect(store.state.currentTab).toBe("connections");
+      await wrapper.find("#nav-tab-settings").trigger("click");
+      expect(store.state.currentTab).toBe("settings");
 
       // Vertical right edge notch
       store.state.menubarDock = "right";

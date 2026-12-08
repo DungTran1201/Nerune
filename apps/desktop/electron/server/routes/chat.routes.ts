@@ -12,6 +12,7 @@ import type { RuntimeLifecycleManager } from "../runtime/runtime-lifecycle.js";
 import type { ContextComposerService } from "../services/context-composer.service.js";
 import type { ConversationService } from "../services/conversation.service.js";
 import type { LocalModelManagerService } from "../services/local-model-manager.service.js";
+import type { ModelUsageService } from "../services/model-usage.service.js";
 import type { AutonomousMemoryEngine } from "../memory/engine/index.js";
 import { fetchWebsiteAttachment } from "../services/url-context.service.js";
 import { createLogger } from "../services/logger.js";
@@ -193,6 +194,7 @@ export async function handleChatRoutes(
     runtime: RuntimeLifecycleManager;
     autonomousMemory?: AutonomousMemoryEngine;
     localModelManager?: LocalModelManagerService;
+    modelUsageService?: ModelUsageService;
   },
 ): Promise<boolean> {
   const {
@@ -574,6 +576,7 @@ export async function handleChatRoutes(
         tracked.controller.signal,
       );
 
+    let recordedRateLimit = false;
     try {
       let result;
       try {
@@ -590,6 +593,20 @@ export async function handleChatRoutes(
           tracked.wasTimedOut(),
           requestTimeoutMs,
         );
+        if (primaryMapped.code === "rate_limit_exceeded") {
+          recordedRateLimit = true;
+          deps.modelUsageService?.recordRateLimitEvent(
+            userId,
+            activeProvider,
+            activeModel,
+            requestId,
+            primaryMapped.message,
+            {
+              conversationId,
+              latencyMs: Date.now() - turnStartedAt,
+            },
+          );
+        }
         const canQuotaFallback =
           !emittedTextDelta &&
           activeProvider !== "local" &&
@@ -644,7 +661,22 @@ export async function handleChatRoutes(
         agent.id,
         result.content,
         result.finishReason === "cancelled" ? "error" : "complete",
+        result.usage?.totalTokens,
       );
+
+      deps.modelUsageService?.recordUsage(userId, {
+        provider: activeProvider,
+        modelId: activeModel,
+        conversationId,
+        requestId,
+        promptTokens: result.usage?.promptTokens,
+        completionTokens: result.usage?.completionTokens,
+        totalTokens: result.usage?.totalTokens,
+        latencyMs: result.latencyMs || Date.now() - turnStartedAt,
+        status: fallbackInfo ? "fallback" : "success",
+        fallbackFromProvider: fallbackInfo?.fromProvider,
+        fallbackFromModel: fallbackInfo?.fromModel,
+      });
 
       // Only persist explicit user model choices (don't overwrite cloud agent preference on transient fallback)
       if (!fallbackInfo) {
@@ -750,6 +782,38 @@ export async function handleChatRoutes(
       res.off("close", onClose);
 
       const mapped = mapProviderFailure(err, timedOut, requestTimeoutMs);
+      if (
+        !recordedRateLimit &&
+        mapped.code !== "request_cancelled" &&
+        deps.modelUsageService
+      ) {
+        if (mapped.code === "rate_limit_exceeded") {
+          deps.modelUsageService.recordRateLimitEvent(
+            userId,
+            activeProvider,
+            activeModel,
+            requestId,
+            mapped.message,
+            {
+              conversationId,
+              latencyMs: Date.now() - turnStartedAt,
+            },
+          );
+        } else {
+          deps.modelUsageService.recordUsage(userId, {
+            provider: activeProvider,
+            modelId: activeModel,
+            conversationId,
+            requestId,
+            promptTokens: 0,
+            completionTokens: 0,
+            totalTokens: 0,
+            latencyMs: Date.now() - turnStartedAt,
+            status: "error",
+            errorCode: mapped.code,
+          });
+        }
+      }
       logger.warn("chat_turn_failed", {
         system: "TS-ControlPlane",
         service: `AIRuntimeGateway(${runtime.gateway.name}).executeChatTurn`,

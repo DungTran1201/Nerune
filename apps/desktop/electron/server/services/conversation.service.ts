@@ -93,12 +93,14 @@ export class ConversationService {
     agentId: string,
     content: string,
     status: ChatMessage["status"] = "complete",
+    tokenCount?: number,
   ): ChatMessage {
     return this.companionRepo.addMessage(userId, conversationId, {
       role: "assistant",
       content,
       agentId,
       status,
+      tokenCount,
     });
   }
 

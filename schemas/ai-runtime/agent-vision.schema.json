@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yourcustomwaifu.local/schemas/ai-runtime/agent-vision.schema.json",
+  "title": "AgentVisionContracts",
+  "description": "NDJSON v1.0 payloads for YOLO Detection, Segmentation, and Pose Estimation inside the Python AI Sidecar.",
+  "type": "object",
+  "$defs": {
+    "VisionTaskType": {
+      "type": "string",
+      "enum": ["detection", "segmentation", "pose"]
+    },
+    "VisionExecutionProvider": {
+      "type": "string",
+      "enum": ["auto", "cpu", "dml", "cuda"]
+    },
+    "VisionLoadModelRequest": {
+      "type": "object",
+      "required": ["modelId", "task", "modelPath"],
+      "properties": {
+        "modelId": { "type": "string", "minLength": 1 },
+        "task": { "$ref": "#/$defs/VisionTaskType" },
+        "modelPath": { "type": "string", "minLength": 1 },
+        "executionProvider": { "$ref": "#/$defs/VisionExecutionProvider" },
+        "intraOpThreads": { "type": "integer", "minimum": 1, "maximum": 16 }
+      }
+    },
+    "VisionInferFrameRequest": {
+      "type": "object",
+      "required": ["modelId", "task", "imageBase64"],
+      "properties": {
+        "modelId": { "type": "string", "minLength": 1 },
+        "task": { "$ref": "#/$defs/VisionTaskType" },
+        "modelPath": { "type": "string" },
+        "imageBase64": { "type": "string", "minLength": 1 },
+        "inputSize": { "type": "integer", "enum": [320, 416, 640] },
+        "confidenceThreshold": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 0.95
+        },
+        "iouThreshold": { "type": "number", "minimum": 0.1, "maximum": 0.95 },
+        "maxDetections": { "type": "integer", "minimum": 1, "maximum": 300 },
+        "keypointThreshold": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 0.95
+        },
+        "classFilter": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "executionProvider": { "$ref": "#/$defs/VisionExecutionProvider" }
+      }
+    }
+  }
+}

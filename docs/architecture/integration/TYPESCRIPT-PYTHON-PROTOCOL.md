@@ -42,6 +42,12 @@ Machine-readable JSON Schemas live in [`schemas/ai-runtime/`](../../../schemas/a
 | Py -> TS | `chat_complete` | Final turn summary (`content`, `finishReason`, `usage`, `toolExecutions`, `pendingConfirmations`) |
 | TS -> Py | `memory_rank_request` | Sends query + TypeScript SQLite memory candidates for hybrid ranking |
 | Py -> TS | `memory_rank_result` | Returns scored items + compressed `maxChars` summary |
+| TS -> Py | `vision_load_model` | Loads a single ONNX YOLO model into Python VisionEngine (unloads prior session first) |
+| Py -> TS | `vision_load_result` | Confirms loaded model metadata, execution provider, and RAM footprint |
+| TS -> Py | `vision_unload_model` | Explicitly releases active ONNX InferenceSession and triggers `gc.collect()` |
+| Py -> TS | `vision_unload_result` | Confirms model unloaded and reports reclaimed RSS MB |
+| TS -> Py | `vision_infer_frame` | Sends resized JPEG frame + per-model YOLO parameters (`detection` / `segmentation` / `pose`) |
+| Py -> TS | `vision_infer_result` | Returns detections, compact polygon masks, 17 keypoints, timings, and RSS MB |
 | TS -> Py | `cancel_request` | Cancels in-flight `targetRequestId` `asyncio.Task` immediately |
 | Py -> TS | `error` | Isolated error scoped to a single `requestId` (`runtime_overloaded`, `provider_timeout`, `request_cancelled`, etc.) |
 | TS -> Py / Py -> TS | `shutdown` / `shutdown_ack` | Drains active tasks, closes HTTP pool, cleanly exits PID (`code 0`) |

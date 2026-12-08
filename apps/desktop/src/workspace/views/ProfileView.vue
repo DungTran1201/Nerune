@@ -315,330 +315,354 @@ async function handleSave() {
         <span>{{ localError || store.state.authError }}</span>
       </div>
 
-      <!-- Hero Avatar & Identity Preview Card -->
-      <section class="hero-card" aria-label="Profile Identity & Avatar">
-        <div class="hero-left">
-          <div class="avatar-frame">
-            <img
-              v-if="avatarUrl"
-              id="profile-avatar-img"
-              :src="avatarUrl"
-              alt="User avatar preview"
-              class="avatar-img"
-            />
-            <span v-else id="profile-avatar-initials" class="avatar-initials">{{
-              userInitials
-            }}</span>
-          </div>
-
-          <div class="hero-meta">
-            <div class="hero-name-line">
-              <span class="hero-display-name">{{
-                displayName || "Unnamed User"
-              }}</span>
-              <span v-if="nickname" class="hero-nickname">@{{ nickname }}</span>
-              <span v-if="pronouns" class="hero-pronouns">{{ pronouns }}</span>
-            </div>
-            <p class="hero-bio-preview">
-              {{
-                bio ||
-                "Add a short bio so your companion and workspace reflect who you are."
-              }}
-            </p>
-            <div class="hero-submeta">
-              <span v-if="location" class="meta-chip">
-                <AppIcon name="globe" size="12" />
-                <span>{{ location }}</span>
-              </span>
-              <span v-if="dateOfBirth" class="meta-chip">
-                <AppIcon name="calendar" size="12" />
-                <span>{{ dateOfBirth }}</span>
-                <template v-if="agePreview !== null">
-                  ({{ agePreview }} yrs)
-                </template>
-              </span>
-              <span class="meta-chip">
-                <span>Member since</span>
-                <span>{{
-                  store.state.user?.createdAt
-                    ? new Date(store.state.user.createdAt).toLocaleDateString()
-                    : "—"
-                }}</span>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div class="avatar-actions">
-          <input
-            ref="avatarInputRef"
-            id="profile-avatar-file-input"
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            class="sr-only"
-            aria-label="Upload avatar image"
-            @change="handleAvatarFileSelected"
-          />
-          <button
-            id="upload-avatar-btn"
-            type="button"
-            class="btn btn-surface"
-            :disabled="isSaving"
-            @click="triggerAvatarPicker"
-          >
-            <AppIcon name="upload" size="14" />
-            <span>Upload Photo</span>
-          </button>
-          <button
-            v-if="avatarUrl"
-            id="clear-avatar-btn"
-            type="button"
-            class="btn btn-ghost-danger"
-            :disabled="isSaving"
-            @click="clearAvatar"
-          >
-            <AppIcon name="trash" size="14" />
-            <span>Remove</span>
-          </button>
-        </div>
-
-        <div class="avatar-preset-strip">
-          <span class="preset-label">Quick Presets:</span>
-          <button
-            type="button"
-            class="preset-swatch"
-            style="background: linear-gradient(135deg, #18181b, #312e81)"
-            title="Indigo Obsidian Avatar"
-            aria-label="Apply Indigo Obsidian preset avatar"
-            @click="applyPresetAvatar('#18181b', '#312e81', '#a5b4fc')"
-          ></button>
-          <button
-            type="button"
-            class="preset-swatch"
-            style="background: linear-gradient(135deg, #0f172a, #0369a1)"
-            title="Cyan Midnight Avatar"
-            aria-label="Apply Cyan Midnight preset avatar"
-            @click="applyPresetAvatar('#0f172a', '#0369a1', '#7dd3fc')"
-          ></button>
-          <button
-            type="button"
-            class="preset-swatch"
-            style="background: linear-gradient(135deg, #1f2937, #047857)"
-            title="Emerald Slate Avatar"
-            aria-label="Apply Emerald Slate preset avatar"
-            @click="applyPresetAvatar('#1f2937', '#047857', '#6ee7b7')"
-          ></button>
-          <span class="preset-hint">PNG/JPG/WebP/GIF up to 512 KB</span>
-          <span v-if="avatarPresets.length === 0" class="sr-only"></span>
-        </div>
-      </section>
-
-      <!-- Role 1 Form: Non-sensitive Personal Details -->
-      <form class="profile-form" @submit.prevent="handleSave">
-        <div class="form-section">
-          <h2 class="section-title">Basic Identity</h2>
-          <div class="grid-2">
-            <div class="form-group">
-              <label for="profile-name" class="form-label"
-                >Display Name <span class="req">*</span></label
-              >
-              <input
-                id="profile-name"
-                v-model="displayName"
-                type="text"
-                required
-                maxlength="64"
-                class="form-input"
-                placeholder="Your full or preferred name"
-                :disabled="isSaving"
-              />
-            </div>
-
-            <div class="form-group">
-              <label for="profile-nickname" class="form-label">Nickname</label>
-              <input
-                id="profile-nickname"
-                v-model="nickname"
-                type="text"
-                maxlength="40"
-                class="form-input"
-                placeholder="e.g. Kira, Senpai, Alex"
-                :disabled="isSaving"
-              />
-            </div>
-          </div>
-
-          <div class="grid-2">
-            <div class="form-group">
-              <label for="profile-dob" class="form-label">Date of Birth</label>
-              <input
-                id="profile-dob"
-                v-model="dateOfBirth"
-                type="date"
-                :max="todayIso"
-                min="1900-01-01"
-                class="form-input"
-                :disabled="isSaving"
-              />
-            </div>
-
-            <div class="form-group">
-              <label for="profile-pronouns" class="form-label"
-                >Pronouns / Gender</label
-              >
-              <select
-                id="profile-pronouns"
-                v-model="pronouns"
-                class="form-input"
-                :disabled="isSaving"
-              >
-                <option value="">Not specified</option>
-                <option
-                  v-for="opt in pronounOptions.filter(Boolean)"
-                  :key="opt"
-                  :value="opt"
+      <!-- Desktop Horizontal Workspace Grid (Left: Identity Hero + Boundary | Right: Personal Form) -->
+      <div class="profile-workspace-grid">
+        <div class="profile-left-col">
+          <!-- Hero Avatar & Identity Preview Card -->
+          <section class="hero-card" aria-label="Profile Identity & Avatar">
+            <div class="hero-left">
+              <div class="avatar-frame">
+                <img
+                  v-if="avatarUrl"
+                  id="profile-avatar-img"
+                  :src="avatarUrl"
+                  alt="User avatar preview"
+                  class="avatar-img"
+                />
+                <span
+                  v-else
+                  id="profile-avatar-initials"
+                  class="avatar-initials"
+                  >{{ userInitials }}</span
                 >
-                  {{ opt }}
-                </option>
-              </select>
-            </div>
-          </div>
-        </div>
+              </div>
 
-        <div class="form-section">
-          <div class="section-title-row">
-            <h2 class="section-title">About &amp; Context</h2>
-            <span class="char-counter">{{ bioLength }} / 500</span>
-          </div>
-          <div class="form-group">
-            <label for="profile-bio" class="form-label"
-              >Bio / Additional Description</label
+              <div class="hero-meta">
+                <div class="hero-name-line">
+                  <span class="hero-display-name">{{
+                    displayName || "Unnamed User"
+                  }}</span>
+                  <span v-if="nickname" class="hero-nickname"
+                    >@{{ nickname }}</span
+                  >
+                  <span v-if="pronouns" class="hero-pronouns">{{
+                    pronouns
+                  }}</span>
+                </div>
+                <p class="hero-bio-preview">
+                  {{
+                    bio ||
+                    "Add a short bio so your companion and workspace reflect who you are."
+                  }}
+                </p>
+                <div class="hero-submeta">
+                  <span v-if="location" class="meta-chip">
+                    <AppIcon name="globe" size="12" />
+                    <span>{{ location }}</span>
+                  </span>
+                  <span v-if="dateOfBirth" class="meta-chip">
+                    <AppIcon name="calendar" size="12" />
+                    <span>{{ dateOfBirth }}</span>
+                    <template v-if="agePreview !== null">
+                      ({{ agePreview }} yrs)
+                    </template>
+                  </span>
+                  <span class="meta-chip">
+                    <span>Member since</span>
+                    <span>{{
+                      store.state.user?.createdAt
+                        ? new Date(
+                            store.state.user.createdAt,
+                          ).toLocaleDateString()
+                        : "—"
+                    }}</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div class="avatar-actions">
+              <input
+                ref="avatarInputRef"
+                id="profile-avatar-file-input"
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                class="sr-only"
+                aria-label="Upload avatar image"
+                @change="handleAvatarFileSelected"
+              />
+              <button
+                id="upload-avatar-btn"
+                type="button"
+                class="btn btn-surface"
+                :disabled="isSaving"
+                @click="triggerAvatarPicker"
+              >
+                <AppIcon name="upload" size="14" />
+                <span>Upload Photo</span>
+              </button>
+              <button
+                v-if="avatarUrl"
+                id="clear-avatar-btn"
+                type="button"
+                class="btn btn-ghost-danger"
+                :disabled="isSaving"
+                @click="clearAvatar"
+              >
+                <AppIcon name="trash" size="14" />
+                <span>Remove</span>
+              </button>
+            </div>
+
+            <div class="avatar-preset-strip">
+              <span class="preset-label">Quick Presets:</span>
+              <button
+                type="button"
+                class="preset-swatch"
+                style="background: linear-gradient(135deg, #18181b, #312e81)"
+                title="Indigo Obsidian Avatar"
+                aria-label="Apply Indigo Obsidian preset avatar"
+                @click="applyPresetAvatar('#18181b', '#312e81', '#a5b4fc')"
+              ></button>
+              <button
+                type="button"
+                class="preset-swatch"
+                style="background: linear-gradient(135deg, #0f172a, #0369a1)"
+                title="Cyan Midnight Avatar"
+                aria-label="Apply Cyan Midnight preset avatar"
+                @click="applyPresetAvatar('#0f172a', '#0369a1', '#7dd3fc')"
+              ></button>
+              <button
+                type="button"
+                class="preset-swatch"
+                style="background: linear-gradient(135deg, #1f2937, #047857)"
+                title="Emerald Slate Avatar"
+                aria-label="Apply Emerald Slate preset avatar"
+                @click="applyPresetAvatar('#1f2937', '#047857', '#6ee7b7')"
+              ></button>
+              <span class="preset-hint">PNG/JPG/WebP/GIF up to 512 KB</span>
+              <span v-if="avatarPresets.length === 0" class="sr-only"></span>
+            </div>
+          </section>
+
+          <!-- Boundary Notice linking to Role 2 -->
+          <section
+            class="security-handoff-card"
+            aria-label="Account Credentials Boundary"
+          >
+            <div class="handoff-copy">
+              <div class="handoff-title">
+                <AppIcon name="lock" size="15" />
+                <span>Looking for Email, Phone Number, or Password?</span>
+              </div>
+              <p class="handoff-desc">
+                Sensitive account credentials and recovery controls are isolated
+                under <strong>Role 2: Account &amp; Security</strong> and
+                require current-password verification.
+              </p>
+            </div>
+            <button
+              id="goto-security-role-btn"
+              type="button"
+              class="btn btn-surface"
+              @click="store.setTab('security')"
             >
-            <textarea
-              id="profile-bio"
-              v-model="bio"
-              rows="3"
-              maxlength="500"
-              class="form-input form-textarea"
-              placeholder="Share your hobbies, work focus, or notes for your workspace profile..."
-              :disabled="isSaving"
-            ></textarea>
-          </div>
-
-          <div class="grid-2">
-            <div class="form-group">
-              <label for="profile-location" class="form-label">Location</label>
-              <input
-                id="profile-location"
-                v-model="location"
-                type="text"
-                maxlength="100"
-                class="form-input"
-                placeholder="e.g. Ho Chi Minh City, Vietnam"
-                :disabled="isSaving"
-              />
-            </div>
-
-            <div class="form-group">
-              <label for="profile-website" class="form-label"
-                >Personal Website / Link</label
-              >
-              <input
-                id="profile-website"
-                v-model="website"
-                type="url"
-                maxlength="200"
-                class="form-input"
-                placeholder="https://example.com"
-                :disabled="isSaving"
-              />
-            </div>
-          </div>
+              <span>Open Account &amp; Security</span>
+            </button>
+          </section>
         </div>
 
-        <div class="form-section">
-          <h2 class="section-title">Regional Preferences</h2>
-          <div class="grid-2">
-            <div class="form-group">
-              <label for="profile-timezone" class="form-label">Timezone</label>
-              <input
-                id="profile-timezone"
-                v-model="timezone"
-                type="text"
-                list="timezone-suggestions"
-                class="form-input"
-                placeholder="e.g. Asia/Ho_Chi_Minh"
-                :disabled="isSaving"
-              />
-              <datalist id="timezone-suggestions">
-                <option v-for="tz in commonTimezones" :key="tz" :value="tz" />
-              </datalist>
-            </div>
-
-            <div class="form-group">
-              <label for="profile-locale" class="form-label"
-                >Language / Locale</label
-              >
-              <input
-                id="profile-locale"
-                v-model="locale"
-                type="text"
-                list="locale-suggestions"
-                class="form-input"
-                placeholder="e.g. en-US or vi-VN"
-                :disabled="isSaving"
-              />
-              <datalist id="locale-suggestions">
-                <option
-                  v-for="loc in commonLocales"
-                  :key="loc.value"
-                  :value="loc.value"
+        <!-- Role 1 Form: Non-sensitive Personal Details -->
+        <form class="profile-form" @submit.prevent="handleSave">
+          <div class="form-section">
+            <h2 class="section-title">Basic Identity</h2>
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="profile-name" class="form-label"
+                  >Display Name <span class="req">*</span></label
                 >
-                  {{ loc.label }}
-                </option>
-              </datalist>
+                <input
+                  id="profile-name"
+                  v-model="displayName"
+                  type="text"
+                  required
+                  maxlength="64"
+                  class="form-input"
+                  placeholder="Your full or preferred name"
+                  :disabled="isSaving"
+                />
+              </div>
+
+              <div class="form-group">
+                <label for="profile-nickname" class="form-label"
+                  >Nickname</label
+                >
+                <input
+                  id="profile-nickname"
+                  v-model="nickname"
+                  type="text"
+                  maxlength="40"
+                  class="form-input"
+                  placeholder="e.g. Kira, Senpai, Alex"
+                  :disabled="isSaving"
+                />
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="profile-dob" class="form-label"
+                  >Date of Birth</label
+                >
+                <input
+                  id="profile-dob"
+                  v-model="dateOfBirth"
+                  type="date"
+                  :max="todayIso"
+                  min="1900-01-01"
+                  class="form-input"
+                  :disabled="isSaving"
+                />
+              </div>
+
+              <div class="form-group">
+                <label for="profile-pronouns" class="form-label"
+                  >Pronouns / Gender</label
+                >
+                <select
+                  id="profile-pronouns"
+                  v-model="pronouns"
+                  class="form-input"
+                  :disabled="isSaving"
+                >
+                  <option value="">Not specified</option>
+                  <option
+                    v-for="opt in pronounOptions.filter(Boolean)"
+                    :key="opt"
+                    :value="opt"
+                  >
+                    {{ opt }}
+                  </option>
+                </select>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div class="action-row">
-          <button
-            id="save-profile-btn"
-            type="submit"
-            class="btn btn-primary"
-            :disabled="isSaving"
-          >
-            <span v-if="isSaving" class="spinner"></span>
-            <span>{{ isSaving ? "Saving..." : "Save Personal Profile" }}</span>
-          </button>
-        </div>
-      </form>
+          <div class="form-section">
+            <div class="section-title-row">
+              <h2 class="section-title">About &amp; Context</h2>
+              <span class="char-counter">{{ bioLength }} / 500</span>
+            </div>
+            <div class="form-group">
+              <label for="profile-bio" class="form-label"
+                >Bio / Additional Description</label
+              >
+              <textarea
+                id="profile-bio"
+                v-model="bio"
+                rows="3"
+                maxlength="500"
+                class="form-input form-textarea"
+                placeholder="Share your hobbies, work focus, or notes for your workspace profile..."
+                :disabled="isSaving"
+              ></textarea>
+            </div>
 
-      <!-- Boundary Notice linking to Role 2 -->
-      <section
-        class="security-handoff-card"
-        aria-label="Account Credentials Boundary"
-      >
-        <div class="handoff-copy">
-          <div class="handoff-title">
-            <AppIcon name="lock" size="15" />
-            <span>Looking for Email, Phone Number, or Password?</span>
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="profile-location" class="form-label"
+                  >Location</label
+                >
+                <input
+                  id="profile-location"
+                  v-model="location"
+                  type="text"
+                  maxlength="100"
+                  class="form-input"
+                  placeholder="e.g. Ho Chi Minh City, Vietnam"
+                  :disabled="isSaving"
+                />
+              </div>
+
+              <div class="form-group">
+                <label for="profile-website" class="form-label"
+                  >Personal Website / Link</label
+                >
+                <input
+                  id="profile-website"
+                  v-model="website"
+                  type="url"
+                  maxlength="200"
+                  class="form-input"
+                  placeholder="https://example.com"
+                  :disabled="isSaving"
+                />
+              </div>
+            </div>
           </div>
-          <p class="handoff-desc">
-            Sensitive account credentials and recovery controls are isolated
-            under <strong>Role 2: Account &amp; Security</strong> and require
-            current-password verification.
-          </p>
-        </div>
-        <button
-          id="goto-security-role-btn"
-          type="button"
-          class="btn btn-surface"
-          @click="store.setTab('security')"
-        >
-          <span>Open Account &amp; Security</span>
-        </button>
-      </section>
+
+          <div class="form-section">
+            <h2 class="section-title">Regional Preferences</h2>
+            <div class="grid-2">
+              <div class="form-group">
+                <label for="profile-timezone" class="form-label"
+                  >Timezone</label
+                >
+                <input
+                  id="profile-timezone"
+                  v-model="timezone"
+                  type="text"
+                  list="timezone-suggestions"
+                  class="form-input"
+                  placeholder="e.g. Asia/Ho_Chi_Minh"
+                  :disabled="isSaving"
+                />
+                <datalist id="timezone-suggestions">
+                  <option v-for="tz in commonTimezones" :key="tz" :value="tz" />
+                </datalist>
+              </div>
+
+              <div class="form-group">
+                <label for="profile-locale" class="form-label"
+                  >Language / Locale</label
+                >
+                <input
+                  id="profile-locale"
+                  v-model="locale"
+                  type="text"
+                  list="locale-suggestions"
+                  class="form-input"
+                  placeholder="e.g. en-US or vi-VN"
+                  :disabled="isSaving"
+                />
+                <datalist id="locale-suggestions">
+                  <option
+                    v-for="loc in commonLocales"
+                    :key="loc.value"
+                    :value="loc.value"
+                  >
+                    {{ loc.label }}
+                  </option>
+                </datalist>
+              </div>
+            </div>
+          </div>
+
+          <div class="action-row">
+            <button
+              id="save-profile-btn"
+              type="submit"
+              class="btn btn-primary"
+              :disabled="isSaving"
+            >
+              <span v-if="isSaving" class="spinner"></span>
+              <span>{{
+                isSaving ? "Saving..." : "Save Personal Profile"
+              }}</span>
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 </template>
@@ -655,11 +679,31 @@ async function handleSave() {
 
 .profile-container {
   width: 100%;
-  max-width: 780px;
+  max-width: min(1380px, 100%);
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+.profile-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (min-width: 960px) {
+  .profile-workspace-grid {
+    grid-template-columns: minmax(320px, 0.88fr) minmax(0, 1.45fr);
+  }
+}
+
+.profile-left-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 
 .role-header-bar {

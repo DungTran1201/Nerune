@@ -22,6 +22,7 @@ describe("Phase 01 Contracts: AI Runtime Schemas, Sanitization & Secret Redactio
       "tool-execution.schema.json",
       "memory-retrieval.schema.json",
       "autonomous-memory.schema.json",
+      "agent-vision.schema.json",
       "runtime-lifecycle.schema.json",
     ];
 
@@ -36,6 +37,9 @@ describe("Phase 01 Contracts: AI Runtime Schemas, Sanitization & Secret Redactio
         );
         expect(parsed.properties.type.enum).toContain("memory_route_request");
         expect(parsed.properties.type.enum).toContain("memory_route_result");
+        expect(parsed.properties.type.enum).toContain("vision_load_model");
+        expect(parsed.properties.type.enum).toContain("vision_infer_frame");
+        expect(parsed.properties.type.enum).toContain("vision_unload_model");
       }
       if (file === "autonomous-memory.schema.json") {
         expect(parsed.$defs.TrustState.enum).toEqual([
