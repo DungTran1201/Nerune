@@ -558,6 +558,31 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
       expect(wrapper.text()).toContain("Model Manager");
       expect(wrapper.text()).toContain("Host Hardware Readiness");
 
+      // Verify separated API Key vs Local Model zones and interactive zone switcher tabs
+      expect(wrapper.find("#mm-zone-nav").exists()).toBe(true);
+      const apiZone = wrapper.find("#zone-api-key");
+      const localZone = wrapper.find("#zone-local-model");
+      expect(apiZone.exists()).toBe(true);
+      expect(localZone.exists()).toBe(true);
+      expect(apiZone.find("#api-key-vault-section").exists()).toBe(true);
+      expect(apiZone.find("#model-usage-dashboard").exists()).toBe(true);
+      expect(apiZone.find(".providers-list").exists()).toBe(true);
+      expect(localZone.find("#hardware-eval-card").exists()).toBe(true);
+      expect(localZone.find("#local-resource-dashboard").exists()).toBe(true);
+      expect(localZone.find(".local-models-grid").exists()).toBe(true);
+
+      await wrapper.find("#mm-zone-tab-api").trigger("click");
+      expect(wrapper.find("#zone-api-key").exists()).toBe(true);
+      expect(wrapper.find("#zone-local-model").exists()).toBe(false);
+
+      await wrapper.find("#mm-zone-tab-local").trigger("click");
+      expect(wrapper.find("#zone-api-key").exists()).toBe(false);
+      expect(wrapper.find("#zone-local-model").exists()).toBe(true);
+
+      await wrapper.find("#mm-zone-tab-all").trigger("click");
+      expect(wrapper.find("#zone-api-key").exists()).toBe(true);
+      expect(wrapper.find("#zone-local-model").exists()).toBe(true);
+
       const dl06Btn = wrapper.find('[id="download-local-qwen3-0.6b"]');
       const dl17Btn = wrapper.find('[id="download-local-qwen3-1.7b"]');
       expect(dl06Btn.exists()).toBe(true);

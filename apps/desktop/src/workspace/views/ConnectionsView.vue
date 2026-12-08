@@ -38,6 +38,7 @@ const paramDraft = reactive<ModelParameters>({
   contextLength: 8192,
 });
 
+const activeZone = ref<"all" | "api" | "local">("all");
 const expandedChecks = reactive<Record<string, boolean>>({});
 
 onMounted(() => {
@@ -274,15 +275,51 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
 
 <template>
   <div class="view-container">
-    <div class="section-header">
+    <div class="section-header mm-header-row">
       <div>
         <h2>Model Manager</h2>
         <p>
-          Manage encrypted API keys, monitor real-time token usage, enable
-          Resource Saver mode, tune per-model parameters, evaluate host
-          hardware, and run offline Qwen3 models.
+          Organized into two zones: Cloud API Keys &amp; Usage Analytics, and
+          Local Offline Models &amp; Live Hardware Telemetry.
         </p>
       </div>
+
+      <nav
+        id="mm-zone-nav"
+        class="mm-zone-tabs"
+        aria-label="Model Manager Section Filter"
+      >
+        <button
+          id="mm-zone-tab-all"
+          type="button"
+          :class="['mm-zone-tab', { active: activeZone === 'all' }]"
+          @click="activeZone = 'all'"
+        >
+          All Zones
+        </button>
+        <button
+          id="mm-zone-tab-api"
+          type="button"
+          :class="['mm-zone-tab', { active: activeZone === 'api' }]"
+          @click="activeZone = 'api'"
+        >
+          <span>API Keys &amp; Cloud</span>
+          <span class="zone-tab-pill font-mono"
+            >{{ store.state.secrets.length }}/3</span
+          >
+        </button>
+        <button
+          id="mm-zone-tab-local"
+          type="button"
+          :class="['mm-zone-tab', { active: activeZone === 'local' }]"
+          @click="activeZone = 'local'"
+        >
+          <span>Local Models</span>
+          <span class="zone-tab-pill font-mono">{{
+            readyLocalModels.length
+          }}</span>
+        </button>
+      </nav>
     </div>
 
     <div
@@ -301,865 +338,932 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
       {{ paramSaveNotice || store.state.authNotice }}
     </div>
 
-    <!-- Top Horizontal Desktop Workspace: Left (Vault + Fallback + Hardware) | Right (Usage Analytics & Quota) -->
-    <div class="mm-top-grid">
-      <div class="mm-left-col">
-        <!-- Integrated API Key Vault (KMS / AES-256-GCM) -->
-        <section
-          id="api-key-vault-section"
-          class="vault-card"
-          aria-label="Unified API Key Vault"
-        >
-          <div class="vault-header-row">
-            <div class="vault-title-block">
-              <AppIcon name="secrets" size="16" />
-              <div>
-                <h3 class="card-subtitle">API Key Vault (AES-256-GCM)</h3>
-                <p class="provider-desc">
-                  Keys are envelope-encrypted at rest, never logged, and never
-                  returned in full to the renderer.
-                </p>
+    <!-- ================================================================ -->
+    <!-- ZONE 1: API KEYS, CLOUD PROVIDERS & USAGE ANALYTICS               -->
+    <!-- ================================================================ -->
+    <section
+      v-if="activeZone === 'all' || activeZone === 'api'"
+      id="zone-api-key"
+      class="mm-zone-section zone-cloud"
+      aria-label="Zone 1: API Keys and Cloud Providers"
+    >
+      <div class="mm-zone-header">
+        <div class="mm-zone-title-wrap">
+          <span class="zone-kicker zone-kicker-cloud font-mono"
+            >ZONE 01 · API KEY &amp; CLOUD</span
+          >
+          <h3 class="zone-heading">
+            Encrypted API Key Vault, Cloud Providers &amp; Usage Analytics
+          </h3>
+          <p class="zone-subtitle">
+            Manage AES-256-GCM encrypted keys, test provider connectivity, tune
+            cloud parameters, and monitor token consumption with Resource Saver.
+          </p>
+        </div>
+        <span class="vault-count-pill font-mono">
+          {{ store.state.secrets.length }} / 3 Providers Linked
+        </span>
+      </div>
+
+      <!-- Zone 1 Top Grid: Left (API Key Vault) | Right (Usage Analytics & Resource Saver) -->
+      <div class="mm-top-grid">
+        <div class="mm-left-col">
+          <!-- Integrated API Key Vault (KMS / AES-256-GCM) -->
+          <section
+            id="api-key-vault-section"
+            class="vault-card"
+            aria-label="Unified API Key Vault"
+          >
+            <div class="vault-header-row">
+              <div class="vault-title-block">
+                <AppIcon name="secrets" size="16" />
+                <div>
+                  <h3 class="card-subtitle">API Key Vault (AES-256-GCM)</h3>
+                  <p class="provider-desc">
+                    Keys are envelope-encrypted at rest, never logged, and never
+                    returned in full to the renderer.
+                  </p>
+                </div>
+              </div>
+              <span class="vault-count-pill font-mono">
+                {{ store.state.secrets.length }} / 3 Linked
+              </span>
+            </div>
+
+            <form class="vault-quick-form" @submit.prevent="handleSaveVaultKey">
+              <select
+                id="vault-provider-select"
+                v-model="vaultProvider"
+                class="model-select"
+                aria-label="Select AI Provider for API Key"
+                :disabled="savingVaultKey"
+              >
+                <option value="gemini">Google Gemini</option>
+                <option value="openai">OpenAI GPT</option>
+                <option value="anthropic">Anthropic Claude</option>
+              </select>
+
+              <div class="vault-input-wrap">
+                <input
+                  id="vault-key-input"
+                  v-model="vaultApiKey"
+                  :type="showVaultKey ? 'text' : 'password'"
+                  class="secret-input"
+                  placeholder="Add or rotate API key (min 8 chars)..."
+                  autocomplete="off"
+                  aria-label="API Key Input"
+                  :disabled="savingVaultKey"
+                />
+                <button
+                  id="vault-toggle-visibility-btn"
+                  type="button"
+                  class="eye-toggle-btn"
+                  :title="
+                    showVaultKey ? 'Hide input' : 'Show input while typing'
+                  "
+                  :aria-label="
+                    showVaultKey ? 'Hide API key input' : 'Show API key input'
+                  "
+                  @click="showVaultKey = !showVaultKey"
+                >
+                  <AppIcon :name="showVaultKey ? 'eye-off' : 'eye'" size="14" />
+                </button>
+              </div>
+
+              <button
+                id="vault-save-key-btn"
+                type="submit"
+                class="btn-primary"
+                :disabled="savingVaultKey || vaultApiKey.trim().length < 8"
+              >
+                {{
+                  savingVaultKey
+                    ? "Encrypting..."
+                    : getSecretHint(vaultProvider)
+                      ? "Rotate & Verify"
+                      : "Save & Verify"
+                }}
+              </button>
+            </form>
+
+            <div v-if="store.state.secrets.length > 0" class="vault-chips-row">
+              <div
+                v-for="sec in store.state.secrets"
+                :key="sec.provider"
+                :id="`vault-item-${sec.provider}`"
+                class="vault-chip"
+              >
+                <span class="vault-prov-tag">{{
+                  sec.provider.toUpperCase()
+                }}</span>
+                <code class="vault-hint">{{ sec.keyHint }}</code>
+                <span class="vault-date">
+                  {{ new Date(sec.updatedAt).toLocaleDateString() }}
+                </span>
+                <button
+                  type="button"
+                  class="chip-action-btn"
+                  title="Rotate key"
+                  @click="openRotateKeyFor(sec.provider)"
+                >
+                  Rotate
+                </button>
+                <button
+                  type="button"
+                  class="chip-action-btn danger"
+                  title="Delete key"
+                  @click="confirmRemoveProvider = sec.provider"
+                >
+                  Remove
+                </button>
               </div>
             </div>
-            <span class="vault-count-pill font-mono">
-              {{ store.state.secrets.length }} / 3 Providers Linked
-            </span>
-          </div>
 
-          <form class="vault-quick-form" @submit.prevent="handleSaveVaultKey">
-            <select
-              id="vault-provider-select"
-              v-model="vaultProvider"
-              class="model-select"
-              aria-label="Select AI Provider for API Key"
-              :disabled="savingVaultKey"
-            >
-              <option value="gemini">Google Gemini</option>
-              <option value="openai">OpenAI GPT</option>
-              <option value="anthropic">Anthropic Claude</option>
-            </select>
-
-            <div class="vault-input-wrap">
-              <input
-                id="vault-key-input"
-                v-model="vaultApiKey"
-                :type="showVaultKey ? 'text' : 'password'"
-                class="secret-input"
-                placeholder="Add or rotate API key (min 8 chars)..."
-                autocomplete="off"
-                aria-label="API Key Input"
-                :disabled="savingVaultKey"
-              />
-              <button
-                id="vault-toggle-visibility-btn"
-                type="button"
-                class="eye-toggle-btn"
-                :title="showVaultKey ? 'Hide input' : 'Show input while typing'"
-                :aria-label="
-                  showVaultKey ? 'Hide API key input' : 'Show API key input'
-                "
-                @click="showVaultKey = !showVaultKey"
-              >
-                <AppIcon :name="showVaultKey ? 'eye-off' : 'eye'" size="14" />
-              </button>
-            </div>
-
-            <button
-              id="vault-save-key-btn"
-              type="submit"
-              class="btn-primary"
-              :disabled="savingVaultKey || vaultApiKey.trim().length < 8"
-            >
-              {{
-                savingVaultKey
-                  ? "Encrypting..."
-                  : getSecretHint(vaultProvider)
-                    ? "Rotate & Verify"
-                    : "Save & Verify"
-              }}
-            </button>
-          </form>
-
-          <div v-if="store.state.secrets.length > 0" class="vault-chips-row">
             <div
-              v-for="sec in store.state.secrets"
-              :key="sec.provider"
-              :id="`vault-item-${sec.provider}`"
-              class="vault-chip"
+              v-if="confirmRemoveProvider"
+              class="confirm-delete-strip"
+              role="alertdialog"
+              aria-label="Confirm API key removal"
             >
-              <span class="vault-prov-tag">{{
-                sec.provider.toUpperCase()
-              }}</span>
-              <code class="vault-hint">{{ sec.keyHint }}</code>
-              <span class="vault-date">
-                {{ new Date(sec.updatedAt).toLocaleDateString() }}
+              <span>
+                Remove stored API key for
+                <strong>{{ confirmRemoveProvider.toUpperCase() }}</strong
+                >?
               </span>
-              <button
-                type="button"
-                class="chip-action-btn"
-                title="Rotate key"
-                @click="openRotateKeyFor(sec.provider)"
-              >
-                Rotate
-              </button>
-              <button
-                type="button"
-                class="chip-action-btn danger"
-                title="Delete key"
-                @click="confirmRemoveProvider = sec.provider"
-              >
-                Remove
-              </button>
+              <div class="confirm-actions">
+                <button
+                  :id="`confirm-remove-key-${confirmRemoveProvider}`"
+                  type="button"
+                  class="btn-danger btn-sm"
+                  @click="handleRemoveKey(confirmRemoveProvider)"
+                >
+                  Confirm Remove
+                </button>
+                <button
+                  type="button"
+                  class="btn-secondary btn-sm"
+                  @click="confirmRemoveProvider = null"
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
-          </div>
-
-          <div
-            v-if="confirmRemoveProvider"
-            class="confirm-delete-strip"
-            role="alertdialog"
-            aria-label="Confirm API key removal"
-          >
-            <span>
-              Remove stored API key for
-              <strong>{{ confirmRemoveProvider.toUpperCase() }}</strong
-              >?
-            </span>
-            <div class="confirm-actions">
-              <button
-                :id="`confirm-remove-key-${confirmRemoveProvider}`"
-                type="button"
-                class="btn-danger btn-sm"
-                @click="handleRemoveKey(confirmRemoveProvider)"
-              >
-                Confirm Remove
-              </button>
-              <button
-                type="button"
-                class="btn-secondary btn-sm"
-                @click="confirmRemoveProvider = null"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <section
-          class="fallback-card"
-          aria-label="Automatic Local Fallback Policy"
-        >
-          <div class="fallback-main">
-            <div>
-              <h3 class="card-subtitle">Automatic Local Fallback</h3>
-              <p class="provider-desc">
-                Automatically route chat turns to a downloaded Qwen3 model when
-                no cloud API key is configured or provider returns HTTP 429.
-              </p>
-            </div>
-            <label class="toggle-label">
-              <input
-                id="auto-fallback-toggle"
-                type="checkbox"
-                :checked="store.state.modelPreferences.autoFallbackToLocal"
-                @change="handleToggleAutoFallback"
-              />
-              <span>{{
-                store.state.modelPreferences.autoFallbackToLocal
-                  ? "Enabled"
-                  : "Disabled"
-              }}</span>
-            </label>
-          </div>
-
-          <div
-            v-if="store.state.modelPreferences.autoFallbackToLocal"
-            class="fallback-target-row"
-          >
-            <label for="fallback-model-select" class="model-label"
-              >Preferred Fallback Model:</label
-            >
-            <select
-              id="fallback-model-select"
-              class="model-select"
-              :value="
-                store.state.modelPreferences.preferredFallbackModelId || ''
-              "
-              @change="handlePreferredFallbackChange"
-            >
-              <option value="">Auto (First Ready Qwen3 Model)</option>
-              <option
-                v-for="lm in readyLocalModels"
-                :key="lm.id"
-                :value="lm.id"
-              >
-                {{ lm.displayName }}
-              </option>
-            </select>
-            <span v-if="readyLocalModels.length === 0" class="hint-muted">
-              Download Qwen3-0.6B or Qwen3-1.7B below to activate offline
-              fallback.
-            </span>
-          </div>
-        </section>
-
-        <!-- Host Hardware Evaluation Card -->
-        <section
-          v-if="store.state.hardwareReport"
-          id="hardware-eval-card"
-          class="hardware-card"
-          aria-label="Host Hardware Compatibility Report"
-        >
-          <div class="provider-header-row hw-header-between">
-            <h3 class="card-subtitle">Host Hardware Readiness</h3>
-            <div class="hw-header-actions">
-              <span
-                :class="[
-                  'status-badge',
-                  store.state.hardwareReport.overallTier === 'insufficient'
-                    ? 'status-incompatible'
-                    : 'status-ready',
-                ]"
-              >
-                {{ overallTierLabel(store.state.hardwareReport.overallTier) }}
-              </span>
-              <button
-                id="refresh-hardware-btn"
-                type="button"
-                class="btn-secondary btn-sm"
-                :disabled="evaluatingHardware"
-                @click="handleRefreshHardware"
-              >
-                <AppIcon name="refresh" size="12" />
-                <span>{{
-                  evaluatingHardware ? "Evaluating..." : "Re-evaluate"
-                }}</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="hw-metrics-grid">
-            <div class="hw-metric">
-              <span class="hw-k">CPU</span>
-              <span class="hw-v"
-                >{{ store.state.hardwareReport.cpu.logicalCores }} cores ({{
-                  store.state.hardwareReport.cpu.arch
-                }})</span
-              >
-            </div>
-            <div class="hw-metric">
-              <span class="hw-k">System RAM</span>
-              <span class="hw-v"
-                >{{ store.state.hardwareReport.memory.availableGb }} GB free /
-                {{ store.state.hardwareReport.memory.totalGb }} GB</span
-              >
-            </div>
-            <div class="hw-metric">
-              <span class="hw-k">Disk Space</span>
-              <span class="hw-v"
-                >{{ store.state.hardwareReport.storage.freeGb }} GB free</span
-              >
-            </div>
-            <div class="hw-metric">
-              <span class="hw-k">Accelerator</span>
-              <span class="hw-v"
-                >{{ store.state.hardwareReport.gpu.name }} ({{
-                  store.state.hardwareReport.accelerator.toUpperCase()
-                }})</span
-              >
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <div class="mm-right-col">
-        <!-- Real-Time Usage Dashboard & Resource Saver -->
-        <ModelUsageDashboard />
-      </div>
-    </div>
-
-    <!-- Section 1: Cloud AI Providers -->
-    <h3 class="group-heading">Cloud AI Providers &amp; Parameters</h3>
-    <div class="providers-list">
-      <div
-        v-for="conn in store.state.modelConnections"
-        :key="conn.provider"
-        class="provider-card"
-      >
-        <div class="provider-main">
-          <div class="provider-info">
-            <div class="provider-header-row">
-              <h3 class="provider-name">{{ conn.displayName }}</h3>
-              <span
-                :class="[
-                  'status-badge',
-                  getSecretHint(conn.provider)
-                    ? 'status-ready'
-                    : 'status-not-configured',
-                ]"
-              >
-                {{
-                  getSecretHint(conn.provider)
-                    ? conn.status === "ready"
-                      ? "Ready"
-                      : conn.status === "error"
-                        ? "Error"
-                        : "Configured"
-                    : "Not Configured"
-                }}
-              </span>
-            </div>
-
-            <p class="provider-desc">
-              <span v-if="getSecretHint(conn.provider)">
-                Key active: <code>{{ getSecretHint(conn.provider) }}</code>
-                <template v-if="getSecretRecord(conn.provider)?.updatedAt">
-                  &middot; Updated
-                  {{
-                    new Date(
-                      getSecretRecord(conn.provider)!.updatedAt,
-                    ).toLocaleDateString()
-                  }}
-                </template>
-              </span>
-              <span v-else>
-                No API key installed. Add a key or rely on local Qwen3 offline
-                models.
-              </span>
-            </p>
-          </div>
-
-          <div class="provider-actions">
-            <template v-if="getSecretHint(conn.provider)">
-              <button
-                :id="`test-conn-${conn.provider}`"
-                class="btn-secondary"
-                :disabled="testingProvider === conn.provider"
-                @click="handleTest(conn.provider)"
-              >
-                {{
-                  testingProvider === conn.provider
-                    ? "Testing..."
-                    : "Test Connection"
-                }}
-              </button>
-              <button
-                :id="`rotate-key-${conn.provider}`"
-                type="button"
-                class="btn-secondary"
-                @click="
-                  activeInputProvider =
-                    activeInputProvider === conn.provider ? null : conn.provider
-                "
-              >
-                {{
-                  activeInputProvider === conn.provider
-                    ? "Cancel"
-                    : "Rotate Key"
-                }}
-              </button>
-              <button
-                :id="`remove-conn-${conn.provider}`"
-                class="btn-danger"
-                @click="handleRemoveKey(conn.provider)"
-              >
-                Remove
-              </button>
-            </template>
-            <template v-else>
-              <button
-                :id="`add-key-${conn.provider}`"
-                class="btn-primary"
-                @click="
-                  activeInputProvider =
-                    activeInputProvider === conn.provider ? null : conn.provider
-                "
-              >
-                {{
-                  activeInputProvider === conn.provider
-                    ? "Cancel"
-                    : "Configure Key"
-                }}
-              </button>
-            </template>
-          </div>
+          </section>
         </div>
 
-        <!-- Input drawer if configuring or rotating key -->
+        <div class="mm-right-col">
+          <!-- Real-Time Usage Dashboard & Resource Saver -->
+          <ModelUsageDashboard />
+        </div>
+      </div>
+
+      <!-- Cloud AI Providers & Parameters -->
+      <h4 class="group-heading">Cloud AI Providers &amp; Parameters</h4>
+      <div class="providers-list">
         <div
-          v-if="activeInputProvider === conn.provider"
-          class="key-input-drawer"
+          v-for="conn in store.state.modelConnections"
+          :key="conn.provider"
+          class="provider-card"
         >
-          <label class="input-label">
-            {{
-              getSecretHint(conn.provider)
-                ? `Rotate ${conn.displayName} API Key`
-                : `Enter ${conn.displayName} API Key`
-            }}
-          </label>
-          <div class="input-row">
-            <div class="vault-input-wrap">
-              <input
-                v-model="newApiKey"
-                :type="showInlineKey ? 'text' : 'password'"
-                class="secret-input"
-                placeholder="Paste secret API key (min 8 chars)..."
-                autocomplete="off"
-              />
-              <button
-                type="button"
-                class="eye-toggle-btn"
-                :aria-label="showInlineKey ? 'Hide key' : 'Show key'"
-                @click="showInlineKey = !showInlineKey"
-              >
-                <AppIcon :name="showInlineKey ? 'eye-off' : 'eye'" size="14" />
-              </button>
-            </div>
-            <button
-              class="btn-primary"
-              :disabled="newApiKey.trim().length < 8"
-              @click="handleSaveKey(conn.provider)"
-            >
-              {{ getSecretHint(conn.provider) ? "Update Key" : "Save Key" }}
-            </button>
-          </div>
-        </div>
-
-        <!-- Model selector & per-model parameter tuning -->
-        <div
-          v-if="conn.availableModels.length > 0 || conn.selectedModel"
-          class="model-select-row"
-        >
-          <label class="model-label">Model:</label>
-          <select v-model="conn.selectedModel" class="model-select">
-            <option v-for="m in conn.availableModels" :key="m" :value="m">
-              {{ m }}
-            </option>
-          </select>
-          <button
-            v-if="conn.selectedModel"
-            :id="`tune-params-${conn.provider}`"
-            type="button"
-            class="btn-secondary btn-sm"
-            @click="toggleParamEditor(conn.provider, conn.selectedModel)"
-          >
-            {{
-              editingParamKey === `${conn.provider}:${conn.selectedModel}`
-                ? "Close Parameters"
-                : "Tune Parameters"
-            }}
-          </button>
-          <button
-            v-if="conn.selectedModel"
-            type="button"
-            class="btn-secondary btn-sm"
-            @click="handleUseModelInChat(conn.provider, conn.selectedModel)"
-          >
-            {{
-              activeAgent?.preferredModel === conn.selectedModel &&
-              activeAgent?.preferredProvider === conn.provider
-                ? "Active in Chat"
-                : "Set Active"
-            }}
-          </button>
-        </div>
-
-        <!-- Per-Model Parameter Customization Drawer -->
-        <div
-          v-if="
-            conn.selectedModel &&
-            editingParamKey === `${conn.provider}:${conn.selectedModel}`
-          "
-          :id="`params-drawer-${conn.provider}`"
-          class="params-drawer"
-        >
-          <div class="params-grid">
-            <div class="param-field">
-              <label class="param-label"
-                >Temperature ({{ paramDraft.temperature }})</label
-              >
-              <input
-                v-model.number="paramDraft.temperature"
-                type="range"
-                min="0"
-                max="2"
-                step="0.05"
-              />
-            </div>
-            <div class="param-field">
-              <label class="param-label">Max Tokens</label>
-              <input
-                v-model.number="paramDraft.maxTokens"
-                type="number"
-                min="64"
-                max="131072"
-                class="param-input"
-              />
-            </div>
-            <div class="param-field">
-              <label class="param-label">Top-P ({{ paramDraft.topP }})</label>
-              <input
-                v-model.number="paramDraft.topP"
-                type="range"
-                min="0.05"
-                max="1"
-                step="0.05"
-              />
-            </div>
-            <div class="param-field">
-              <label class="param-label">Top-K</label>
-              <input
-                v-model.number="paramDraft.topK"
-                type="number"
-                min="1"
-                max="200"
-                class="param-input"
-              />
-            </div>
-            <div class="param-field">
-              <label class="param-label">Presence Penalty</label>
-              <input
-                v-model.number="paramDraft.presencePenalty"
-                type="number"
-                min="-2"
-                max="2"
-                step="0.1"
-                class="param-input"
-              />
-            </div>
-            <div class="param-field">
-              <label class="param-label">Frequency Penalty</label>
-              <input
-                v-model.number="paramDraft.frequencyPenalty"
-                type="number"
-                min="-2"
-                max="2"
-                step="0.1"
-                class="param-input"
-              />
-            </div>
-          </div>
-          <div class="params-actions">
-            <button
-              :id="`save-params-${conn.provider}`"
-              type="button"
-              class="btn-primary btn-sm"
-              @click="handleSaveParameters(conn.provider, conn.selectedModel)"
-            >
-              Save Parameters
-            </button>
-            <button
-              type="button"
-              class="btn-secondary btn-sm"
-              @click="handleResetParameters(conn.provider, conn.selectedModel)"
-            >
-              Reset Defaults
-            </button>
-          </div>
-        </div>
-
-        <!-- Error notification if any -->
-        <div v-if="conn.errorMessage" class="error-strip">
-          {{ conn.errorMessage }}
-        </div>
-      </div>
-    </div>
-
-    <!-- Section 2: Hardware Evaluation & Local Qwen3 Models -->
-    <div class="section-subheader">
-      <div>
-        <h3 class="group-heading">
-          Local Offline Models (Qwen3) &amp; Hardware Gate
-        </h3>
-        <p class="provider-desc">
-          Hardware compatibility is verified before downloading local GGUF
-          weights, with real-time RAM, GPU/VRAM, and storage telemetry below.
-        </p>
-      </div>
-    </div>
-
-    <LocalModelResourceDashboard />
-
-    <!-- Local Qwen3 Model Cards -->
-    <div class="local-models-grid">
-      <div
-        v-for="model in store.state.localModels"
-        :key="model.id"
-        :id="`local-model-card-${model.id}`"
-        class="provider-card"
-      >
-        <div class="provider-main">
-          <div class="provider-info">
-            <div class="provider-header-row">
-              <h3 class="provider-name">{{ model.displayName }}</h3>
-              <span
-                :class="[
-                  'status-badge',
-                  model.eligibility.tier === 'incompatible'
-                    ? 'status-incompatible'
-                    : model.status === 'ready'
+          <div class="provider-main">
+            <div class="provider-info">
+              <div class="provider-header-row">
+                <h3 class="provider-name">{{ conn.displayName }}</h3>
+                <span
+                  :class="[
+                    'status-badge',
+                    getSecretHint(conn.provider)
                       ? 'status-ready'
                       : 'status-not-configured',
-                ]"
-              >
-                {{
-                  model.status === "ready"
-                    ? "Installed & Ready"
-                    : eligibilityLabel(model.eligibility.tier)
-                }}
-              </span>
+                  ]"
+                >
+                  {{
+                    getSecretHint(conn.provider)
+                      ? conn.status === "ready"
+                        ? "Ready"
+                        : conn.status === "error"
+                          ? "Error"
+                          : "Configured"
+                      : "Not Configured"
+                  }}
+                </span>
+              </div>
+
+              <p class="provider-desc">
+                <span v-if="getSecretHint(conn.provider)">
+                  Key active: <code>{{ getSecretHint(conn.provider) }}</code>
+                  <template v-if="getSecretRecord(conn.provider)?.updatedAt">
+                    &middot; Updated
+                    {{
+                      new Date(
+                        getSecretRecord(conn.provider)!.updatedAt,
+                      ).toLocaleDateString()
+                    }}
+                  </template>
+                </span>
+                <span v-else>
+                  No API key installed. Add a key or rely on local Qwen3 offline
+                  models.
+                </span>
+              </p>
             </div>
 
-            <p class="provider-desc">
-              Quantization: <code>{{ model.quantization }}</code> &middot; Size:
-              <code>{{ formatBytes(model.sizeBytes) }}</code> &middot; Min RAM:
-              <code>{{ model.requirements.minRamGb }} GB</code> &middot; Min
-              Disk: <code>{{ model.requirements.minDiskGb }} GB</code>
-              <template v-if="model.eligibility.eligible">
-                &middot; Est. ~{{ model.eligibility.estimatedTokensPerSec }}
-                tok/s
+            <div class="provider-actions">
+              <template v-if="getSecretHint(conn.provider)">
+                <button
+                  :id="`test-conn-${conn.provider}`"
+                  class="btn-secondary"
+                  :disabled="testingProvider === conn.provider"
+                  @click="handleTest(conn.provider)"
+                >
+                  {{
+                    testingProvider === conn.provider
+                      ? "Testing..."
+                      : "Test Connection"
+                  }}
+                </button>
+                <button
+                  :id="`rotate-key-${conn.provider}`"
+                  type="button"
+                  class="btn-secondary"
+                  @click="
+                    activeInputProvider =
+                      activeInputProvider === conn.provider
+                        ? null
+                        : conn.provider
+                  "
+                >
+                  {{
+                    activeInputProvider === conn.provider
+                      ? "Cancel"
+                      : "Rotate Key"
+                  }}
+                </button>
+                <button
+                  :id="`remove-conn-${conn.provider}`"
+                  class="btn-danger"
+                  @click="handleRemoveKey(conn.provider)"
+                >
+                  Remove
+                </button>
               </template>
-            </p>
+              <template v-else>
+                <button
+                  :id="`add-key-${conn.provider}`"
+                  class="btn-primary"
+                  @click="
+                    activeInputProvider =
+                      activeInputProvider === conn.provider
+                        ? null
+                        : conn.provider
+                  "
+                >
+                  {{
+                    activeInputProvider === conn.provider
+                      ? "Cancel"
+                      : "Configure Key"
+                  }}
+                </button>
+              </template>
+            </div>
           </div>
 
-          <div class="provider-actions">
-            <template
-              v-if="
-                model.status === 'downloading' || model.status === 'verifying'
-              "
-            >
-              <button
-                :id="`cancel-local-${model.id}`"
-                type="button"
-                class="btn-danger"
-                @click="handleCancelLocal(model.id)"
-              >
-                Cancel Download
-              </button>
-            </template>
-            <template v-else-if="model.status === 'ready'">
-              <button
-                :id="`activate-local-${model.id}`"
-                type="button"
-                class="btn-primary"
-                @click="handleUseModelInChat('local', model.id)"
-              >
-                {{
-                  activeAgent?.preferredProvider === "local" &&
-                  activeAgent?.preferredModel === model.id
-                    ? "Active in Chat"
-                    : "Use in Chat"
-                }}
-              </button>
-              <button
-                :id="`tune-params-local-${model.id}`"
-                type="button"
-                class="btn-secondary"
-                @click="toggleParamEditor('local', model.id)"
-              >
-                Parameters
-              </button>
-              <button
-                :id="`delete-local-${model.id}`"
-                type="button"
-                class="btn-danger"
-                @click="handleDeleteLocal(model.id)"
-              >
-                Delete
-              </button>
-            </template>
-            <template v-else>
-              <button
-                :id="`download-local-${model.id}`"
-                type="button"
-                class="btn-primary"
-                :disabled="!model.eligibility.eligible"
-                @click="handleDownloadLocal(model)"
-              >
-                {{
-                  model.eligibility.eligible
-                    ? "Download Model"
-                    : "Hardware Not Eligible"
-                }}
-              </button>
-            </template>
-          </div>
-        </div>
-
-        <!-- Download Progress Bar -->
-        <div
-          v-if="model.status === 'downloading' || model.status === 'verifying'"
-          class="download-progress-box"
-        >
-          <div class="progress-meta">
-            <span>
+          <!-- Input drawer if configuring or rotating key -->
+          <div
+            v-if="activeInputProvider === conn.provider"
+            class="key-input-drawer"
+          >
+            <label class="input-label">
               {{
-                model.status === "verifying"
-                  ? "Verifying GGUF integrity..."
-                  : `Downloading ${formatBytes(model.downloadedBytes)} / ${formatBytes(model.sizeBytes)}`
+                getSecretHint(conn.provider)
+                  ? `Rotate ${conn.displayName} API Key`
+                  : `Enter ${conn.displayName} API Key`
               }}
-            </span>
-            <span>{{ model.percent }}%</span>
-          </div>
-          <div
-            class="progress-track"
-            role="progressbar"
-            :aria-valuenow="model.percent"
-            aria-valuemin="0"
-            aria-valuemax="100"
-          >
-            <div
-              class="progress-fill"
-              :style="{ width: `${model.percent}%` }"
-            ></div>
-          </div>
-        </div>
-
-        <!-- Hardware Blocking Reasons or Warnings -->
-        <div
-          v-if="
-            !model.eligibility.eligible &&
-            model.eligibility.blockingReasons.length > 0
-          "
-          class="error-strip"
-        >
-          <strong>Cannot download:</strong>
-          {{ model.eligibility.blockingReasons.join(" • ") }}
-        </div>
-        <div
-          v-else-if="model.eligibility.warnings.length > 0"
-          class="warning-strip"
-        >
-          {{ model.eligibility.warnings.join(" ") }}
-        </div>
-
-        <div v-if="model.errorMessage" class="error-strip">
-          {{ model.errorMessage }}
-        </div>
-
-        <!-- Toggleable Hardware Check Details -->
-        <div
-          v-if="model.eligibility.checks.length > 0"
-          class="checks-toggle-row"
-        >
-          <button
-            type="button"
-            class="link-btn"
-            @click="expandedChecks[model.id] = !expandedChecks[model.id]"
-          >
-            {{
-              expandedChecks[model.id]
-                ? "Hide Hardware Checks"
-                : "Inspect Hardware Checks"
-            }}
-          </button>
-        </div>
-        <div v-if="expandedChecks[model.id]" class="checks-grid">
-          <div
-            v-for="chk in model.eligibility.checks"
-            :key="chk.metric"
-            :class="['check-pill', chk.passed ? 'check-pass' : 'check-fail']"
-          >
-            <span class="check-title">{{ chk.label }}</span>
-            <span class="check-detail"
-              >{{ chk.actual }} (req {{ chk.required }})</span
-            >
-          </div>
-        </div>
-
-        <!-- Local Model Parameters Editor -->
-        <div
-          v-if="editingParamKey === `local:${model.id}`"
-          :id="`params-drawer-local-${model.id}`"
-          class="params-drawer"
-        >
-          <div class="params-grid">
-            <div class="param-field">
-              <label class="param-label"
-                >Temperature ({{ paramDraft.temperature }})</label
+            </label>
+            <div class="input-row">
+              <div class="vault-input-wrap">
+                <input
+                  v-model="newApiKey"
+                  :type="showInlineKey ? 'text' : 'password'"
+                  class="secret-input"
+                  placeholder="Paste secret API key (min 8 chars)..."
+                  autocomplete="off"
+                />
+                <button
+                  type="button"
+                  class="eye-toggle-btn"
+                  :aria-label="showInlineKey ? 'Hide key' : 'Show key'"
+                  @click="showInlineKey = !showInlineKey"
+                >
+                  <AppIcon
+                    :name="showInlineKey ? 'eye-off' : 'eye'"
+                    size="14"
+                  />
+                </button>
+              </div>
+              <button
+                class="btn-primary"
+                :disabled="newApiKey.trim().length < 8"
+                @click="handleSaveKey(conn.provider)"
               >
-              <input
-                v-model.number="paramDraft.temperature"
-                type="range"
-                min="0"
-                max="2"
-                step="0.05"
-              />
-            </div>
-            <div class="param-field">
-              <label class="param-label">Max Tokens</label>
-              <input
-                v-model.number="paramDraft.maxTokens"
-                type="number"
-                min="64"
-                max="32768"
-                class="param-input"
-              />
-            </div>
-            <div class="param-field">
-              <label class="param-label">Top-P ({{ paramDraft.topP }})</label>
-              <input
-                v-model.number="paramDraft.topP"
-                type="range"
-                min="0.05"
-                max="1"
-                step="0.05"
-              />
-            </div>
-            <div class="param-field">
-              <label class="param-label">Top-K</label>
-              <input
-                v-model.number="paramDraft.topK"
-                type="number"
-                min="1"
-                max="200"
-                class="param-input"
-              />
-            </div>
-            <div class="param-field">
-              <label class="param-label">Repeat Penalty</label>
-              <input
-                v-model.number="paramDraft.repeatPenalty"
-                type="number"
-                min="0.5"
-                max="2"
-                step="0.05"
-                class="param-input"
-              />
-            </div>
-            <div class="param-field">
-              <label class="param-label">Context Length</label>
-              <input
-                v-model.number="paramDraft.contextLength"
-                type="number"
-                min="512"
-                max="32768"
-                step="512"
-                class="param-input"
-              />
+                {{ getSecretHint(conn.provider) ? "Update Key" : "Save Key" }}
+              </button>
             </div>
           </div>
-          <div class="params-actions">
+
+          <!-- Model selector & per-model parameter tuning -->
+          <div
+            v-if="conn.availableModels.length > 0 || conn.selectedModel"
+            class="model-select-row"
+          >
+            <label class="model-label">Model:</label>
+            <select v-model="conn.selectedModel" class="model-select">
+              <option v-for="m in conn.availableModels" :key="m" :value="m">
+                {{ m }}
+              </option>
+            </select>
             <button
-              :id="`save-params-local-${model.id}`"
-              type="button"
-              class="btn-primary btn-sm"
-              @click="
-                handleSaveParameters('local', model.id, model.displayName)
-              "
-            >
-              Save Parameters
-            </button>
-            <button
+              v-if="conn.selectedModel"
+              :id="`tune-params-${conn.provider}`"
               type="button"
               class="btn-secondary btn-sm"
-              @click="handleResetParameters('local', model.id)"
+              @click="toggleParamEditor(conn.provider, conn.selectedModel)"
             >
-              Reset Defaults
+              {{
+                editingParamKey === `${conn.provider}:${conn.selectedModel}`
+                  ? "Close Parameters"
+                  : "Tune Parameters"
+              }}
             </button>
+            <button
+              v-if="conn.selectedModel"
+              type="button"
+              class="btn-secondary btn-sm"
+              @click="handleUseModelInChat(conn.provider, conn.selectedModel)"
+            >
+              {{
+                activeAgent?.preferredModel === conn.selectedModel &&
+                activeAgent?.preferredProvider === conn.provider
+                  ? "Active in Chat"
+                  : "Set Active"
+              }}
+            </button>
+          </div>
+
+          <!-- Per-Model Parameter Customization Drawer -->
+          <div
+            v-if="
+              conn.selectedModel &&
+              editingParamKey === `${conn.provider}:${conn.selectedModel}`
+            "
+            :id="`params-drawer-${conn.provider}`"
+            class="params-drawer"
+          >
+            <div class="params-grid">
+              <div class="param-field">
+                <label class="param-label"
+                  >Temperature ({{ paramDraft.temperature }})</label
+                >
+                <input
+                  v-model.number="paramDraft.temperature"
+                  type="range"
+                  min="0"
+                  max="2"
+                  step="0.05"
+                />
+              </div>
+              <div class="param-field">
+                <label class="param-label">Max Tokens</label>
+                <input
+                  v-model.number="paramDraft.maxTokens"
+                  type="number"
+                  min="64"
+                  max="131072"
+                  class="param-input"
+                />
+              </div>
+              <div class="param-field">
+                <label class="param-label">Top-P ({{ paramDraft.topP }})</label>
+                <input
+                  v-model.number="paramDraft.topP"
+                  type="range"
+                  min="0.05"
+                  max="1"
+                  step="0.05"
+                />
+              </div>
+              <div class="param-field">
+                <label class="param-label">Top-K</label>
+                <input
+                  v-model.number="paramDraft.topK"
+                  type="number"
+                  min="1"
+                  max="200"
+                  class="param-input"
+                />
+              </div>
+              <div class="param-field">
+                <label class="param-label">Presence Penalty</label>
+                <input
+                  v-model.number="paramDraft.presencePenalty"
+                  type="number"
+                  min="-2"
+                  max="2"
+                  step="0.1"
+                  class="param-input"
+                />
+              </div>
+              <div class="param-field">
+                <label class="param-label">Frequency Penalty</label>
+                <input
+                  v-model.number="paramDraft.frequencyPenalty"
+                  type="number"
+                  min="-2"
+                  max="2"
+                  step="0.1"
+                  class="param-input"
+                />
+              </div>
+            </div>
+            <div class="params-actions">
+              <button
+                :id="`save-params-${conn.provider}`"
+                type="button"
+                class="btn-primary btn-sm"
+                @click="handleSaveParameters(conn.provider, conn.selectedModel)"
+              >
+                Save Parameters
+              </button>
+              <button
+                type="button"
+                class="btn-secondary btn-sm"
+                @click="
+                  handleResetParameters(conn.provider, conn.selectedModel)
+                "
+              >
+                Reset Defaults
+              </button>
+            </div>
+          </div>
+
+          <!-- Error notification if any -->
+          <div v-if="conn.errorMessage" class="error-strip">
+            {{ conn.errorMessage }}
           </div>
         </div>
       </div>
-    </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- ZONE 2: LOCAL MODELS, HARDWARE READINESS & REAL-TIME TELEMETRY    -->
+    <!-- ================================================================ -->
+    <section
+      v-if="activeZone === 'all' || activeZone === 'local'"
+      id="zone-local-model"
+      class="mm-zone-section zone-local"
+      aria-label="Zone 2: Local Models and Live Hardware Telemetry"
+    >
+      <div class="mm-zone-header">
+        <div class="mm-zone-title-wrap">
+          <span class="zone-kicker zone-kicker-local font-mono"
+            >ZONE 02 · LOCAL MODELS &amp; HARDWARE</span
+          >
+          <h3 class="zone-heading">
+            Offline Qwen3 Models, Hardware Gate &amp; Real-Time Resource Monitor
+          </h3>
+          <p class="zone-subtitle">
+            Monitor live RAM, GPU/VRAM, and disk consumption, configure
+            automatic offline fallback, and manage local GGUF model weights.
+          </p>
+        </div>
+        <span class="vault-count-pill font-mono">
+          {{ readyLocalModels.length }} / {{ store.state.localModels.length }}
+          Local Ready
+        </span>
+      </div>
+
+      <!-- Zone 2 Overview Grid: Left (Hardware Gate + Fallback) | Right (Real-Time Local Resource Dashboard) -->
+      <div class="mm-local-overview-grid">
+        <div class="mm-left-col">
+          <!-- Host Hardware Evaluation Card -->
+          <section
+            v-if="store.state.hardwareReport"
+            id="hardware-eval-card"
+            class="hardware-card"
+            aria-label="Host Hardware Compatibility Report"
+          >
+            <div class="provider-header-row hw-header-between">
+              <h3 class="card-subtitle">Host Hardware Readiness</h3>
+              <div class="hw-header-actions">
+                <span
+                  :class="[
+                    'status-badge',
+                    store.state.hardwareReport.overallTier === 'insufficient'
+                      ? 'status-incompatible'
+                      : 'status-ready',
+                  ]"
+                >
+                  {{ overallTierLabel(store.state.hardwareReport.overallTier) }}
+                </span>
+                <button
+                  id="refresh-hardware-btn"
+                  type="button"
+                  class="btn-secondary btn-sm"
+                  :disabled="evaluatingHardware"
+                  @click="handleRefreshHardware"
+                >
+                  <AppIcon name="refresh" size="12" />
+                  <span>{{
+                    evaluatingHardware ? "Evaluating..." : "Re-evaluate"
+                  }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="hw-metrics-grid">
+              <div class="hw-metric">
+                <span class="hw-k">CPU</span>
+                <span class="hw-v"
+                  >{{ store.state.hardwareReport.cpu.logicalCores }} cores ({{
+                    store.state.hardwareReport.cpu.arch
+                  }})</span
+                >
+              </div>
+              <div class="hw-metric">
+                <span class="hw-k">System RAM</span>
+                <span class="hw-v"
+                  >{{ store.state.hardwareReport.memory.availableGb }} GB free /
+                  {{ store.state.hardwareReport.memory.totalGb }} GB</span
+                >
+              </div>
+              <div class="hw-metric">
+                <span class="hw-k">Disk Space</span>
+                <span class="hw-v"
+                  >{{ store.state.hardwareReport.storage.freeGb }} GB free</span
+                >
+              </div>
+              <div class="hw-metric">
+                <span class="hw-k">Accelerator</span>
+                <span class="hw-v"
+                  >{{ store.state.hardwareReport.gpu.name }} ({{
+                    store.state.hardwareReport.accelerator.toUpperCase()
+                  }})</span
+                >
+              </div>
+            </div>
+          </section>
+
+          <section
+            class="fallback-card"
+            aria-label="Automatic Local Fallback Policy"
+          >
+            <div class="fallback-main">
+              <div>
+                <h3 class="card-subtitle">Automatic Local Fallback</h3>
+                <p class="provider-desc">
+                  Automatically route chat turns to a downloaded Qwen3 model
+                  when no cloud API key is configured or provider returns HTTP
+                  429.
+                </p>
+              </div>
+              <label class="toggle-label">
+                <input
+                  id="auto-fallback-toggle"
+                  type="checkbox"
+                  :checked="store.state.modelPreferences.autoFallbackToLocal"
+                  @change="handleToggleAutoFallback"
+                />
+                <span>{{
+                  store.state.modelPreferences.autoFallbackToLocal
+                    ? "Enabled"
+                    : "Disabled"
+                }}</span>
+              </label>
+            </div>
+
+            <div
+              v-if="store.state.modelPreferences.autoFallbackToLocal"
+              class="fallback-target-row"
+            >
+              <label for="fallback-model-select" class="model-label"
+                >Preferred Fallback Model:</label
+              >
+              <select
+                id="fallback-model-select"
+                class="model-select"
+                :value="
+                  store.state.modelPreferences.preferredFallbackModelId || ''
+                "
+                @change="handlePreferredFallbackChange"
+              >
+                <option value="">Auto (First Ready Qwen3 Model)</option>
+                <option
+                  v-for="lm in readyLocalModels"
+                  :key="lm.id"
+                  :value="lm.id"
+                >
+                  {{ lm.displayName }}
+                </option>
+              </select>
+              <span v-if="readyLocalModels.length === 0" class="hint-muted">
+                Download Qwen3-0.6B or Qwen3-1.7B below to activate offline
+                fallback.
+              </span>
+            </div>
+          </section>
+        </div>
+
+        <div class="mm-right-col">
+          <LocalModelResourceDashboard />
+        </div>
+      </div>
+
+      <!-- Local Qwen3 Model Cards -->
+      <h4 class="group-heading">Offline Local Models (Qwen3 GGUF)</h4>
+      <div class="local-models-grid">
+        <div
+          v-for="model in store.state.localModels"
+          :key="model.id"
+          :id="`local-model-card-${model.id}`"
+          class="provider-card"
+        >
+          <div class="provider-main">
+            <div class="provider-info">
+              <div class="provider-header-row">
+                <h3 class="provider-name">{{ model.displayName }}</h3>
+                <span
+                  :class="[
+                    'status-badge',
+                    model.eligibility.tier === 'incompatible'
+                      ? 'status-incompatible'
+                      : model.status === 'ready'
+                        ? 'status-ready'
+                        : 'status-not-configured',
+                  ]"
+                >
+                  {{
+                    model.status === "ready"
+                      ? "Installed & Ready"
+                      : eligibilityLabel(model.eligibility.tier)
+                  }}
+                </span>
+              </div>
+
+              <p class="provider-desc">
+                Quantization: <code>{{ model.quantization }}</code> &middot;
+                Size: <code>{{ formatBytes(model.sizeBytes) }}</code> &middot;
+                Min RAM:
+                <code>{{ model.requirements.minRamGb }} GB</code> &middot; Min
+                Disk: <code>{{ model.requirements.minDiskGb }} GB</code>
+                <template v-if="model.eligibility.eligible">
+                  &middot; Est. ~{{ model.eligibility.estimatedTokensPerSec }}
+                  tok/s
+                </template>
+              </p>
+            </div>
+
+            <div class="provider-actions">
+              <template
+                v-if="
+                  model.status === 'downloading' || model.status === 'verifying'
+                "
+              >
+                <button
+                  :id="`cancel-local-${model.id}`"
+                  type="button"
+                  class="btn-danger"
+                  @click="handleCancelLocal(model.id)"
+                >
+                  Cancel Download
+                </button>
+              </template>
+              <template v-else-if="model.status === 'ready'">
+                <button
+                  :id="`activate-local-${model.id}`"
+                  type="button"
+                  class="btn-primary"
+                  @click="handleUseModelInChat('local', model.id)"
+                >
+                  {{
+                    activeAgent?.preferredProvider === "local" &&
+                    activeAgent?.preferredModel === model.id
+                      ? "Active in Chat"
+                      : "Use in Chat"
+                  }}
+                </button>
+                <button
+                  :id="`tune-params-local-${model.id}`"
+                  type="button"
+                  class="btn-secondary"
+                  @click="toggleParamEditor('local', model.id)"
+                >
+                  Parameters
+                </button>
+                <button
+                  :id="`delete-local-${model.id}`"
+                  type="button"
+                  class="btn-danger"
+                  @click="handleDeleteLocal(model.id)"
+                >
+                  Delete
+                </button>
+              </template>
+              <template v-else>
+                <button
+                  :id="`download-local-${model.id}`"
+                  type="button"
+                  class="btn-primary"
+                  :disabled="!model.eligibility.eligible"
+                  @click="handleDownloadLocal(model)"
+                >
+                  {{
+                    model.eligibility.eligible
+                      ? "Download Model"
+                      : "Hardware Not Eligible"
+                  }}
+                </button>
+              </template>
+            </div>
+          </div>
+
+          <!-- Download Progress Bar -->
+          <div
+            v-if="
+              model.status === 'downloading' || model.status === 'verifying'
+            "
+            class="download-progress-box"
+          >
+            <div class="progress-meta">
+              <span>
+                {{
+                  model.status === "verifying"
+                    ? "Verifying GGUF integrity..."
+                    : `Downloading ${formatBytes(model.downloadedBytes)} / ${formatBytes(model.sizeBytes)}`
+                }}
+              </span>
+              <span>{{ model.percent }}%</span>
+            </div>
+            <div
+              class="progress-track"
+              role="progressbar"
+              :aria-valuenow="model.percent"
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <div
+                class="progress-fill"
+                :style="{ width: `${model.percent}%` }"
+              ></div>
+            </div>
+          </div>
+
+          <!-- Hardware Blocking Reasons or Warnings -->
+          <div
+            v-if="
+              !model.eligibility.eligible &&
+              model.eligibility.blockingReasons.length > 0
+            "
+            class="error-strip"
+          >
+            <strong>Cannot download:</strong>
+            {{ model.eligibility.blockingReasons.join(" • ") }}
+          </div>
+          <div
+            v-else-if="model.eligibility.warnings.length > 0"
+            class="warning-strip"
+          >
+            {{ model.eligibility.warnings.join(" ") }}
+          </div>
+
+          <div v-if="model.errorMessage" class="error-strip">
+            {{ model.errorMessage }}
+          </div>
+
+          <!-- Toggleable Hardware Check Details -->
+          <div
+            v-if="model.eligibility.checks.length > 0"
+            class="checks-toggle-row"
+          >
+            <button
+              type="button"
+              class="link-btn"
+              @click="expandedChecks[model.id] = !expandedChecks[model.id]"
+            >
+              {{
+                expandedChecks[model.id]
+                  ? "Hide Hardware Checks"
+                  : "Inspect Hardware Checks"
+              }}
+            </button>
+          </div>
+          <div v-if="expandedChecks[model.id]" class="checks-grid">
+            <div
+              v-for="chk in model.eligibility.checks"
+              :key="chk.metric"
+              :class="['check-pill', chk.passed ? 'check-pass' : 'check-fail']"
+            >
+              <span class="check-title">{{ chk.label }}</span>
+              <span class="check-detail"
+                >{{ chk.actual }} (req {{ chk.required }})</span
+              >
+            </div>
+          </div>
+
+          <!-- Local Model Parameters Editor -->
+          <div
+            v-if="editingParamKey === `local:${model.id}`"
+            :id="`params-drawer-local-${model.id}`"
+            class="params-drawer"
+          >
+            <div class="params-grid">
+              <div class="param-field">
+                <label class="param-label"
+                  >Temperature ({{ paramDraft.temperature }})</label
+                >
+                <input
+                  v-model.number="paramDraft.temperature"
+                  type="range"
+                  min="0"
+                  max="2"
+                  step="0.05"
+                />
+              </div>
+              <div class="param-field">
+                <label class="param-label">Max Tokens</label>
+                <input
+                  v-model.number="paramDraft.maxTokens"
+                  type="number"
+                  min="64"
+                  max="32768"
+                  class="param-input"
+                />
+              </div>
+              <div class="param-field">
+                <label class="param-label">Top-P ({{ paramDraft.topP }})</label>
+                <input
+                  v-model.number="paramDraft.topP"
+                  type="range"
+                  min="0.05"
+                  max="1"
+                  step="0.05"
+                />
+              </div>
+              <div class="param-field">
+                <label class="param-label">Top-K</label>
+                <input
+                  v-model.number="paramDraft.topK"
+                  type="number"
+                  min="1"
+                  max="200"
+                  class="param-input"
+                />
+              </div>
+              <div class="param-field">
+                <label class="param-label">Repeat Penalty</label>
+                <input
+                  v-model.number="paramDraft.repeatPenalty"
+                  type="number"
+                  min="0.5"
+                  max="2"
+                  step="0.05"
+                  class="param-input"
+                />
+              </div>
+              <div class="param-field">
+                <label class="param-label">Context Length</label>
+                <input
+                  v-model.number="paramDraft.contextLength"
+                  type="number"
+                  min="512"
+                  max="32768"
+                  step="512"
+                  class="param-input"
+                />
+              </div>
+            </div>
+            <div class="params-actions">
+              <button
+                :id="`save-params-local-${model.id}`"
+                type="button"
+                class="btn-primary btn-sm"
+                @click="
+                  handleSaveParameters('local', model.id, model.displayName)
+                "
+              >
+                Save Parameters
+              </button>
+              <button
+                type="button"
+                class="btn-secondary btn-sm"
+                @click="handleResetParameters('local', model.id)"
+              >
+                Reset Defaults
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -1173,16 +1277,135 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
   min-width: 0;
 }
 
-.mm-top-grid {
+.mm-header-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.mm-zone-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  flex-wrap: wrap;
+}
+
+.mm-zone-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.mm-zone-tab:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.mm-zone-tab.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+.zone-tab-pill {
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+}
+
+.mm-zone-section {
+  background: rgba(255, 255, 255, 0.015);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: var(--radius-md);
+  padding: clamp(16px, 2vw, 22px);
+  margin-bottom: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mm-zone-section.zone-cloud {
+  border-top: 2px solid rgba(56, 189, 248, 0.45);
+}
+
+.mm-zone-section.zone-local {
+  border-top: 2px solid rgba(16, 185, 129, 0.45);
+}
+
+.mm-zone-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.mm-zone-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.zone-kicker {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+}
+
+.zone-kicker-cloud {
+  color: #38bdf8;
+}
+
+.zone-kicker-local {
+  color: #34d399;
+}
+
+.zone-heading {
+  font-size: 1.12rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.zone-subtitle {
+  font-size: 0.83rem;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.mm-top-grid,
+.mm-local-overview-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-items: start;
-  margin-bottom: 20px;
+  margin-bottom: 4px;
 }
 
 @media (min-width: 1080px) {
-  .mm-top-grid {
+  .mm-top-grid,
+  .mm-local-overview-grid {
     grid-template-columns: minmax(340px, 0.88fr) minmax(0, 1.42fr);
   }
 }
