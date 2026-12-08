@@ -265,6 +265,12 @@ const CLIENT_CONSOLE_BRIDGE = `<script>
   window.addEventListener("error", function(e){
     emit("error", [e && e.message ? e.message : "Script error"]);
   });
+  window.addEventListener("pointerdown", function(){
+    try {
+      var ae = document.activeElement;
+      if (!ae || ae === document.body || ae === document.documentElement) window.focus();
+    } catch(_) {}
+  }, { passive: true });
 })();
 </script>`;
 

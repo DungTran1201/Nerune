@@ -19,6 +19,7 @@ interface ConsoleLogEntry {
   id: number;
   level: "log" | "info" | "warn" | "error";
   text: string;
+  count: number;
 }
 
 const MAX_CONSOLE_LOGS = 100;
@@ -145,12 +146,17 @@ const pythonStatusClass = computed(() => {
 });
 
 function appendConsoleLog(level: ConsoleLogEntry["level"], text: string): void {
-  logSeq += 1;
   const next = consoleLogs.value;
+  const last = next[next.length - 1];
+  if (last && last.level === level && last.text === text) {
+    last.count += 1;
+    return;
+  }
+  logSeq += 1;
   if (next.length >= MAX_CONSOLE_LOGS) {
     next.shift();
   }
-  next.push({ id: logSeq, level, text });
+  next.push({ id: logSeq, level, text, count: 1 });
 }
 
 function handleSandboxMessage(event: MessageEvent): void {
@@ -662,6 +668,9 @@ onBeforeUnmount(() => {
                 :class="['console-line', `lv-${entry.level}`]"
               >
                 [{{ entry.level }}] {{ entry.text }}
+                <span v-if="entry.count > 1" class="console-repeat-badge"
+                  >&times;{{ entry.count }}</span
+                >
               </div>
             </div>
           </div>
@@ -1170,14 +1179,27 @@ onBeforeUnmount(() => {
   min-height: 140px;
   background: #ffffff;
   position: relative;
+  overflow: hidden;
 }
 
 .sandbox-iframe {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   border: none;
   display: block;
   background: #ffffff;
+}
+
+.console-repeat-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+  font-size: 0.62rem;
 }
 
 .sandbox-console {

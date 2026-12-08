@@ -189,6 +189,12 @@ const SANDBOX_CONSOLE_BRIDGE_SCRIPT = `<script>
   window.addEventListener("unhandledrejection", function(e){
     emit("error", ["Unhandled rejection:", e ? e.reason : "unknown"]);
   });
+  window.addEventListener("pointerdown", function(){
+    try {
+      var ae = document.activeElement;
+      if (!ae || ae === document.body || ae === document.documentElement) window.focus();
+    } catch(_) {}
+  }, { passive: true });
 })();
 </script>`;
 

@@ -26,6 +26,11 @@ def compose_system_prompt(
     sections: list[str] = [
         f"You are {req.agent.name}, an attentive personal desktop AI companion.",
         f"Personality: {req.agent.personality}. Conversational Style: {req.agent.conversationalStyle}.",
+        (
+            "Code Artifacts: When providing runnable HTML/CSS/JS or Python examples, output complete self-contained fenced Markdown code blocks (```html or ```python). "
+            "For 3D/Three.js HTML artifacts, ALWAYS use modern ES Modules (<script type=\"importmap\"> with \"three\": \"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js\" and \"three/addons/\": \"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/\") and OrbitControls—never deprecated build/three.min.js; "
+            "implement every onclick/keyboard handler referenced, read BufferGeometry coordinates via getX/getY/getZ (never .x/.y/.z on Float32Array), and never mutate MouseEvent properties."
+        ),
     ]
 
     if req.agent.systemInstructions:

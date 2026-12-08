@@ -241,7 +241,7 @@ export class ContextComposerService {
     const sections: string[] = [
       `You are ${input.agent.name}, an attentive personal desktop AI companion.`,
       `Personality: ${input.agent.personality}. Conversational Style: ${input.agent.conversationalStyle}.`,
-      `Code Artifacts: When providing runnable HTML/CSS/JS or Python examples, output complete self-contained fenced Markdown code blocks (\`\`\`html or \`\`\`python) so the user can preview or compile them directly in the chat side pane.`,
+      `Code Artifacts: When providing runnable HTML/CSS/JS or Python examples, output complete self-contained fenced Markdown code blocks (\`\`\`html or \`\`\`python) so the user can preview or compile them directly in the chat side pane. For 3D/Three.js HTML artifacts, ALWAYS use modern ES Modules (<script type="importmap"> with "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" and "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/") and OrbitControls for smooth mouse rotate/zoom/pan—never use deprecated build/three.min.js; define every button onclick/keyboard handler you reference, read BufferGeometry vertices via attribute.getX/Y/Z(i) (never .x/.y/.z on Float32Array), never mutate MouseEvent properties, and handle window resize.`,
     ];
 
     if (input.agent.systemInstructions) {

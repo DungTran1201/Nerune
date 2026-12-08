@@ -865,7 +865,39 @@ export function locateLocalThreeRoot(): string | null {
 }
 
 function isThreeCdnUrl(url: string): boolean {
-  return /(?:jsdelivr|unpkg|cdnjs|esm\.sh).*\/three(?:@|\/|\.js)/i.test(url);
+  return /(?:jsdelivr|unpkg|cdnjs|esm\.sh).*\/three(?:\.js)?(?:@|\/|\.js)/i.test(
+    url,
+  );
+}
+
+/**
+ * Detects deprecated classic UMD `build/three.js` / `build/three.min.js` CDN URLs
+ * (deprecated in r150+, removed in r160+) and returns an equivalent ES module URL.
+ */
+function upgradeDeprecatedThreeUmdUrl(url: string): string | null {
+  if (!/\/build\/three(?:\.min)?\.js(?:\?.*)?$/i.test(url)) {
+    return null;
+  }
+  const versionMatch = url.match(/three@([0-9]+(?:\.[0-9]+){0,2})/i);
+  if (versionMatch && versionMatch[1]) {
+    const majorMinor = versionMatch[1].split(".");
+    const minor = parseInt(majorMinor[1] || "0", 10);
+    // r150+ deprecated three.min.js; r160+ removed it completely
+    if (minor >= 150) {
+      return url.replace(
+        /\/build\/three(?:\.min)?\.js(?:\?.*)?$/i,
+        "/build/three.module.js",
+      );
+    }
+    return null;
+  }
+  if (/\/three\/build\/three(?:\.min)?\.js/i.test(url)) {
+    return url.replace(
+      /\/build\/three(?:\.min)?\.js(?:\?.*)?$/i,
+      "/build/three.module.js",
+    );
+  }
+  return null;
 }
 
 async function resolveLocalThreeSubpath(
@@ -1147,6 +1179,10 @@ export async function resolveAndRewriteHtmlAssets(
 
   let html = rawHtml;
   const classicScriptsNeedingGlobalThree: string[] = [];
+  const hasLegacyThreeUmdAddons =
+    /<script\b[^>]*\bsrc\s*=\s*['"][^'"]*three[^'"]*\/examples\/js\/[^'"]*['"]/i.test(
+      html,
+    );
 
   // 1. Rewrite <script ... src="https://...">
   const scriptSrcRe =
@@ -1156,14 +1192,22 @@ export async function resolveAndRewriteHtmlAssets(
     const fullTag = m[0];
     const url = m[3]!;
     const pkgHint = inferPkgNameFromUrl(url);
+    const upgradedEsmUrl = !hasLegacyThreeUmdAddons
+      ? upgradeDeprecatedThreeUmdUrl(url)
+      : null;
+    const effectiveUrl = upgradedEsmUrl || url;
     try {
-      const resolved = await resolveExternalOrLocalModule(url, pkgHint, 0);
-      if (resolved.isLocalEsmFallback) {
-        // Offline local three.module.js fallback for classic <script src="...three.min.js">
+      const resolved = await resolveExternalOrLocalModule(
+        effectiveUrl,
+        pkgHint,
+        0,
+      );
+      if (resolved.isLocalEsmFallback || upgradedEsmUrl) {
+        // Modern ESM three.module.js upgrade or offline local fallback
         classicScriptsNeedingGlobalThree.push(resolved.localPath);
         html = html.replace(
           fullTag,
-          `<!-- resolved offline fallback for ${pkgHint} -->`,
+          `<!-- upgraded ${pkgHint} to ES module -->`,
         );
       } else {
         const cleanedTag = fullTag
@@ -1541,7 +1585,23 @@ function upgradeInlineThreeScriptsToModule(
     /<script(?![^>]*\bsrc\s*=)(?![^>]*\btype\s*=)([^>]*)>([\s\S]*?)<\/script>/gi,
     (full, attrs: string, body: string) => {
       if (!/\bTHREE\b/.test(body)) return full;
-      return `<script type="module"${attrs}>\nimport * as THREE from "${threeModuleLocalUrl}";\nwindow.THREE = THREE;\n${body}\n</script>`;
+      // Preserve function declarations on window so HTML onclick="..." handlers keep working
+      const topFnNames = new Set<string>();
+      for (const m of body.matchAll(
+        /(?:^|[\n;])[ \t]*(?:async\s+)?function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/g,
+      )) {
+        if (m[1]) topFnNames.add(m[1]);
+      }
+      const exportsSuffix =
+        topFnNames.size > 0
+          ? `\n${Array.from(topFnNames)
+              .map(
+                (fn) =>
+                  `if (typeof ${fn} === "function") window.${fn} = ${fn};`,
+              )
+              .join("\n")}`
+          : "";
+      return `<script type="module"${attrs}>\nimport * as THREE from "${threeModuleLocalUrl}";\nwindow.THREE = THREE;\n${body}${exportsSuffix}\n</script>`;
     },
   );
 }

@@ -463,6 +463,44 @@ describe("Compilation Sessions, Ephemeral Package Resolution & Auto-Cleanup", ()
         await sandbox.dispose();
       }
     });
+
+    it("upgrades deprecated r150+ three.min.js scripts to ES module while preserving onclick globals and pointerdown focus", async () => {
+      const requestedUrls: string[] = [];
+      const sandbox = new CodeSandboxService({
+        sessionsRootDir: path.join(tmpRoot, "sessions_upgrade"),
+        cacheRootDir: path.join(tmpRoot, "cache_upgrade"),
+        externalAssetFetcher: async (url) => {
+          requestedUrls.push(url);
+          return {
+            bytes: Buffer.from("export class Scene {}", "utf8"),
+            contentType: "application/javascript; charset=utf-8",
+            finalUrl: url,
+          };
+        },
+      });
+      try {
+        const html = `<!DOCTYPE html><html><head></head><body>
+          <button onclick="rotateCamera()">Rotate</button>
+          <script src="https://cdn.jsdelivr.net/npm/three@0.153.0/build/three.min.js"></script>
+          <script>
+            const scene = new THREE.Scene();
+            function rotateCamera() { return scene; }
+          </script>
+        </body></html>`;
+
+        const preview = await sandbox.createPreview("u1", "html", html);
+        expect(requestedUrls).toEqual([
+          "https://cdn.jsdelivr.net/npm/three@0.153.0/build/three.module.js",
+        ]);
+        const servedHtml = sandbox.getPreviewHtml(preview.previewId)!;
+        expect(servedHtml).not.toContain("three.min.js");
+        expect(servedHtml).toContain('import * as THREE from "');
+        expect(servedHtml).toContain("window.rotateCamera = rotateCamera");
+        expect(servedHtml).toContain('addEventListener("pointerdown"');
+      } finally {
+        await sandbox.dispose();
+      }
+    });
   });
 
   describe("Session Auto-Expiration, HTTP Endpoints & Disk Cleanup", () => {
