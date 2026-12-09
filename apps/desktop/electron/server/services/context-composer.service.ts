@@ -1,5 +1,6 @@
 import type {
   AgentProfile,
+  AgentPromptPreviewResult,
   AIProviderId,
   AutonomousMemoryCapsuleDTO,
   MemoryCapsule,
@@ -195,6 +196,41 @@ export class ContextComposerService {
       autonomousCapsule,
       tools,
       systemPrompt,
+    };
+  }
+
+  /**
+   * Composes an exact runtime-parity system prompt preview for an Agent Profile draft
+   * without mutating SQLite or invoking memory retrieval.
+   */
+  public previewSystemPrompt(
+    userId: string,
+    agent: AgentProfile,
+  ): AgentPromptPreviewResult {
+    const rules = this.companionRepo
+      .listRules(userId, agent.id)
+      .filter((r) => r.enabled);
+    const skills = this.companionRepo
+      .listSkills(userId)
+      .filter((s) => s.enabled && agent.associatedSkillIds.includes(s.id));
+    const tools = this.resolveAgentToolDefinitions(userId, agent);
+
+    const systemPrompt = this.composeSystemPrompt({
+      agent,
+      rules,
+      skills,
+      memories: [],
+      memoryCapsule: null,
+      tools,
+    });
+
+    return {
+      systemPrompt,
+      charCount: systemPrompt.length,
+      tokenEstimate: Math.round(systemPrompt.length / 4),
+      appliedRuleCount: rules.length,
+      appliedSkillCount: skills.length,
+      appliedToolCount: tools.length,
     };
   }
 

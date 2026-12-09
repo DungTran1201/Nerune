@@ -50,12 +50,7 @@ const readyLocalModels = computed(() =>
   store.state.localModels.filter((m) => m.status === "ready"),
 );
 
-const activeAgent = computed(
-  () =>
-    store.state.agents.find((a) => a.id === store.state.activeAgentId) ||
-    store.state.agents[0] ||
-    null,
-);
+const effectiveChatModel = computed(() => store.getEffectiveChatModel());
 
 function getSecretRecord(provider: string) {
   return store.state.secrets.find((s) => s.provider === provider) || null;
@@ -702,8 +697,8 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
               @click="handleUseModelInChat(conn.provider, conn.selectedModel)"
             >
               {{
-                activeAgent?.preferredModel === conn.selectedModel &&
-                activeAgent?.preferredProvider === conn.provider
+                effectiveChatModel.model === conn.selectedModel &&
+                effectiveChatModel.provider === conn.provider
                   ? "Active in Chat"
                   : "Set Active"
               }}
@@ -1045,8 +1040,8 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
                   @click="handleUseModelInChat('local', model.id)"
                 >
                   {{
-                    activeAgent?.preferredProvider === "local" &&
-                    activeAgent?.preferredModel === model.id
+                    effectiveChatModel.provider === "local" &&
+                    effectiveChatModel.model === model.id
                       ? "Active in Chat"
                       : "Use in Chat"
                   }}

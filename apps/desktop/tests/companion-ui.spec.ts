@@ -111,23 +111,34 @@ describe("Desktop Companion Workspace UI Navigation & Interaction", () => {
     await proOption.trigger("click");
     await wrapper.vm.$nextTick();
 
-    // 4. Verify model updated in store and UI
+    // 4. Verify Conversation Model Override updated in store and UI without overwriting Profile default
     const activeAgent = store.state.agents[0];
     expect(activeAgent).toBeDefined();
-    expect(activeAgent!.preferredModel).toBe("gemini-2.5-pro");
+    expect(activeAgent!.preferredModel).toBe("gemini-2.5-flash");
+    expect(store.getEffectiveChatModel().model).toBe("gemini-2.5-pro");
+    expect(store.getEffectiveChatModel().isOverride).toBe(true);
     expect(wrapper.find("#chat-model-selector-btn").text()).toContain(
       "gemini-2.5-pro",
     );
+    expect(wrapper.find("#chat-model-override-badge").exists()).toBe(true);
     expect(wrapper.find("#chat-model-dropdown-menu").exists()).toBe(false);
 
-    // 5. Native select fallback is also reactive
+    // 5. Native select fallback sets conversation override cleanly
     const nativeSelect = wrapper.find("#chat-model-select");
     expect(nativeSelect.exists()).toBe(true);
     await nativeSelect.setValue("gpt-4o");
     await nativeSelect.trigger("change");
     await wrapper.vm.$nextTick();
 
-    expect(store.state.agents[0]!.preferredModel).toBe("gpt-4o");
-    expect(store.state.agents[0]!.preferredProvider).toBe("openai");
+    expect(store.getEffectiveChatModel().model).toBe("gpt-4o");
+    expect(store.getEffectiveChatModel().provider).toBe("openai");
+    expect(store.state.agents[0]!.preferredModel).toBe("gemini-2.5-flash");
+
+    // 6. Reset override returns cleanly to Agent Profile default
+    await wrapper.find("#chat-model-selector-btn").trigger("click");
+    await wrapper.find("#chat-model-reset-btn").trigger("click");
+    await wrapper.vm.$nextTick();
+    expect(store.getEffectiveChatModel().isOverride).toBe(false);
+    expect(store.getEffectiveChatModel().model).toBe("gemini-2.5-flash");
   });
 });

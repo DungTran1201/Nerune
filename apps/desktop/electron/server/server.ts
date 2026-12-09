@@ -621,7 +621,7 @@ export function createManagedServer(
       if (await handleMemoryGraphRoutes(baseCtx)) {
         return;
       }
-      if (handleCompanionCrudRoutes(baseCtx, companionRepo)) {
+      if (handleCompanionCrudRoutes(baseCtx, companionRepo, contextComposer)) {
         return;
       }
       if (await handleConversationsRoutes(baseCtx, companionRepo)) {

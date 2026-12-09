@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, watch, onMounted, onUnmounted } from "vue";
 import { useAppStore } from "@vrm/app-core";
-import type { AIProviderId } from "@vrm/platform-contracts";
+import type { AgentProfile, AIProviderId } from "@vrm/platform-contracts";
 import AppIcon from "../../components/AppIcon.vue";
 import ChatConversationSidebar from "../components/ChatConversationSidebar.vue";
 import ChatCodeSandboxPane from "../components/ChatCodeSandboxPane.vue";
+import QuickAgentSwitcher from "../components/QuickAgentSwitcher.vue";
 import { processSelectedFile } from "../chat/attachment-processor.js";
 import {
   getCodeLanguageLabel,
@@ -228,12 +229,27 @@ const isDraggingFiles = ref(false);
 const dragDepth = ref(0);
 const modelSearchQuery = ref("");
 
-const defaultAgent = {
+const defaultAgent: AgentProfile = {
   id: "agent_aiko",
   name: "Aiko",
+  description: "Personal desktop AI companion and attentive daily assistant",
+  category: "Companion",
+  tags: ["daily", "assistant"],
+  isFavorite: true,
   personality: "Warm, perceptive, and supportive",
+  conversationalStyle: "Natural, direct, and engaging",
+  systemInstructions:
+    "You are Aiko, the user's dedicated personal companion on their desktop workspace.",
   preferredModel: "",
-  preferredProvider: "gemini" as const,
+  preferredProvider: "gemini",
+  associatedSkillIds: [],
+  associatedRuleIds: [],
+  associatedToolIds: [],
+  behaviorPreferences: {
+    proactiveEngagement: true,
+    memoryRetention: true,
+    expressiveness: "standard",
+  },
 };
 
 const activeAgent = computed(() => {
@@ -242,6 +258,23 @@ const activeAgent = computed(() => {
     store.state.agents[0] ||
     defaultAgent
   );
+});
+
+const effectiveChatModel = computed(() => store.getEffectiveChatModel());
+
+const agentLastUsedMap = computed<Record<string, string>>(() => {
+  const map: Record<string, string> = {};
+  for (const agent of store.state.agents) {
+    if (agent.lastUsedAt) map[agent.id] = agent.lastUsedAt;
+  }
+  for (const conv of store.state.conversations || []) {
+    if (!conv.agentId || !conv.updatedAt) continue;
+    const prev = map[conv.agentId];
+    if (!prev || conv.updatedAt > prev) {
+      map[conv.agentId] = conv.updatedAt;
+    }
+  }
+  return map;
 });
 
 // --- Dynamic Model Selector State ---
@@ -796,13 +829,13 @@ watch(
         <div class="agent-avatar-badge" aria-hidden="true">
           <AppIcon name="bot" size="15" />
         </div>
-        <div class="agent-meta">
-          <div class="agent-headline">
-            <span class="agent-name">{{ activeAgent.name }}</span>
-            <span class="agent-status-dot" title="Active"></span>
-          </div>
-          <span class="agent-subtitle">{{ activeAgent.personality }}</span>
-        </div>
+        <QuickAgentSwitcher
+          :agents="store.state.agents"
+          :active-agent="activeAgent"
+          :last-used-map="agentLastUsedMap"
+          @select-agent="(id) => store.setActiveAgent(id)"
+          @open-library="store.setTab('agents')"
+        />
       </div>
 
       <div class="header-actions">
@@ -924,9 +957,7 @@ watch(
                   title="Click to switch model"
                   @click.stop="toggleModelDropdown"
                 >
-                  <code class="model-code">{{
-                    activeAgent.preferredModel
-                  }}</code>
+                  <code class="model-code">{{ effectiveChatModel.model }}</code>
                   <AppIcon name="chevron-down" size="11" />
                 </button>
               </p>
@@ -1356,18 +1387,28 @@ watch(
                       type="button"
                       class="model-selector-trigger"
                       :class="{ 'is-open': isModelMenuOpen }"
-                      :title="`Active model: ${activeAgent.preferredModel}. Click to switch.`"
+                      :title="
+                        effectiveChatModel.isOverride
+                          ? `Conversation override: ${effectiveChatModel.model} (Profile default: ${activeAgent.preferredModel}). Click to switch.`
+                          : `Active model: ${effectiveChatModel.model}. Click to switch.`
+                      "
                       aria-haspopup="listbox"
                       :aria-expanded="isModelMenuOpen"
                       @click.stop="toggleModelDropdown"
                     >
                       <span
                         class="provider-dot"
-                        :class="`dot-${activeAgent.preferredProvider || 'gemini'}`"
+                        :class="`dot-${effectiveChatModel.provider || 'gemini'}`"
                       ></span>
                       <span class="model-name-text">{{
-                        activeAgent.preferredModel
+                        effectiveChatModel.model
                       }}</span>
+                      <span
+                        v-if="effectiveChatModel.isOverride"
+                        id="chat-model-override-badge"
+                        class="override-pill"
+                        >Override</span
+                      >
                       <span
                         class="model-chevron"
                         :class="{ 'chevron-rotated': isModelMenuOpen }"
@@ -1380,7 +1421,7 @@ watch(
                     <select
                       id="chat-model-select"
                       class="model-native-select"
-                      :value="activeAgent.preferredModel"
+                      :value="effectiveChatModel.model"
                       aria-label="Select AI Model"
                       @change="onNativeSelectChange"
                     >
@@ -1459,13 +1500,10 @@ watch(
                                 type="button"
                                 class="model-option-btn"
                                 :class="{
-                                  'is-selected':
-                                    activeAgent.preferredModel === m,
+                                  'is-selected': effectiveChatModel.model === m,
                                 }"
                                 role="option"
-                                :aria-selected="
-                                  activeAgent.preferredModel === m
-                                "
+                                :aria-selected="effectiveChatModel.model === m"
                                 @click="selectModel(m, group.provider)"
                               >
                                 <div class="model-option-content">
@@ -1490,7 +1528,7 @@ watch(
                                   >
                                 </div>
                                 <AppIcon
-                                  v-if="activeAgent.preferredModel === m"
+                                  v-if="effectiveChatModel.model === m"
                                   name="check"
                                   size="13"
                                   class="check-icon"
@@ -1500,8 +1538,24 @@ watch(
                           </div>
                         </div>
 
-                        <!-- Footer with Model Manager link -->
+                        <!-- Footer with Override Reset & Model Manager link -->
                         <div class="dropdown-footer">
+                          <button
+                            v-if="effectiveChatModel.isOverride"
+                            id="chat-model-reset-btn"
+                            type="button"
+                            class="manage-keys-link"
+                            @click="
+                              isModelMenuOpen = false;
+                              store.resetConversationModelOverride();
+                            "
+                          >
+                            <span
+                              >Reset to {{ activeAgent.name }} Default ({{
+                                activeAgent.preferredModel
+                              }})</span
+                            >
+                          </button>
                           <button
                             id="chat-manage-keys-btn"
                             type="button"
@@ -1803,6 +1857,15 @@ watch(
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.override-pill {
+  font-size: 0.65rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--btn-warning-bg);
+  color: var(--btn-warning-fg);
 }
 
 .model-chevron {

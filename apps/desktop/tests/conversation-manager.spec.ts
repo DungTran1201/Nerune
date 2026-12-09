@@ -469,7 +469,9 @@ describe("F06 Conversation Manager, Pinning, Multimodal Attachments & Model Cata
     );
     await wrapper.find("#model-option-gpt-4-1").trigger("click");
     await wrapper.vm.$nextTick();
-    expect(store.state.agents[0]?.preferredModel).toBe("gpt-4.1");
-    expect(store.state.agents[0]?.preferredProvider).toBe("openai");
+    expect(store.getEffectiveChatModel().model).toBe("gpt-4.1");
+    expect(store.getEffectiveChatModel().provider).toBe("openai");
+    expect(store.getEffectiveChatModel().isOverride).toBe(true);
+    expect(store.state.agents[0]?.preferredModel).toBe("gemini-2.5-flash");
   });
 });

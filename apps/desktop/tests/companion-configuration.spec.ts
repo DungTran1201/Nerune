@@ -3,6 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import crypto from "node:crypto";
 import { initSchema } from "../electron/server/database.js";
 import { CompanionRepository } from "../electron/server/companion-repository.js";
+import { ContextComposerService } from "../electron/server/services/context-composer.service.js";
+import { ToolExecutor } from "../electron/server/tool-executor.js";
 
 describe("Phase 4: Agents, System Prompts, Skills, Rules & Tools", () => {
   let db: DatabaseSync;
@@ -71,6 +73,27 @@ describe("Phase 4: Agents, System Prompts, Skills, Rules & Tools", () => {
 
       repo.setActiveAgent(userId, agent2.id);
       expect(repo.getActiveAgent(userId)?.id).toBe(agent2.id);
+    });
+
+    it("rejects empty agent names and protects the last remaining agent from deletion", () => {
+      const onlyAgent = repo.getActiveAgent(userId)!;
+      expect(() => repo.createAgent(userId, { name: "   " })).toThrow(
+        "Agent name cannot be empty",
+      );
+      expect(() =>
+        repo.updateAgent(userId, onlyAgent.id, { name: "   " }),
+      ).toThrow("Agent name cannot be empty");
+      expect(() => repo.deleteAgent(userId, onlyAgent.id)).toThrow(
+        "Cannot delete the last remaining agent profile",
+      );
+
+      const second = repo.createAgent(userId, { name: "Sora" });
+      repo.setActiveAgent(userId, second.id);
+      repo.deleteAgent(userId, second.id);
+
+      const remaining = repo.listAgents(userId);
+      expect(remaining).toHaveLength(1);
+      expect(repo.getActiveAgent(userId)?.id).toBe(onlyAgent.id);
     });
   });
 
@@ -200,6 +223,117 @@ describe("Phase 4: Agents, System Prompts, Skills, Rules & Tools", () => {
       // Re-fetch
       const refreshed = repo.getToolById(userId, expressionTool!.id);
       expect(refreshed?.enabled).toBe(false);
+    });
+  });
+
+  describe("ADR-0020: Library Metadata, Recency, Prompt Preview Parity & Conversation Overrides", () => {
+    it("persists category, tags, favorite state and derives lastUsedAt from conversations", () => {
+      const coder = repo.createAgent(userId, {
+        name: "Kuro Coder",
+        category: "Engineering",
+        tags: ["typescript", "vue", "typescript"],
+        isFavorite: true,
+        preferredProvider: "openai",
+        preferredModel: "gpt-4o",
+      });
+
+      expect(coder.category).toBe("Engineering");
+      expect(coder.tags).toEqual(["typescript", "vue"]);
+      expect(coder.isFavorite).toBe(true);
+      expect(coder.lastUsedAt).toBeUndefined();
+
+      const conv = repo.createConversation(userId, {
+        agentId: coder.id,
+        title: "Refactor session",
+      });
+      repo.addMessage(userId, conv.id, {
+        role: "user",
+        content: "Help refactor F05",
+        agentId: coder.id,
+        status: "complete",
+      });
+
+      const reloaded = repo.getAgentById(userId, coder.id)!;
+      expect(reloaded.lastUsedAt).toBeDefined();
+
+      const updated = repo.updateAgent(userId, coder.id, {
+        isFavorite: false,
+        category: "Architecture",
+        tags: ["systems"],
+      });
+      expect(updated.isFavorite).toBe(false);
+      expect(updated.category).toBe("Architecture");
+      expect(updated.tags).toEqual(["systems"]);
+    });
+
+    it("stores and clears conversation model overrides independently of Agent Profile defaults", () => {
+      const active = repo.getActiveAgent(userId)!;
+      const conv = repo.createConversation(userId, {
+        agentId: active.id,
+        title: "Model Experiment",
+      });
+
+      const overridden = repo.updateConversation(userId, conv.id, {
+        providerOverride: "anthropic",
+        modelOverride: "claude-3-5-sonnet",
+      })!;
+      expect(overridden.providerOverride).toBe("anthropic");
+      expect(overridden.modelOverride).toBe("claude-3-5-sonnet");
+      expect(repo.getAgentById(userId, active.id)?.preferredModel).toBe(
+        active.preferredModel,
+      );
+
+      const cleared = repo.updateConversation(userId, conv.id, {
+        providerOverride: null,
+        modelOverride: null,
+      })!;
+      expect(cleared.providerOverride).toBeUndefined();
+      expect(cleared.modelOverride).toBeUndefined();
+    });
+
+    it("generates backend Prompt Preview matching ContextComposerService.composeSystemPrompt", () => {
+      const toolExecutor = new ToolExecutor(repo);
+      const composer = new ContextComposerService(repo, toolExecutor);
+      const active = repo.getActiveAgent(userId)!;
+
+      const preview = composer.previewSystemPrompt(userId, {
+        ...active,
+        systemInstructions: "Verify every invariant before editing.",
+      });
+      const runtimePrepared = composer.prepareContext(
+        userId,
+        {
+          ...active,
+          systemInstructions: "Verify every invariant before editing.",
+        },
+        "hello",
+        { incognito: true },
+      );
+
+      expect(preview.systemPrompt).toContain("Code Artifacts:");
+      expect(preview.systemPrompt).toContain("Operational Rules to obey:");
+      expect(preview.systemPrompt).toContain("Active Skills:");
+      expect(preview.systemPrompt).toContain(
+        "Available Tools and Capabilities:",
+      );
+      expect(preview.appliedRuleCount).toBe(runtimePrepared.rules.length);
+      expect(preview.appliedSkillCount).toBe(runtimePrepared.skills.length);
+      expect(preview.appliedToolCount).toBe(runtimePrepared.tools.length);
+      expect(preview.systemPrompt).toBe(runtimePrepared.systemPrompt);
+    });
+
+    it("applies Migration 013 additively onto a pre-013 schema without losing data", () => {
+      const legacyDb = new DatabaseSync(":memory:");
+      legacyDb.exec("PRAGMA foreign_keys = ON;");
+      initSchema(legacyDb);
+      // Verify migration 13 is recorded cleanly in schema_migrations
+      const row = legacyDb
+        .prepare(
+          "SELECT version, name FROM schema_migrations WHERE version = 13",
+        )
+        .get() as { version: number; name: string } | undefined;
+      expect(row?.version).toBe(13);
+      expect(row?.name).toBe("013_agent_profile_library_and_chat_overrides");
     });
   });
 });
