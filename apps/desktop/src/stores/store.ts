@@ -12,6 +12,7 @@ import type {
   AvatarConfig,
   StageStatus,
   AgentProfile,
+  AgentPromptPreviewResult,
   AIProviderId,
   SkillItem,
   RuleItem,
@@ -180,6 +181,7 @@ export interface AppState {
   ingestError: string | null;
   conversations: ConversationSummary[];
   activeConversationId: string | null;
+  chatModelOverrides: Record<string, { provider: AIProviderId; model: string }>;
   conversationSidebarOpen: boolean;
   messages: ChatMessage[];
   pendingAttachments: ChatAttachment[];
@@ -253,6 +255,9 @@ const state = reactive<AppState>({
       name: "Aiko",
       description:
         "Personal desktop AI companion and attentive daily assistant",
+      category: "Companion",
+      tags: ["daily", "assistant"],
+      isFavorite: true,
       personality: "Warm, perceptive, supportive, and subtly playful",
       conversationalStyle: "Natural, direct, caring, and engaging",
       systemInstructions:
@@ -491,6 +496,7 @@ const state = reactive<AppState>({
     },
   ],
   activeConversationId: "conv_default",
+  chatModelOverrides: {},
   conversationSidebarOpen: true,
   pendingAttachments: [],
   memoryOverview: null,
@@ -2092,9 +2098,7 @@ export function useAppStore() {
     };
 
     try {
-      const activeAgent =
-        state.agents.find((a) => a.id === state.activeAgentId) ||
-        state.agents[0];
+      const effective = getEffectiveChatModel();
       const baseUrl = await resolveApiBaseUrl();
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
@@ -2109,8 +2113,8 @@ export function useAppStore() {
         message: rawText || content,
         attachments: attachments.length > 0 ? attachments : undefined,
         agentId: state.activeAgentId,
-        model: activeAgent?.preferredModel,
-        provider: activeAgent?.preferredProvider,
+        model: effective.model,
+        provider: effective.provider,
         confirmedToolCallIds,
       };
 
@@ -2306,6 +2310,42 @@ export function useAppStore() {
     );
   }
 
+  function getEffectiveChatModel(): {
+    provider: AIProviderId;
+    model: string;
+    isOverride: boolean;
+  } {
+    const activeAgent =
+      state.agents.find((a) => a.id === state.activeAgentId) || state.agents[0];
+    const convId = state.activeConversationId || "__default__";
+    const activeConv = state.conversations.find(
+      (c) => c.id === state.activeConversationId,
+    );
+    if (activeConv?.modelOverride) {
+      return {
+        provider:
+          activeConv.providerOverride ||
+          activeAgent?.preferredProvider ||
+          "gemini",
+        model: activeConv.modelOverride,
+        isOverride: true,
+      };
+    }
+    const localOverride = state.chatModelOverrides[convId];
+    if (localOverride?.model) {
+      return {
+        provider: localOverride.provider,
+        model: localOverride.model,
+        isOverride: true,
+      };
+    }
+    return {
+      provider: activeAgent?.preferredProvider || "gemini",
+      model: activeAgent?.preferredModel || "gemini-2.5-flash",
+      isOverride: false,
+    };
+  }
+
   async function setChatModel(model: string, provider?: AIProviderId) {
     const resolvedProvider: AIProviderId =
       provider ||
@@ -2322,26 +2362,47 @@ export function useAppStore() {
               ? "anthropic"
               : "gemini");
 
-    const targetAgent =
+    const convId = state.activeConversationId || "__default__";
+    const activeConv = state.conversations.find(
+      (c) => c.id === state.activeConversationId,
+    );
+    const activeAgent =
       state.agents.find((a) => a.id === state.activeAgentId) || state.agents[0];
+    const matchesProfileDefault =
+      activeAgent &&
+      activeAgent.preferredModel === model &&
+      activeAgent.preferredProvider === resolvedProvider;
 
-    if (targetAgent) {
-      targetAgent.preferredModel = model;
-      targetAgent.preferredProvider = resolvedProvider;
-
-      if (state.isAuthenticated && !state.isGuest) {
-        await updateAgent(targetAgent.id, {
-          preferredModel: model,
-          preferredProvider: resolvedProvider,
-        }).catch(() => {});
-        await apiRequest("/api/v1/providers/settings", {
-          method: "POST",
-          body: JSON.stringify({
-            provider: resolvedProvider,
-            selectedModel: model,
-          }),
-        }).catch(() => {});
+    if (matchesProfileDefault) {
+      if (activeConv) {
+        activeConv.modelOverride = undefined;
+        activeConv.providerOverride = undefined;
       }
+      delete state.chatModelOverrides[convId];
+    } else {
+      if (activeConv) {
+        activeConv.modelOverride = model;
+        activeConv.providerOverride = resolvedProvider;
+      }
+      state.chatModelOverrides[convId] = {
+        provider: resolvedProvider,
+        model,
+      };
+    }
+
+    if (
+      state.isAuthenticated &&
+      !state.isGuest &&
+      state.activeConversationId &&
+      activeConv
+    ) {
+      await apiRequest(`/api/v1/conversations/${state.activeConversationId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          modelOverride: matchesProfileDefault ? null : model,
+          providerOverride: matchesProfileDefault ? null : resolvedProvider,
+        }),
+      }).catch(() => {});
     }
 
     const conn = state.modelConnections.find(
@@ -2349,6 +2410,33 @@ export function useAppStore() {
     );
     if (conn) {
       conn.selectedModel = model;
+    }
+  }
+
+  async function resetConversationModelOverride() {
+    const convId = state.activeConversationId || "__default__";
+    const activeConv = state.conversations.find(
+      (c) => c.id === state.activeConversationId,
+    );
+    if (activeConv) {
+      activeConv.modelOverride = undefined;
+      activeConv.providerOverride = undefined;
+    }
+    delete state.chatModelOverrides[convId];
+
+    if (
+      state.isAuthenticated &&
+      !state.isGuest &&
+      state.activeConversationId &&
+      activeConv
+    ) {
+      await apiRequest(`/api/v1/conversations/${state.activeConversationId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          modelOverride: null,
+          providerOverride: null,
+        }),
+      }).catch(() => {});
     }
   }
 
@@ -2564,6 +2652,8 @@ export function useAppStore() {
     return createAgent({
       name: `${source.name} (Copy)`,
       description: source.description,
+      category: source.category,
+      tags: [...(source.tags || [])],
       personality: source.personality,
       conversationalStyle: source.conversationalStyle,
       systemInstructions: source.systemInstructions,
@@ -2625,6 +2715,80 @@ export function useAppStore() {
       state.errorMessage = err?.message || "Failed to delete agent profile";
       throw err;
     }
+  }
+
+  async function toggleFavoriteAgent(agentId: string): Promise<void> {
+    const target = state.agents.find((a) => a.id === agentId);
+    if (!target) return;
+    await updateAgent(agentId, { isFavorite: !target.isFavorite });
+  }
+
+  async function fetchAgentPromptPreview(
+    draft: Partial<AgentProfile>,
+  ): Promise<AgentPromptPreviewResult> {
+    if (state.isAuthenticated && !state.isGuest) {
+      try {
+        const res = await apiRequest("/api/v1/agents/prompt-preview", {
+          method: "POST",
+          body: JSON.stringify(draft),
+        });
+        if (res && typeof res.systemPrompt === "string") {
+          return res as AgentPromptPreviewResult;
+        }
+      } catch {
+        // Fall through to deterministic local fallback when backend is unreachable
+      }
+    }
+
+    const agentId = draft.id || state.activeAgentId || "agent_preview";
+    const enabledRules = [...state.rules]
+      .filter(
+        (r) =>
+          r.enabled &&
+          (r.scope === "global" || r.applicableAgentId === agentId),
+      )
+      .sort((a, b) => a.priority - b.priority);
+    const skillIds = draft.associatedSkillIds || [];
+    const enabledSkills = state.skills.filter(
+      (s) => s.enabled && skillIds.includes(s.id),
+    );
+    const toolIds = draft.associatedToolIds || [];
+    const enabledTools = state.tools.filter(
+      (t) => t.enabled && toolIds.includes(t.id),
+    );
+
+    const sections: string[] = [
+      `You are ${draft.name || "Companion"}, an attentive personal desktop AI companion.`,
+      `Personality: ${draft.personality || ""}. Conversational Style: ${draft.conversationalStyle || ""}.`,
+      `Code Artifacts: When providing runnable HTML/CSS/JS or Python examples, output complete self-contained fenced Markdown code blocks (\`\`\`html or \`\`\`python) so the user can preview or compile them directly in the chat side pane.`,
+    ];
+    if (draft.systemInstructions) {
+      sections.push(`Instructions: ${draft.systemInstructions}`);
+    }
+    if (enabledRules.length > 0) {
+      sections.push(
+        `Operational Rules to obey:\n${enabledRules.map((r) => `- [${r.name}] ${r.content}`).join("\n")}`,
+      );
+    }
+    if (enabledSkills.length > 0) {
+      sections.push(
+        `Active Skills:\n${enabledSkills.map((s) => `- [${s.name}] ${s.content}`).join("\n")}`,
+      );
+    }
+    if (enabledTools.length > 0) {
+      sections.push(
+        `Available Tools and Capabilities:\n${enabledTools.map((t) => `- ${t.name}: ${t.description}`).join("\n")}`,
+      );
+    }
+    const systemPrompt = sections.join("\n\n");
+    return {
+      systemPrompt,
+      charCount: systemPrompt.length,
+      tokenEstimate: Math.round(systemPrompt.length / 4),
+      appliedRuleCount: enabledRules.length,
+      appliedSkillCount: enabledSkills.length,
+      appliedToolCount: enabledTools.length,
+    };
   }
 
   async function setActiveAgent(agentId: string) {
@@ -4277,9 +4441,13 @@ export function useAppStore() {
     touchCodeSession,
     deleteCodeSession,
     executeCodeSnippet,
+    getEffectiveChatModel,
     setChatModel,
+    resetConversationModelOverride,
     createAgent,
     duplicateAgent,
+    toggleFavoriteAgent,
+    fetchAgentPromptPreview,
     updateAgent,
     deleteAgent,
     setActiveAgent,

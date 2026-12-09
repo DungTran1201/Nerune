@@ -36,6 +36,7 @@ To render fenced ` ```mermaid ` diagrams cleanly inside your editor:
 | `D-COM-003` | [`companion/D-COM-003-chat-workflow.md`](companion/D-COM-003-chat-workflow.md) | `companion` | `sequence` | `verified` |
 | `D-COM-004` | [`companion/D-COM-004-store-state-rollback.md`](companion/D-COM-004-store-state-rollback.md) | `companion` | `sequence` | `verified` |
 | `D-COM-005` | [`companion/D-COM-005-chat-code-sandbox.md`](companion/D-COM-005-chat-code-sandbox.md) | `companion` | `sequence` | `verified` |
+| `D-COM-006` | [`companion/D-COM-006-agent-library-and-model-override.md`](companion/D-COM-006-agent-library-and-model-override.md) | `companion` | `sequence` | `verified` |
 | `D-DATA-001` | [`data/D-DATA-001-companion-erd.md`](data/D-DATA-001-companion-erd.md) | `data` | `erd` | `verified` |
 | `D-DATA-002` | [`data/D-DATA-002-memory-data-flow.md`](data/D-DATA-002-memory-data-flow.md) | `data` | `dataflow` | `verified` |
 | `D-DATA-003` | [`data/D-DATA-003-persistence-flow.md`](data/D-DATA-003-persistence-flow.md) | `data` | `dataflow` | `verified` |

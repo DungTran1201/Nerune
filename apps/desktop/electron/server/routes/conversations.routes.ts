@@ -40,6 +40,12 @@ export async function handleConversationsRoutes(
       agentId: typeof body.agentId === "string" ? body.agentId : undefined,
       title: typeof body.title === "string" ? body.title : undefined,
       isPinned: Boolean(body.isPinned),
+      providerOverride:
+        typeof body.providerOverride === "string"
+          ? body.providerOverride
+          : undefined,
+      modelOverride:
+        typeof body.modelOverride === "string" ? body.modelOverride : undefined,
     });
     sendJson(201, { conversation }, rateHeaders);
     return true;
@@ -55,6 +61,18 @@ export async function handleConversationsRoutes(
         isPinned:
           typeof body.isPinned === "boolean" ? body.isPinned : undefined,
         agentId: typeof body.agentId === "string" ? body.agentId : undefined,
+        providerOverride:
+          body.providerOverride === null
+            ? null
+            : typeof body.providerOverride === "string"
+              ? body.providerOverride
+              : undefined,
+        modelOverride:
+          body.modelOverride === null
+            ? null
+            : typeof body.modelOverride === "string"
+              ? body.modelOverride
+              : undefined,
       });
       if (!updated) {
         sendError(404, "conversation_not_found", "Conversation not found");

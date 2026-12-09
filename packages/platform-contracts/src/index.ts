@@ -247,6 +247,12 @@ export interface AgentProfile {
   id: string;
   name: string;
   description: string;
+  category?: string;
+  tags?: string[];
+  isFavorite?: boolean;
+  lastUsedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
   personality: string;
   conversationalStyle: string;
   systemInstructions: string;
@@ -260,6 +266,15 @@ export interface AgentProfile {
     memoryRetention: boolean;
     expressiveness: "subtle" | "standard" | "expressive";
   };
+}
+
+export interface AgentPromptPreviewResult {
+  systemPrompt: string;
+  charCount: number;
+  tokenEstimate: number;
+  appliedRuleCount: number;
+  appliedSkillCount: number;
+  appliedToolCount: number;
 }
 
 export interface SkillItem {
@@ -646,6 +661,8 @@ export interface ConversationSummary {
   title: string;
   isPinned: boolean;
   titleCustomized: boolean;
+  providerOverride?: AIProviderId;
+  modelOverride?: string;
   messageCount: number;
   lastMessagePreview?: string;
   createdAt: string;

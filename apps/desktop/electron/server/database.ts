@@ -688,6 +688,60 @@ export function initSchema(
   if (!appliedVersions.has(12)) {
     runMigration012(db);
   }
+
+  // Migration 013: Agent Profile Library Metadata & Conversation Model Override Separation
+  if (!appliedVersions.has(13)) {
+    runMigration013(db);
+  }
+}
+
+function runMigration013(db: DatabaseSync): void {
+  const ensureColumn = (table: string, column: string, ddl: string) => {
+    const exists = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(table);
+    if (!exists) return;
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{
+      name: string;
+    }>;
+    if (!cols.some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl};`);
+    }
+  };
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    ensureColumn(
+      "agents",
+      "category",
+      "category TEXT NOT NULL DEFAULT 'General'",
+    );
+    ensureColumn("agents", "tags_json", "tags_json TEXT NOT NULL DEFAULT '[]'");
+    ensureColumn(
+      "agents",
+      "is_favorite",
+      "is_favorite INTEGER NOT NULL DEFAULT 0",
+    );
+    ensureColumn(
+      "conversations",
+      "provider_override",
+      "provider_override TEXT",
+    );
+    ensureColumn("conversations", "model_override", "model_override TEXT");
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(
+      13,
+      "013_agent_profile_library_and_chat_overrides",
+      new Date().toISOString(),
+    );
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 function runMigration012(db: DatabaseSync): void {

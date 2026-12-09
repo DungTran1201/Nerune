@@ -330,8 +330,8 @@ export async function handleChatRoutes(
     const prepared = contextComposer.prepareContext(userId, agent, rawContent, {
       conversationId,
       incognito: Boolean(body.incognito),
-      requestedModel: body.model,
-      requestedProvider: body.provider,
+      requestedModel: body.model ?? updatedConversation?.modelOverride,
+      requestedProvider: body.provider ?? updatedConversation?.providerOverride,
     });
 
     const modelPrefs = companionRepo.getModelManagerPreferences(userId);
@@ -730,15 +730,7 @@ export async function handleChatRoutes(
         savedTokensEst: optimization.savedTokensEst,
       });
 
-      // Only persist explicit user model choices (don't overwrite cloud agent preference on transient fallback)
-      if (!fallbackInfo) {
-        conversationService.syncAgentModelPreference(
-          userId,
-          agent,
-          activeModel,
-          activeProvider,
-        );
-      }
+      // Conversation model overrides remain scoped to the conversation; never overwrite Agent Profile defaults (ADR-0020).
 
       // Non-blocking post-turn Autonomous Memory learning enqueue (AMEM-09 cutover)
       if (deps.autonomousMemory && !body.incognito) {

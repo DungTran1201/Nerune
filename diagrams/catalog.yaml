@@ -78,6 +78,13 @@ diagrams:
     status: verified
     owner: system-architect
     path: diagrams/companion/D-COM-005-chat-code-sandbox.md
+  - id: D-COM-006
+    title: "Agent Library, Chat Quick Switcher & Conversation Model Override Separation"
+    domain: companion
+    type: sequence
+    status: verified
+    owner: system-architect
+    path: diagrams/companion/D-COM-006-agent-library-and-model-override.md
   - id: D-DATA-001
     title: "SQLite Companion & Autonomous Memory Engine ERD (Migration 005)"
     domain: data

@@ -11,6 +11,9 @@ const defaultAgent: AgentProfile = {
   id: "agent_aiko",
   name: "Aiko",
   description: "Personal desktop AI companion and attentive daily assistant",
+  category: "Companion",
+  tags: ["daily", "assistant"],
+  isFavorite: true,
   personality: "Warm, perceptive, supportive, and subtly playful",
   conversationalStyle: "Natural, direct, caring, and engaging",
   systemInstructions:
@@ -30,6 +33,23 @@ const defaultAgent: AgentProfile = {
 const agents = computed<AgentProfile[]>(() =>
   store.state.agents.length > 0 ? store.state.agents : [defaultAgent],
 );
+
+const lastUsedMap = computed<Record<string, string>>(() => {
+  const map: Record<string, string> = {};
+  for (const agent of agents.value) {
+    if (agent.lastUsedAt) {
+      map[agent.id] = agent.lastUsedAt;
+    }
+  }
+  for (const conv of store.state.conversations || []) {
+    if (!conv.agentId || !conv.updatedAt) continue;
+    const prev = map[conv.agentId];
+    if (!prev || conv.updatedAt > prev) {
+      map[conv.agentId] = conv.updatedAt;
+    }
+  }
+  return map;
+});
 
 const selectedAgentId = ref<string>(
   store.state.activeAgentId || agents.value[0]?.id || defaultAgent.id,
@@ -102,6 +122,17 @@ async function handleDuplicate(agentId: string) {
   }
 }
 
+async function handleToggleFavorite(agentId: string) {
+  isBusy.value = true;
+  try {
+    await store.toggleFavoriteAgent(agentId);
+  } catch (err: any) {
+    showNotice("error", err?.message || "Failed to update favorite status.");
+  } finally {
+    isBusy.value = false;
+  }
+}
+
 async function handleSave(agentId: string, payload: Partial<AgentProfile>) {
   isBusy.value = true;
   try {
@@ -153,8 +184,8 @@ async function handleDelete(agentId: string) {
       <div>
         <h2>Personal AI Agent Profile</h2>
         <p>
-          Manage your Agent Profile roster and customize each companion's
-          identity, model, capabilities, and system guidance.
+          Organize your Agent Library and configure each profile's identity,
+          instructions, default model, capabilities, and behavior.
         </p>
       </div>
     </div>
@@ -172,9 +203,11 @@ async function handleDelete(agentId: string) {
         :agents="agents"
         :active-agent-id="store.state.activeAgentId || selectedAgent.id"
         :selected-agent-id="selectedAgent.id"
+        :last-used-map="lastUsedMap"
         :busy="isBusy"
         @select="(id) => (selectedAgentId = id)"
         @set-active="handleSetActive"
+        @toggle-favorite="handleToggleFavorite"
         @create="handleCreate"
         @duplicate="handleDuplicate"
         @delete="handleDelete"
@@ -189,9 +222,12 @@ async function handleDelete(agentId: string) {
         :rules="store.state.rules"
         :tools="store.state.tools"
         :available-models-by-provider="availableModelsByProvider"
+        :request-prompt-preview="store.fetchAgentPromptPreview"
         :busy="isBusy"
         @save="handleSave"
         @set-active="handleSetActive"
+        @toggle-favorite="handleToggleFavorite"
+        @navigate-tab="(tab) => store.setTab(tab)"
       />
     </div>
   </div>
@@ -200,7 +236,7 @@ async function handleDelete(agentId: string) {
 <style scoped>
 .view-container {
   width: 100%;
-  max-width: 1120px;
+  max-width: 1160px;
   margin: 0 auto;
   padding: clamp(20px, 4vw, 36px) clamp(14px, 3vw, 24px);
   box-sizing: border-box;
@@ -225,8 +261,8 @@ async function handleDelete(agentId: string) {
 
 .success-notice {
   padding: 12px 16px;
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
+  background: var(--alert-success-bg);
+  color: var(--alert-success-text);
   border-radius: var(--radius-md);
   margin-bottom: 18px;
   font-size: 0.85rem;
@@ -234,8 +270,8 @@ async function handleDelete(agentId: string) {
 
 .error-notice {
   padding: 12px 16px;
-  background: rgba(239, 68, 68, 0.15);
-  color: #f87171;
+  background: var(--alert-error-bg);
+  color: var(--alert-error-text);
   border-radius: var(--radius-md);
   margin-bottom: 18px;
   font-size: 0.85rem;
@@ -243,12 +279,12 @@ async function handleDelete(agentId: string) {
 
 .agent-profile-layout {
   display: grid;
-  grid-template-columns: minmax(260px, 320px) 1fr;
+  grid-template-columns: minmax(280px, 350px) 1fr;
   gap: 20px;
   align-items: start;
 }
 
-@media (max-width: 820px) {
+@media (max-width: 860px) {
   .agent-profile-layout {
     grid-template-columns: 1fr;
   }

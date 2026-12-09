@@ -59,13 +59,42 @@ export class CompanionRepository {
   // AGENTS
   // ==========================================
 
+  private normalizeAgentCategory(raw: unknown): string {
+    if (typeof raw !== "string") return "General";
+    const trimmed = raw.trim().slice(0, 40);
+    return trimmed || "General";
+  }
+
+  private normalizeAgentTags(raw: unknown): string[] {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set<string>();
+    const tags: string[] = [];
+    for (const item of raw) {
+      if (typeof item !== "string") continue;
+      const cleaned = item.trim().slice(0, 30);
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      tags.push(cleaned);
+      if (tags.length >= 12) break;
+    }
+    return tags;
+  }
+
+  private readonly agentSelectColumns = `
+    a.id, a.name, a.description, a.category, a.tags_json, a.is_favorite,
+    a.personality, a.conversational_style, a.system_instructions,
+    a.preferred_provider, a.preferred_model, a.behavior_preferences,
+    a.is_active, a.created_at, a.updated_at,
+    (SELECT MAX(c.updated_at) FROM conversations c WHERE c.user_id = a.user_id AND c.agent_id = a.id) AS last_used_at
+  `;
+
   public listAgents(userId: string): AgentProfile[] {
     const rows = this.db
       .prepare(
-        `SELECT id, name, description, personality, conversational_style, 
-                system_instructions, preferred_provider, preferred_model, 
-                behavior_preferences, is_active
-         FROM agents WHERE user_id = ? ORDER BY created_at ASC`,
+        `SELECT ${this.agentSelectColumns}
+         FROM agents a WHERE a.user_id = ? ORDER BY a.created_at ASC`,
       )
       .all(userId) as any[];
 
@@ -75,10 +104,8 @@ export class CompanionRepository {
   public getAgentById(userId: string, id: string): AgentProfile | null {
     const row = this.db
       .prepare(
-        `SELECT id, name, description, personality, conversational_style, 
-                system_instructions, preferred_provider, preferred_model, 
-                behavior_preferences, is_active
-         FROM agents WHERE user_id = ? AND id = ?`,
+        `SELECT ${this.agentSelectColumns}
+         FROM agents a WHERE a.user_id = ? AND a.id = ?`,
       )
       .get(userId, id) as any;
 
@@ -89,10 +116,8 @@ export class CompanionRepository {
   public getActiveAgent(userId: string): AgentProfile | null {
     const row = this.db
       .prepare(
-        `SELECT id, name, description, personality, conversational_style, 
-                system_instructions, preferred_provider, preferred_model, 
-                behavior_preferences, is_active
-         FROM agents WHERE user_id = ? AND is_active = 1 LIMIT 1`,
+        `SELECT ${this.agentSelectColumns}
+         FROM agents a WHERE a.user_id = ? AND a.is_active = 1 LIMIT 1`,
       )
       .get(userId) as any;
 
@@ -100,10 +125,8 @@ export class CompanionRepository {
       // Fallback to first agent if none marked active
       const first = this.db
         .prepare(
-          `SELECT id, name, description, personality, conversational_style, 
-                  system_instructions, preferred_provider, preferred_model, 
-                  behavior_preferences, is_active
-           FROM agents WHERE user_id = ? ORDER BY created_at ASC LIMIT 1`,
+          `SELECT ${this.agentSelectColumns}
+           FROM agents a WHERE a.user_id = ? ORDER BY a.created_at ASC LIMIT 1`,
         )
         .get(userId) as any;
       if (!first) return null;
@@ -123,6 +146,9 @@ export class CompanionRepository {
     }
     const name = data.name?.trim() || "New Companion";
     const description = data.description || "";
+    const category = this.normalizeAgentCategory(data.category);
+    const tagsJson = JSON.stringify(this.normalizeAgentTags(data.tags));
+    const isFavorite = data.isFavorite ? 1 : 0;
     const personality = data.personality || "";
     const conversationalStyle = data.conversationalStyle || "";
     const systemInstructions = data.systemInstructions || "";
@@ -147,16 +173,20 @@ export class CompanionRepository {
       this.db
         .prepare(
           `INSERT INTO agents (
-            id, user_id, name, description, personality, conversational_style,
-            system_instructions, preferred_provider, preferred_model,
-            behavior_preferences, is_active, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            id, user_id, name, description, category, tags_json, is_favorite,
+            personality, conversational_style, system_instructions,
+            preferred_provider, preferred_model, behavior_preferences,
+            is_active, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
           userId,
           name,
           description,
+          category,
+          tagsJson,
+          isFavorite,
           personality,
           conversationalStyle,
           systemInstructions,
@@ -228,6 +258,23 @@ export class CompanionRepository {
       partial.description !== undefined
         ? partial.description
         : existing.description;
+    const category =
+      partial.category !== undefined
+        ? this.normalizeAgentCategory(partial.category)
+        : existing.category || "General";
+    const tagsJson = JSON.stringify(
+      partial.tags !== undefined
+        ? this.normalizeAgentTags(partial.tags)
+        : existing.tags || [],
+    );
+    const isFavorite =
+      partial.isFavorite !== undefined
+        ? partial.isFavorite
+          ? 1
+          : 0
+        : existing.isFavorite
+          ? 1
+          : 0;
     const personality =
       partial.personality !== undefined
         ? partial.personality
@@ -259,14 +306,18 @@ export class CompanionRepository {
       this.db
         .prepare(
           `UPDATE agents SET
-            name = ?, description = ?, personality = ?, conversational_style = ?,
-            system_instructions = ?, preferred_provider = ?, preferred_model = ?,
-            behavior_preferences = ?, updated_at = ?
+            name = ?, description = ?, category = ?, tags_json = ?, is_favorite = ?,
+            personality = ?, conversational_style = ?, system_instructions = ?,
+            preferred_provider = ?, preferred_model = ?, behavior_preferences = ?,
+            updated_at = ?
            WHERE user_id = ? AND id = ?`,
         )
         .run(
           name,
           description,
+          category,
+          tagsJson,
+          isFavorite,
           personality,
           conversationalStyle,
           systemInstructions,
@@ -405,10 +456,25 @@ export class CompanionRepository {
       // fallback
     }
 
+    let tags: string[] = [];
+    try {
+      if (row.tags_json) {
+        tags = this.normalizeAgentTags(JSON.parse(row.tags_json));
+      }
+    } catch {
+      tags = [];
+    }
+
     return {
       id: row.id,
       name: row.name,
       description: row.description,
+      category: row.category || "General",
+      tags,
+      isFavorite: Boolean(row.is_favorite),
+      lastUsedAt: row.last_used_at || undefined,
+      createdAt: row.created_at || undefined,
+      updatedAt: row.updated_at || undefined,
       personality: row.personality,
       conversationalStyle: row.conversational_style,
       systemInstructions: row.system_instructions,
@@ -1232,6 +1298,8 @@ export class CompanionRepository {
       title: r.title || "New Conversation",
       isPinned: Boolean(r.is_pinned),
       titleCustomized: Boolean(r.title_customized),
+      providerOverride: r.provider_override || undefined,
+      modelOverride: r.model_override || undefined,
       messageCount: Number(r.message_count ?? 0),
       lastMessagePreview: r.last_message_preview || undefined,
       createdAt: r.created_at,
@@ -1242,7 +1310,8 @@ export class CompanionRepository {
   public listConversations(userId: string): ConversationSummary[] {
     const rows = this.db
       .prepare(
-        `SELECT c.id, c.agent_id, c.title, c.is_pinned, c.title_customized, c.created_at, c.updated_at,
+        `SELECT c.id, c.agent_id, c.title, c.is_pinned, c.title_customized,
+                c.provider_override, c.model_override, c.created_at, c.updated_at,
                 (SELECT COUNT(*) FROM chat_messages m WHERE m.conversation_id = c.id) AS message_count,
                 (SELECT SUBSTR(m.content, 1, 90) FROM chat_messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_preview
          FROM conversations c
@@ -1260,7 +1329,8 @@ export class CompanionRepository {
   ): ConversationSummary | null {
     const row = this.db
       .prepare(
-        `SELECT c.id, c.agent_id, c.title, c.is_pinned, c.title_customized, c.created_at, c.updated_at,
+        `SELECT c.id, c.agent_id, c.title, c.is_pinned, c.title_customized,
+                c.provider_override, c.model_override, c.created_at, c.updated_at,
                 (SELECT COUNT(*) FROM chat_messages m WHERE m.conversation_id = c.id) AS message_count,
                 (SELECT SUBSTR(m.content, 1, 90) FROM chat_messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_preview
          FROM conversations c
@@ -1273,7 +1343,13 @@ export class CompanionRepository {
 
   public createConversation(
     userId: string,
-    input?: { agentId?: string; title?: string; isPinned?: boolean },
+    input?: {
+      agentId?: string;
+      title?: string;
+      isPinned?: boolean;
+      providerOverride?: string;
+      modelOverride?: string;
+    },
   ): ConversationSummary {
     const id = `conv_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
@@ -1286,11 +1362,13 @@ export class CompanionRepository {
         ? 1
         : 0;
     const isPinned = input?.isPinned ? 1 : 0;
+    const providerOverride = input?.providerOverride || null;
+    const modelOverride = input?.modelOverride || null;
 
     this.db
       .prepare(
-        `INSERT INTO conversations (id, user_id, agent_id, title, is_pinned, title_customized, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO conversations (id, user_id, agent_id, title, is_pinned, title_customized, provider_override, model_override, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -1299,6 +1377,8 @@ export class CompanionRepository {
         title,
         isPinned,
         titleCustomized,
+        providerOverride,
+        modelOverride,
         now,
         now,
       );
@@ -1309,6 +1389,8 @@ export class CompanionRepository {
       title,
       isPinned: Boolean(isPinned),
       titleCustomized: Boolean(titleCustomized),
+      providerOverride: (providerOverride || undefined) as any,
+      modelOverride: modelOverride || undefined,
       messageCount: 0,
       createdAt: now,
       updatedAt: now,
@@ -1318,7 +1400,13 @@ export class CompanionRepository {
   public updateConversation(
     userId: string,
     conversationId: string,
-    patch: { title?: string; isPinned?: boolean; agentId?: string },
+    patch: {
+      title?: string;
+      isPinned?: boolean;
+      agentId?: string;
+      providerOverride?: string | null;
+      modelOverride?: string | null;
+    },
   ): ConversationSummary | null {
     const existing = this.getConversationById(userId, conversationId);
     if (!existing) return null;
@@ -1345,12 +1433,20 @@ export class CompanionRepository {
       patch.agentId !== undefined
         ? patch.agentId || null
         : existing.agentId || null;
+    const nextProviderOverride =
+      patch.providerOverride !== undefined
+        ? patch.providerOverride || null
+        : existing.providerOverride || null;
+    const nextModelOverride =
+      patch.modelOverride !== undefined
+        ? patch.modelOverride || null
+        : existing.modelOverride || null;
     const now = new Date().toISOString();
 
     this.db
       .prepare(
         `UPDATE conversations
-         SET title = ?, title_customized = ?, is_pinned = ?, agent_id = ?, updated_at = ?
+         SET title = ?, title_customized = ?, is_pinned = ?, agent_id = ?, provider_override = ?, model_override = ?, updated_at = ?
          WHERE id = ? AND user_id = ?`,
       )
       .run(
@@ -1358,6 +1454,8 @@ export class CompanionRepository {
         nextTitleCustomized,
         nextPinned,
         nextAgentId,
+        nextProviderOverride,
+        nextModelOverride,
         now,
         conversationId,
         userId,
@@ -2059,6 +2157,9 @@ export class CompanionRepository {
       name: "Aiko",
       description:
         "Personal desktop AI companion and attentive daily assistant",
+      category: "Companion",
+      tags: ["daily", "assistant"],
+      isFavorite: true,
       personality: "Warm, perceptive, supportive, and subtly playful",
       conversationalStyle: "Natural, direct, caring, and engaging",
       systemInstructions:
