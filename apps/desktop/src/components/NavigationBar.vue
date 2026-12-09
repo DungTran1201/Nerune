@@ -216,7 +216,7 @@ const tabGroups = computed<TabGroup[]>(() => {
         tabs: [
           { id: "chat", label: "Chat", icon: "chat" },
           { id: "avatar", label: "Avatar Stage", icon: "stage" },
-          { id: "agents", label: "Agents", icon: "agents" },
+          { id: "agents", label: "Agent Profile", icon: "agents" },
           { id: "memory", label: "Memory", icon: "memory" },
         ],
       },
@@ -299,7 +299,7 @@ const compactNotchTabs = computed<NotchButtonDef[]>(() => {
       {
         id: "agents",
         domId: "nav-tab-agents",
-        label: "Agents",
+        label: "Agent Profile",
         icon: "agents",
         isActive: store.state.currentTab === "agents",
         onClick: () => store.setTab("agents"),

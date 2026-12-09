@@ -72,6 +72,27 @@ describe("Phase 4: Agents, System Prompts, Skills, Rules & Tools", () => {
       repo.setActiveAgent(userId, agent2.id);
       expect(repo.getActiveAgent(userId)?.id).toBe(agent2.id);
     });
+
+    it("rejects empty agent names and protects the last remaining agent from deletion", () => {
+      const onlyAgent = repo.getActiveAgent(userId)!;
+      expect(() => repo.createAgent(userId, { name: "   " })).toThrow(
+        "Agent name cannot be empty",
+      );
+      expect(() =>
+        repo.updateAgent(userId, onlyAgent.id, { name: "   " }),
+      ).toThrow("Agent name cannot be empty");
+      expect(() => repo.deleteAgent(userId, onlyAgent.id)).toThrow(
+        "Cannot delete the last remaining agent profile",
+      );
+
+      const second = repo.createAgent(userId, { name: "Sora" });
+      repo.setActiveAgent(userId, second.id);
+      repo.deleteAgent(userId, second.id);
+
+      const remaining = repo.listAgents(userId);
+      expect(remaining).toHaveLength(1);
+      expect(repo.getActiveAgent(userId)?.id).toBe(onlyAgent.id);
+    });
   });
 
   describe("Skills Management & Associations", () => {

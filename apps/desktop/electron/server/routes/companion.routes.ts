@@ -30,7 +30,16 @@ export function handleCompanionCrudRoutes(
   }
 
   if (method === "POST" && pathname === "/api/v1/agents") {
-    sendJson(201, companionRepo.createAgent(userId, body), rateHeaders);
+    try {
+      sendJson(201, companionRepo.createAgent(userId, body), rateHeaders);
+    } catch (err: any) {
+      sendError(
+        400,
+        "VALIDATION_ERROR",
+        err?.message || "Invalid agent profile payload",
+        rateHeaders,
+      );
+    }
     return true;
   }
 
@@ -39,12 +48,21 @@ export function handleCompanionCrudRoutes(
   );
   if (method === "POST" && agentActiveMatch && agentActiveMatch[1]) {
     const targetId = agentActiveMatch[1];
-    companionRepo.setActiveAgent(userId, targetId);
-    sendJson(
-      200,
-      { message: "Active agent updated", activeAgentId: targetId },
-      rateHeaders,
-    );
+    try {
+      companionRepo.setActiveAgent(userId, targetId);
+      sendJson(
+        200,
+        { message: "Active agent updated", activeAgentId: targetId },
+        rateHeaders,
+      );
+    } catch (err: any) {
+      sendError(
+        404,
+        "not_found",
+        err?.message || "Agent not found",
+        rateHeaders,
+      );
+    }
     return true;
   }
 
@@ -54,23 +72,47 @@ export function handleCompanionCrudRoutes(
     if (method === "GET") {
       const agent = companionRepo.getAgentById(userId, agentId);
       if (!agent) {
-        sendError(404, "not_found", "Agent not found");
+        sendError(404, "not_found", "Agent not found", rateHeaders);
         return true;
       }
       sendJson(200, agent, rateHeaders);
       return true;
     }
     if (method === "PATCH") {
-      sendJson(
-        200,
-        companionRepo.updateAgent(userId, agentId, body),
-        rateHeaders,
-      );
+      try {
+        sendJson(
+          200,
+          companionRepo.updateAgent(userId, agentId, body),
+          rateHeaders,
+        );
+      } catch (err: any) {
+        const msg = err?.message || "Failed to update agent";
+        sendError(
+          msg.startsWith("Agent not found") ? 404 : 400,
+          msg.startsWith("Agent not found") ? "not_found" : "VALIDATION_ERROR",
+          msg,
+          rateHeaders,
+        );
+      }
       return true;
     }
     if (method === "DELETE") {
-      companionRepo.deleteAgent(userId, agentId);
-      sendJson(200, { message: "Agent deleted" }, rateHeaders);
+      try {
+        companionRepo.deleteAgent(userId, agentId);
+        const active = companionRepo.getActiveAgent(userId);
+        sendJson(
+          200,
+          { message: "Agent deleted", activeAgentId: active?.id },
+          rateHeaders,
+        );
+      } catch (err: any) {
+        const msg = err?.message || "Failed to delete agent";
+        if (msg.startsWith("Agent not found")) {
+          sendError(404, "not_found", msg, rateHeaders);
+        } else {
+          sendError(400, "LAST_AGENT_PROTECTED", msg, rateHeaders);
+        }
+      }
       return true;
     }
   }

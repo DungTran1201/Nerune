@@ -118,6 +118,9 @@ export class CompanionRepository {
   ): AgentProfile {
     const id = data.id || `agent_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
+    if (data.name !== undefined && !data.name.trim()) {
+      throw new Error("Agent name cannot be empty");
+    }
     const name = data.name?.trim() || "New Companion";
     const description = data.description || "";
     const personality = data.personality || "";
@@ -213,6 +216,9 @@ export class CompanionRepository {
     const existing = this.getAgentById(userId, id);
     if (!existing) {
       throw new Error(`Agent not found: ${id}`);
+    }
+    if (partial.name !== undefined && !partial.name.trim()) {
+      throw new Error("Agent name cannot be empty");
     }
 
     const now = new Date().toISOString();
@@ -316,6 +322,13 @@ export class CompanionRepository {
     const existing = this.getAgentById(userId, id);
     if (!existing) {
       throw new Error(`Agent not found: ${id}`);
+    }
+
+    const countRow = this.db
+      .prepare("SELECT COUNT(*) as count FROM agents WHERE user_id = ?")
+      .get(userId) as { count: number };
+    if (countRow.count <= 1) {
+      throw new Error("Cannot delete the last remaining agent profile");
     }
 
     this.db.exec("BEGIN TRANSACTION;");
