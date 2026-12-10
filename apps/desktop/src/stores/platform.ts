@@ -148,6 +148,20 @@ export function createWebFallbackAPI(): DesktopAPI {
       toggle: async () => {},
       onStateChanged: () => () => {},
     },
+    toolLibrary: {
+      pickDirectory: async () => ({
+        canceled: true,
+        errorCode: "desktop_required",
+        errorMessage:
+          "Native directory authorization requires the Electron Desktop App",
+      }),
+      pickFile: async () => ({
+        canceled: true,
+        errorCode: "desktop_required",
+        errorMessage:
+          "Native file authorization requires the Electron Desktop App",
+      }),
+    },
   };
 }
 

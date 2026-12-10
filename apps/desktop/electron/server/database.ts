@@ -688,6 +688,54 @@ export function initSchema(
   if (!appliedVersions.has(12)) {
     runMigration012(db);
   }
+
+  // Migration 013: Solaris Tool Library (system-managed catalog user configs & sanitized test run history)
+  if (!appliedVersions.has(13)) {
+    runMigration013(db);
+  }
+}
+
+function runMigration013(db: DatabaseSync): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS solaris_tool_configs (
+        user_id TEXT NOT NULL,
+        tool_id TEXT NOT NULL,
+        config_json TEXT NOT NULL DEFAULT '{}',
+        schema_version INTEGER NOT NULL DEFAULT 1,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, tool_id),
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS solaris_tool_test_runs (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        tool_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        input_summary_json TEXT NOT NULL DEFAULT '{}',
+        result_summary_json TEXT NOT NULL DEFAULT '{}',
+        error_code TEXT,
+        error_message TEXT,
+        executed_at TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_solaris_test_runs_user_tool_time
+        ON solaris_tool_test_runs(user_id, tool_id, executed_at DESC);
+    `);
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(13, "013_solaris_tool_library", new Date().toISOString());
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 function runMigration012(db: DatabaseSync): void {

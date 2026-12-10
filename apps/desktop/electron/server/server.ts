@@ -53,6 +53,16 @@ import { handleCompanionCrudRoutes } from "./routes/companion.routes.js";
 import { handleMemoryGraphRoutes } from "./routes/memory-graph.routes.js";
 import { handleMemoryObservatoryRoutes } from "./routes/memory-observatory.routes.js";
 import { handleToolsRoutes } from "./routes/tools.routes.js";
+import { handleToolLibraryRoutes } from "./tool-library/routes/tool-library.routes.js";
+import { ToolCatalogService } from "./tool-library/application/tool-catalog.service.js";
+import { ToolConfigurationService } from "./tool-library/application/tool-configuration.service.js";
+import { ToolTestService } from "./tool-library/application/tool-test.service.js";
+import { ToolDefinitionRegistry } from "./tool-library/infrastructure/tool-definition-registry.js";
+import { ToolLibraryRepository } from "./tool-library/infrastructure/tool-library-repository.js";
+import {
+  SolarisDirectoryGrantRegistry,
+  type DirectoryGrantReader,
+} from "./tool-library/security/directory-grant-service.js";
 import { handleRuntimeRoutes } from "./routes/runtime.routes.js";
 import { handleVisionRoutes } from "./routes/vision.routes.js";
 
@@ -70,6 +80,7 @@ export interface ServerOptions {
   adminToken?: string;
   enableMemoryScheduler?: boolean;
   ingestGrantReader?: IngestGrantReader;
+  toolLibraryGrantReader?: DirectoryGrantReader;
   onIngestionProgress?: (batch: IngestionBatchDTO) => void;
   modelsDir?: string;
   hardwareEvaluator?: HardwareEvaluatorService;
@@ -325,6 +336,26 @@ export function createManagedServer(
       hardwareEvaluator,
     );
   const visionEvaluationService = new VisionEvaluationService(options.db);
+  const toolLibraryGrantReader: DirectoryGrantReader =
+    options.toolLibraryGrantReader || new SolarisDirectoryGrantRegistry();
+  const toolLibraryRegistry = new ToolDefinitionRegistry();
+  const toolLibraryRepository = new ToolLibraryRepository(options.db);
+  const toolLibraryConfigService = new ToolConfigurationService(
+    toolLibraryRegistry,
+    toolLibraryRepository,
+  );
+  const toolLibraryCatalogService = new ToolCatalogService(
+    toolLibraryRegistry,
+    toolLibraryConfigService,
+    toolLibraryRepository,
+    toolLibraryGrantReader,
+  );
+  const toolLibraryTestService = new ToolTestService(
+    toolLibraryRegistry,
+    toolLibraryConfigService,
+    toolLibraryRepository,
+    toolLibraryGrantReader,
+  );
   const adminToken =
     options.adminToken ||
     process.env.YCW_ADMIN_TOKEN ||
@@ -631,6 +662,17 @@ export function createManagedServer(
         return;
       }
       if (await handleToolsRoutes(baseCtx, companionRepo, toolExecutor)) {
+        return;
+      }
+      if (
+        await handleToolLibraryRoutes(baseCtx, {
+          catalogService: toolLibraryCatalogService,
+          configService: toolLibraryConfigService,
+          testService: toolLibraryTestService,
+          repository: toolLibraryRepository,
+          grantReader: toolLibraryGrantReader,
+        })
+      ) {
         return;
       }
       if (await handleRuntimeRoutes(baseCtx, runtimeLifecycle, companionRepo)) {

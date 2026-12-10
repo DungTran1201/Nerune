@@ -218,6 +218,7 @@ onBeforeUnmount(() => {
           {
             'chat-view-active': store.state.currentTab === 'chat',
             'memory-view-active': store.state.currentTab === 'memory',
+            'tools-view-active': store.state.currentTab === 'tools',
           },
         ]"
         role="main"
@@ -279,6 +280,7 @@ onBeforeUnmount(() => {
             {
               'chat-view-active': store.state.currentTab === 'chat',
               'memory-view-active': store.state.currentTab === 'memory',
+              'tools-view-active': store.state.currentTab === 'tools',
             },
           ]"
           role="main"
@@ -504,7 +506,8 @@ onBeforeUnmount(() => {
 }
 
 .shell-main.chat-view-active,
-.shell-main.memory-view-active {
+.shell-main.memory-view-active,
+.shell-main.tools-view-active {
   overflow: hidden;
   padding-top: 0;
 }

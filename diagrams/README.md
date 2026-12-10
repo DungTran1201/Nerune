@@ -60,3 +60,13 @@ To render fenced ` ```mermaid ` diagrams cleanly inside your editor:
 | `D-SYS-003` | [`system/D-SYS-003-component-overview.md`](system/D-SYS-003-component-overview.md) | `system` | `component` | `verified` |
 | `D-SYS-004` | [`system/D-SYS-004-reference-auth-context.md`](system/D-SYS-004-reference-auth-context.md) | `system` | `context` | `historical` |
 | `D-SYS-005` | [`system/D-SYS-005-reference-auth-containers.md`](system/D-SYS-005-reference-auth-containers.md) | `system` | `container` | `historical` |
+| `D-SOL-001` | [`solaris/D-SOL-001-component-architecture.md`](solaris/D-SOL-001-component-architecture.md) | `solaris` | `architecture` | `approved` |
+| `D-SOL-002` | [`solaris/D-SOL-002-scene-graph.md`](solaris/D-SOL-002-scene-graph.md) | `solaris` | `architecture` | `approved` |
+| `D-SOL-003` | [`solaris/D-SOL-003-orbital-simulation.md`](solaris/D-SOL-003-orbital-simulation.md) | `solaris` | `flowchart` | `approved` |
+| `D-SOL-004` | [`solaris/D-SOL-004-camera-follow-sequence.md`](solaris/D-SOL-004-camera-follow-sequence.md) | `solaris` | `sequence` | `approved` |
+| `D-SOL-005` | [`solaris/D-SOL-005-adaptive-motion-state-machine.md`](solaris/D-SOL-005-adaptive-motion-state-machine.md) | `solaris` | `state` | `approved` |
+| `D-SOL-006` | [`solaris/D-SOL-006-workbench-interaction.md`](solaris/D-SOL-006-workbench-interaction.md) | `solaris` | `sequence` | `approved` |
+| `D-SOL-007` | [`solaris/D-SOL-007-domain-model.md`](solaris/D-SOL-007-domain-model.md) | `solaris` | `erd` | `approved` |
+| `D-SOL-008` | [`solaris/D-SOL-008-tool-test-execution.md`](solaris/D-SOL-008-tool-test-execution.md) | `solaris` | `sequence` | `approved` |
+| `D-SOL-009` | [`solaris/D-SOL-009-filesystem-security-boundary.md`](solaris/D-SOL-009-filesystem-security-boundary.md) | `solaris` | `security` | `approved` |
+| `D-SOL-010` | [`solaris/D-SOL-010-resource-lifecycle.md`](solaris/D-SOL-010-resource-lifecycle.md) | `solaris` | `state` | `approved` |

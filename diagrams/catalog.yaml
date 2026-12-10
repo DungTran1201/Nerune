@@ -281,3 +281,73 @@ diagrams:
     status: historical
     owner: auth-security-reviewer
     path: diagrams/system/D-SYS-005-reference-auth-containers.md
+  - id: D-SOL-001
+    title: "Solaris Component Architecture"
+    domain: solaris
+    type: architecture
+    status: approved
+    owner: system-architect
+    path: diagrams/solaris/D-SOL-001-component-architecture.md
+  - id: D-SOL-002
+    title: "Solaris 3D Solar System Scene Graph"
+    domain: solaris
+    type: architecture
+    status: approved
+    owner: threejs-engineer
+    path: diagrams/solaris/D-SOL-002-scene-graph.md
+  - id: D-SOL-003
+    title: "Solaris Planetary & Satellite Orbital Simulation"
+    domain: solaris
+    type: flowchart
+    status: approved
+    owner: threejs-engineer
+    path: diagrams/solaris/D-SOL-003-orbital-simulation.md
+  - id: D-SOL-004
+    title: "Solaris Follow Camera Sequence"
+    domain: solaris
+    type: sequence
+    status: approved
+    owner: threejs-engineer
+    path: diagrams/solaris/D-SOL-004-camera-follow-sequence.md
+  - id: D-SOL-005
+    title: "Solaris Adaptive Motion State Machine"
+    domain: solaris
+    type: state
+    status: approved
+    owner: threejs-engineer
+    path: diagrams/solaris/D-SOL-005-adaptive-motion-state-machine.md
+  - id: D-SOL-006
+    title: "Solaris Tool Workbench Overlay Interaction"
+    domain: solaris
+    type: sequence
+    status: approved
+    owner: ui-ux-designer
+    path: diagrams/solaris/D-SOL-006-workbench-interaction.md
+  - id: D-SOL-007
+    title: "Solaris Tool Catalog Domain Model"
+    domain: solaris
+    type: erd
+    status: approved
+    owner: system-architect
+    path: diagrams/solaris/D-SOL-007-domain-model.md
+  - id: D-SOL-008
+    title: "Solaris Tool Test Execution Sequence"
+    domain: solaris
+    type: sequence
+    status: approved
+    owner: application-developer
+    path: diagrams/solaris/D-SOL-008-tool-test-execution.md
+  - id: D-SOL-009
+    title: "Solaris Filesystem Security Boundary"
+    domain: solaris
+    type: security
+    status: approved
+    owner: security-engineer
+    path: diagrams/solaris/D-SOL-009-filesystem-security-boundary.md
+  - id: D-SOL-010
+    title: "Solaris Three.js Resource Lifecycle"
+    domain: solaris
+    type: state
+    status: approved
+    owner: threejs-engineer
+    path: diagrams/solaris/D-SOL-010-resource-lifecycle.md

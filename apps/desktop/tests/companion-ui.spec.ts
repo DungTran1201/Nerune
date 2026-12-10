@@ -72,10 +72,10 @@ describe("Desktop Companion Workspace UI Navigation & Interaction", () => {
     expect(store.state.currentTab).toBe("rules");
     expect(wrapper.text()).toContain("Operational Rules & Constraints");
 
-    // Tools
+    // Tools (Solaris 3D Tool Library)
     await wrapper.find("#nav-tab-tools").trigger("click");
     expect(store.state.currentTab).toBe("tools");
-    expect(wrapper.text()).toContain("Agent Tools & Capabilities");
+    expect(wrapper.text()).toContain("SOLARIS");
 
     // Model Manager (connections tab)
     await wrapper.find("#nav-tab-connections").trigger("click");

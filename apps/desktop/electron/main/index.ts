@@ -72,8 +72,11 @@ import {
   disposeEmbeddedAuthServer,
 } from "./embedded-server.js";
 import { IngestGrantRegistry } from "./ingest-grant-registry.js";
+import { SolarisDirectoryGrantRegistry } from "../server/tool-library/security/directory-grant-service.js";
+import { SOLARIS_READABLE_TEXT_EXTENSIONS } from "@vrm/shared";
 
 const ingestGrantRegistry = new IngestGrantRegistry();
+const solarisDirectoryGrantRegistry = new SolarisDirectoryGrantRegistry();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -2147,6 +2150,42 @@ function registerIpcHandlers(): void {
     return ingestGrantRegistry.createGrantFromDirectory(res.filePaths[0]);
   });
 
+  ipcMain.handle(IPC_CHANNELS.TOOL_LIBRARY_PICK_DIRECTORY, async (event) => {
+    if (!validateIpcSender(event.sender, allowedWindows())) {
+      throw new Error("Unauthorized IPC sender");
+    }
+    const parent = mainWindow || stageWindow || undefined;
+    const res = await dialog.showOpenDialog(parent!, {
+      title: "Authorize Folder for Solaris Filesystem Tools",
+      properties: ["openDirectory"],
+    });
+    if (res.canceled || !res.filePaths[0]) {
+      return { canceled: true };
+    }
+    return solarisDirectoryGrantRegistry.grantDirectory(res.filePaths[0]);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TOOL_LIBRARY_PICK_FILE, async (event) => {
+    if (!validateIpcSender(event.sender, allowedWindows())) {
+      throw new Error("Unauthorized IPC sender");
+    }
+    const parent = mainWindow || stageWindow || undefined;
+    const res = await dialog.showOpenDialog(parent!, {
+      title: "Authorize File for Solaris Filesystem Tools",
+      filters: [
+        {
+          name: "Supported Text & Data Files",
+          extensions: [...SOLARIS_READABLE_TEXT_EXTENSIONS],
+        },
+      ],
+      properties: ["openFile"],
+    });
+    if (res.canceled || !res.filePaths[0]) {
+      return { canceled: true };
+    }
+    return solarisDirectoryGrantRegistry.grantFile(res.filePaths[0]);
+  });
+
   ipcMain.handle(
     IPC_CHANNELS.STAGE_REPORT_MODEL_STATUS,
     async (
@@ -2592,6 +2631,7 @@ if (!gotSingleInstanceLock) {
     await loadPersistedConfig();
     await startEmbeddedAuthServer({
       ingestGrantReader: ingestGrantRegistry,
+      toolLibraryGrantReader: solarisDirectoryGrantRegistry,
       onIngestionProgress: broadcastIngestionProgress,
     });
     registerIpcHandlers();

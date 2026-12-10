@@ -1005,6 +1005,7 @@ export interface DesktopAPI {
   workspace?: DesktopWorkspaceAPI;
   memory?: DesktopMemoryAPI;
   vision?: import("./agent-vision.js").DesktopVisionAPI;
+  toolLibrary?: import("./solaris.js").DesktopToolLibraryAPI;
 }
 
 export const IPC_CHANNELS = {
@@ -1073,6 +1074,10 @@ export const IPC_CHANNELS = {
 
   // Agent Vision channels
   VISION_PICK_ONNX_MODEL: "vision:pick-onnx-model",
+
+  // Solaris Tool Library channels
+  TOOL_LIBRARY_PICK_DIRECTORY: "tool-library:pick-directory",
+  TOOL_LIBRARY_PICK_FILE: "tool-library:pick-file",
 } as const;
 
 export type IPCChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -1080,6 +1085,7 @@ export type IPCChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
 export * from "./neural-memory.js";
 export * from "./autonomous-memory.js";
 export * from "./agent-vision.js";
+export * from "./solaris.js";
 
 declare global {
   interface Window {
