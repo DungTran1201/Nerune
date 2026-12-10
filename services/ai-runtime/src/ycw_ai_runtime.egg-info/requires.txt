@@ -15,12 +15,18 @@ uvicorn<1.0.0,>=0.30.0
 pytest>=8.0.0
 
 [local]
-llama-cpp-python>=0.3.16
+llama-cpp-python<=0.3.36,>=0.3.35
 
 [ml]
 numpy>=1.26.0
 onnxruntime>=1.18.0
+pillow>=10.0.0
 
 [perf]
 orjson>=3.10.0
 psutil>=6.0.0
+
+[vision]
+numpy>=1.26.0
+onnxruntime>=1.18.0
+pillow>=10.0.0

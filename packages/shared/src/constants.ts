@@ -153,6 +153,34 @@ export const LOCAL_QWEN3_MODELS = [
       contextLength: 8192,
     } satisfies ModelParameterBounds,
   },
+  {
+    id: "qwen3-4b-instruct-2507" as const,
+    provider: "local" as const,
+    displayName: "Qwen3 4B Instruct 2507 (Offline High Quality)",
+    family: "qwen3" as const,
+    parameterSize: "4B" as const,
+    quantization: "Q4_K_M",
+    fileName: "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    downloadUrl:
+      "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    sizeBytes: 2_500_000_000,
+    requirements: {
+      minRamGb: 12,
+      recommendedRamGb: 16,
+      minFreeRamGb: 4.5,
+      minDiskGb: 5.0,
+      minCpuCores: 4,
+      recommendedVramGb: 6,
+    },
+    defaultParameters: {
+      temperature: 0.7,
+      maxTokens: 2048,
+      topP: 0.8,
+      topK: 20,
+      repeatPenalty: 1.05,
+      contextLength: 8192,
+    } satisfies ModelParameterBounds,
+  },
 ] as const;
 
 export function sanitizeModelParameters(

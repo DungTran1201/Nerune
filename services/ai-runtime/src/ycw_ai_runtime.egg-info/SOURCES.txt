@@ -36,6 +36,8 @@ src/ycw_runtime/providers/router.py
 src/ycw_runtime/runtime/__init__.py
 src/ycw_runtime/runtime/manager.py
 src/ycw_runtime/runtime/tool_bridge.py
+src/ycw_runtime/vision/__init__.py
+src/ycw_runtime/vision/yolo_engine.py
 tests/test_agent_tool_calling_and_memory.py
 tests/test_autonomous_memory_router.py
 tests/test_document_ingestor.py
@@ -46,3 +48,4 @@ tests/test_neural_memory_runtime.py
 tests/test_protocol_and_redaction.py
 tests/test_provider_adapters_and_streaming.py
 tests/test_runtime_lifecycle_and_concurrency.py
+tests/test_vision_yolo_engine.py

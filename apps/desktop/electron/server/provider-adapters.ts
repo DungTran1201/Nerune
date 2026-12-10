@@ -5,6 +5,7 @@ import type {
   TokenUsage,
   ToolDefinition,
 } from "@vrm/platform-contracts";
+import { LOCAL_QWEN3_MODELS } from "@vrm/shared";
 import { sanitizeToolFunctionName, toToolJsonSchema } from "./tool-executor.js";
 
 export interface ProviderTestResult {
@@ -1246,10 +1247,11 @@ export class LocalAdapter implements ModelProviderAdapter {
     _apiKey: string,
     signal?: AbortSignal,
   ): Promise<ProviderTestResult> {
+    const availableModels = LOCAL_QWEN3_MODELS.map((m) => m.id);
     if (!this.baseUrl) {
       return {
         success: true,
-        availableModels: ["qwen3-0.6b", "qwen3-1.7b"],
+        availableModels,
       };
     }
     try {
@@ -1265,7 +1267,7 @@ export class LocalAdapter implements ModelProviderAdapter {
       }
       return {
         success: true,
-        availableModels: ["qwen3-0.6b", "qwen3-1.7b"],
+        availableModels,
       };
     } catch (err: any) {
       return {

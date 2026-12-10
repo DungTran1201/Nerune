@@ -94,7 +94,35 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
       expect(report.modelEligibility["qwen3-0.6b"].tier).toBe("recommended");
       expect(report.modelEligibility["qwen3-1.7b"].eligible).toBe(true);
       expect(report.modelEligibility["qwen3-1.7b"].tier).toBe("recommended");
+      expect(report.modelEligibility["qwen3-4b-instruct-2507"].eligible).toBe(
+        true,
+      );
+      expect(report.modelEligibility["qwen3-4b-instruct-2507"].tier).toBe(
+        "recommended",
+      );
       expect(report.modelEligibility["qwen3-0.6b"].blockingReasons).toEqual([]);
+    });
+
+    it("blocks Qwen3-4B-Instruct-2507 on 8GB machine while allowing smaller Qwen3 models", () => {
+      const report = evaluateHardwareAgainstCatalog(
+        makeProbe({
+          logicalCores: 4,
+          physicalCores: 4,
+          totalRamGb: 8,
+          freeRamGb: 3.5,
+          availableRamGb: 3.5,
+          freeDiskGb: 10,
+          gpu: { detected: false, name: "CPU Only", vramGb: 0, backend: "cpu" },
+        }),
+      );
+      expect(report.modelEligibility["qwen3-0.6b"].eligible).toBe(true);
+      expect(report.modelEligibility["qwen3-1.7b"].eligible).toBe(true);
+      expect(report.modelEligibility["qwen3-4b-instruct-2507"].eligible).toBe(
+        false,
+      );
+      expect(report.modelEligibility["qwen3-4b-instruct-2507"].tier).toBe(
+        "incompatible",
+      );
     });
 
     it("allows Qwen3-0.6B (compatible) while blocking Qwen3-1.7B on entry 4GB laptop", () => {
@@ -388,7 +416,7 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
       const snapshot = await api("/api/v1/models/manager");
       expect(snapshot.status).toBe(200);
       expect(snapshot.json.modelConfigs).toHaveLength(1);
-      expect(snapshot.json.localModels).toHaveLength(2);
+      expect(snapshot.json.localModels).toHaveLength(3);
       expect(snapshot.json.hardwareReport.overallTier).toBe("high");
 
       const delRes = await api(
@@ -755,6 +783,12 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
         };
 
         const wrapper = mount(ConnectionsView);
+        expect(
+          wrapper.find("#local-model-card-qwen3-4b-instruct-2507").exists(),
+        ).toBe(true);
+        expect(
+          wrapper.find("#download-local-qwen3-4b-instruct-2507").exists(),
+        ).toBe(true);
         expect(wrapper.find("#local-resource-dashboard").exists()).toBe(true);
         expect(wrapper.find("#lrd-ram-card").exists()).toBe(true);
         expect(wrapper.find("#lrd-gpu-card").text()).toContain("46%");
