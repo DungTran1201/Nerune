@@ -13,7 +13,12 @@ import {
 import { SharedCelestialResources } from "../src/workspace/galaxy/engine/CelestialBody.js";
 import { AsteroidBelt } from "../src/workspace/galaxy/engine/AsteroidBelt.js";
 import { GalaxyScene } from "../src/workspace/galaxy/engine/GalaxyScene.js";
+import { GalaxyCamera } from "../src/workspace/galaxy/engine/GalaxyCamera.js";
 import { MAX_GALAXY_FRAME_DELTA_SECONDS } from "../src/workspace/galaxy/engine/GalaxyEngine.js";
+import { HyperspaceController } from "../src/workspace/galaxy/engine/HyperspaceController.js";
+import { HyperspaceTunnel } from "../src/workspace/galaxy/engine/HyperspaceTunnel.js";
+import { LocalDeepSpace } from "../src/workspace/galaxy/engine/LocalDeepSpace.js";
+import { computeGalacticPositionAtTime } from "../src/workspace/galaxy/catalog/galaxy-layouts.js";
 import type {
   GalaxyRuleResource,
   GalaxySkillResource,
@@ -79,8 +84,15 @@ describe("Agent Galaxy — Keplerian Orbits, Instanced Asteroid Sync, LOD & Reso
       controls: {
         paused: false,
         speedMultiplier: 1,
-        showOrbits: true,
+        qualityLevel: "balanced",
+        galaxyRotationEnabled: true,
+        showSpiralArms: true,
+        showNebula: true,
+        showStarfield: true,
+        showSystemOrbits: false,
+        showPlanetOrbits: true,
         showAsteroidBelts: true,
+        showLabels: true,
       },
     });
 
@@ -94,7 +106,7 @@ describe("Agent Galaxy — Keplerian Orbits, Instanced Asteroid Sync, LOD & Reso
     const sat0 = backendPlanet.satellites[0]!;
     const satInitialPos = sat0.group.position.clone();
 
-    scene.update(4.0, 0.016, 1.0);
+    scene.update(0, 4.0);
 
     // Star spun
     expect(sys.starMesh.rotation.y).toBeCloseTo(
@@ -319,8 +331,15 @@ describe("Agent Galaxy — Keplerian Orbits, Instanced Asteroid Sync, LOD & Reso
       controls: {
         paused: false,
         speedMultiplier: 1,
-        showOrbits: true,
+        qualityLevel: "balanced",
+        galaxyRotationEnabled: true,
+        showSpiralArms: true,
+        showNebula: true,
+        showStarfield: true,
+        showSystemOrbits: false,
+        showPlanetOrbits: true,
         showAsteroidBelts: true,
+        showLabels: true,
       },
     });
     expect(scene.lighting.getActiveLightCount()).toBe(3);
@@ -339,8 +358,15 @@ describe("Agent Galaxy — Keplerian Orbits, Instanced Asteroid Sync, LOD & Reso
       controls: {
         paused: false,
         speedMultiplier: 1,
-        showOrbits: true,
+        qualityLevel: "balanced",
+        galaxyRotationEnabled: true,
+        showSpiralArms: true,
+        showNebula: true,
+        showStarfield: true,
+        showSystemOrbits: false,
+        showPlanetOrbits: true,
         showAsteroidBelts: true,
+        showLabels: true,
       },
     });
     expect(scene.lighting.getActiveLightCount()).toBe(4);
@@ -358,5 +384,242 @@ describe("Agent Galaxy — Keplerian Orbits, Instanced Asteroid Sync, LOD & Reso
       if (obj instanceof THREE.PointLight) pointLightCount += 1;
     });
     expect(pointLightCount).toBe(1);
+  });
+
+  it("constructs procedural Andromeda Core, Spiral Arms, Dust Lanes, Halo and runs differential galactic rotation without distorting local orbits", () => {
+    const galaxy = buildDemoGalaxy();
+    const scene = new GalaxyScene(galaxy);
+    disposables.push(scene);
+
+    expect(scene.andromeda.getPointCount()).toBeGreaterThan(25000);
+    expect(scene.andromeda.coreGroup.children.length).toBeGreaterThanOrEqual(2);
+    expect(
+      scene.andromeda.spiralArmsGroup.children.length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(scene.andromeda.dustGroup.children.length).toBeGreaterThanOrEqual(1);
+    expect(scene.andromeda.haloGroup.children.length).toBeGreaterThanOrEqual(1);
+    expect(
+      scene.andromeda.deepSpaceGroup.children.length,
+    ).toBeGreaterThanOrEqual(3);
+
+    const sysInner = scene.systems.get("sys_researcher")!;
+    const sysOuter = scene.systems.get("sys_system_architect")!;
+    const innerPlanet0 = [...sysInner.planets.values()][0]!;
+    const localPosBefore = innerPlanet0.positionAnchor.position.clone();
+    const galacticPosBefore = sysInner.root.position.clone();
+
+    // Advance ONLY galactic rotation (localTime = 0)
+    scene.update(18.0, 0);
+    expect(
+      sysInner.root.position.distanceTo(galacticPosBefore),
+    ).toBeGreaterThan(25);
+    // Internal planet orbit must remain completely undisturbed by galactic revolution
+    expect(
+      innerPlanet0.positionAnchor.position.distanceTo(localPosBefore),
+    ).toBeCloseTo(0, 6);
+
+    // Ensure zero collisions across differential rotation for t in [0, 300]
+    for (const t of [0, 45, 120, 240, 300]) {
+      const positions = galaxy.systems.map((s) => ({
+        sys: s,
+        pos: computeGalacticPositionAtTime(s.orbit.placement, t),
+      }));
+      for (let i = 0; i < positions.length; i++) {
+        for (let j = i + 1; j < positions.length; j++) {
+          const a = positions[i]!;
+          const b = positions[j]!;
+          const d = Math.hypot(
+            a.pos.x - b.pos.x,
+            a.pos.y - b.pos.y,
+            a.pos.z - b.pos.z,
+          );
+          expect(d).toBeGreaterThan(
+            a.sys.orbit.boundaryRadius + b.sys.orbit.boundaryRadius,
+          );
+        }
+      }
+    }
+
+    // Verify Andromeda camera dynamic clipping & curved flight across systems
+    const cam = new THREE.PerspectiveCamera(44, 16 / 9, 0.4, 2400);
+    const rig = new GalaxyCamera(cam);
+    rig.fitGalaxy(galaxy.bounds);
+    expect(cam.far).toBeGreaterThanOrEqual(10000);
+
+    rig.focusSystem(
+      sysInner.root.position,
+      sysInner.definition.orbit.boundaryRadius,
+    );
+    rig.syncImmediate();
+    rig.focusSystem(
+      sysOuter.root.position,
+      sysOuter.definition.orbit.boundaryRadius,
+    );
+    expect(rig.getSnapshot().flightActive).toBe(true);
+    rig.update(0.5);
+    expect(rig.getSnapshot().mode).toBe("system");
+  });
+
+  it("executes full Outbound & Return Hyperspace State Machines, isolates Local Space at origin, and upgrades Andromeda density", () => {
+    const galaxy = buildDemoGalaxy();
+    const scene = new GalaxyScene(galaxy, "balanced");
+    disposables.push(scene);
+
+    // 1. Upgraded Andromeda Density Hierarchy across quality presets
+    const balancedPoints = scene.andromeda.getPointCount();
+    expect(balancedPoints).toBeGreaterThan(60000);
+    expect(
+      scene.andromeda.spiralArmsGroup.children.length,
+    ).toBeGreaterThanOrEqual(2); // Primary arms + spurs AND inter-arm disk
+
+    scene.setQualityLevel("performance");
+    const perfPoints = scene.andromeda.getPointCount();
+    expect(perfPoints).toBeLessThan(balancedPoints);
+
+    scene.setQualityLevel("cinematic");
+    const cinePoints = scene.andromeda.getPointCount();
+    expect(cinePoints).toBeGreaterThan(balancedPoints);
+    scene.setQualityLevel("balanced");
+
+    // 2. Outbound Hyperspace State Machine progression
+    const hs = new HyperspaceController();
+    expect(hs.getPhase()).toBe("GALAXY_OVERVIEW");
+
+    const cam = new THREE.PerspectiveCamera(44, 16 / 9, 0.4, 12000);
+    const rig = new GalaxyCamera(cam);
+    rig.fitGalaxy(galaxy.bounds);
+    rig.syncImmediate();
+    const overviewSnap = rig.captureSnapshot(false, null);
+
+    hs.startOutbound({
+      targetSystemId: "sys_developer",
+      targetSystemName: "Developer System",
+      targetAgentName: "Orion (DEMO)",
+      fromLocalSystem: false,
+      reducedMotion: false,
+      overviewSnapshot: overviewSnap,
+    });
+
+    const visitedOutbound = new Set<string>();
+    let sawArrivalRebase = false;
+    for (let i = 0; i < 120; i++) {
+      const out = hs.step(0.04);
+      visitedOutbound.add(out.phase);
+      if (out.arrivalRebaseNow) sawArrivalRebase = true;
+      if (out.completedNow) break;
+    }
+
+    expect(visitedOutbound.has("TARGET_LOCK")).toBe(true);
+    expect(visitedOutbound.has("GALAXY_FADE_OUT")).toBe(true);
+    expect(visitedOutbound.has("HYPERSPACE_ACCELERATION")).toBe(true);
+    expect(visitedOutbound.has("INTERSTELLAR_TRAVEL")).toBe(true);
+    expect(visitedOutbound.has("HYPERSPACE_DECELERATION")).toBe(true);
+    expect(visitedOutbound.has("SYSTEM_ARRIVAL")).toBe(true);
+    expect(visitedOutbound.has("LOCAL_ENVIRONMENT_REVEAL")).toBe(true);
+    expect(hs.getPhase()).toBe("STAR_SYSTEM_FOCUS");
+    expect(sawArrivalRebase).toBe(true);
+
+    // 3. Coordinate Rebasing & Strict Dual-Environment Isolation in Local Focus
+    const devSys = scene.systems.get("sys_developer")!;
+    const researcherSys = scene.systems.get("sys_researcher")!;
+    const origDomainPos = { ...devSys.definition.orbit.position };
+
+    devSys.setLocalRebaseActive(true, 12.0);
+    expect(devSys.root.position.x).toBe(0);
+    expect(devSys.root.position.y).toBe(0);
+    expect(devSys.root.position.z).toBe(0);
+    // Domain galactic coordinates remain intact
+    expect(devSys.definition.orbit.position).toEqual(origDomainPos);
+
+    scene.applyLODAndFocus({
+      mode: "system",
+      environmentMode: "local",
+      galaxyFade: 0,
+      nonTargetSystemsFade: 0,
+      localSpaceFade: 1,
+      localSystemReveal: 1,
+      focusedSystemId: "sys_developer",
+      selectedPlanetId: null,
+      selectedSatelliteId: null,
+      selectedAsteroidResourceId: null,
+      selectedAsteroidBeltType: null,
+      hoveredKind: null,
+      hoveredSystemId: null,
+      hoveredId: null,
+      controls: {
+        paused: false,
+        speedMultiplier: 1,
+        qualityLevel: "balanced",
+        galaxyRotationEnabled: true,
+        showSpiralArms: true,
+        showNebula: true,
+        showStarfield: true,
+        showSystemOrbits: true,
+        showPlanetOrbits: true,
+        showAsteroidBelts: true,
+        showLabels: true,
+      },
+    });
+
+    // Andromeda Core / Spiral Arms / Disk MUST be completely hidden in Local Focus
+    expect(scene.andromeda.group.visible).toBe(false);
+    expect(researcherSys.root.visible).toBe(false);
+    expect(devSys.root.visible).toBe(true);
+    expect(scene.localSpace.group.visible).toBe(true);
+    expect(scene.localSpace.getPointCount()).toBeGreaterThan(5000);
+
+    // Internal planets still advance in isolated local space
+    const devPlanet = [...devSys.planets.values()][0]!;
+    const devPlanetBefore = devPlanet.positionAnchor.position.clone();
+    scene.update(20.0, 5.0);
+    expect(devSys.root.position.length()).toBe(0);
+    expect(
+      devPlanet.positionAnchor.position.distanceTo(devPlanetBefore),
+    ).toBeGreaterThan(0.5);
+
+    // 4. Return Journey State Machine + Coordinate Un-rebasing
+    hs.startReturn({
+      currentSystemId: "sys_developer",
+      currentSystemName: "Developer System",
+      currentAgentName: "Orion (DEMO)",
+      reducedMotion: false,
+    });
+
+    const visitedReturn = new Set<string>();
+    let sawLeaveRebase = false;
+    for (let i = 0; i < 120; i++) {
+      const out = hs.step(0.04);
+      visitedReturn.add(out.phase);
+      if (out.leaveRebaseNow) sawLeaveRebase = true;
+      if (out.completedNow) break;
+    }
+
+    expect(visitedReturn.has("SYSTEM_FADE_OUT")).toBe(true);
+    expect(visitedReturn.has("HYPERSPACE_ACCELERATION")).toBe(true);
+    expect(visitedReturn.has("INTERSTELLAR_RETURN")).toBe(true);
+    expect(visitedReturn.has("HYPERSPACE_DECELERATION")).toBe(true);
+    expect(visitedReturn.has("GALAXY_REVEAL")).toBe(true);
+    expect(hs.getPhase()).toBe("GALAXY_OVERVIEW");
+    expect(sawLeaveRebase).toBe(true);
+    expect(hs.getSavedOverviewCamera()?.distance).toBe(overviewSnap.distance);
+
+    devSys.setLocalRebaseActive(false, 20.0);
+    expect(devSys.root.position.length()).toBeGreaterThan(200);
+
+    // 5. Standalone HyperspaceTunnel & LocalDeepSpace lifecycle
+    const tunnel = new HyperspaceTunnel("balanced");
+    const localBg = new LocalDeepSpace("balanced");
+    disposables.push(tunnel, localBg);
+    expect(tunnel.getStreakCount()).toBeGreaterThan(500);
+    tunnel.update({
+      cameraPos: new THREE.Vector3(0, 100, 500),
+      travelDir: new THREE.Vector3(0, -0.2, -1),
+      speedNormalized: 0.9,
+      intensity: 0.95,
+      dt: 0.016,
+    });
+    expect(tunnel.group.visible).toBe(true);
+    tunnel.reset();
+    expect(tunnel.group.visible).toBe(false);
   });
 });

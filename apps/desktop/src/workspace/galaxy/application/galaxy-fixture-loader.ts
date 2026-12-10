@@ -10,6 +10,7 @@ import type {
   StarSystemDefinition,
 } from "../domain/star-system-model.js";
 import { buildDemoGalaxy } from "../catalog/demo-galaxy.js";
+import { ANDROMEDA_GALAXY_BOUNDS } from "../catalog/galaxy-layouts.js";
 import {
   buildLiveAgentBundle,
   mapBundleToStarSystem,
@@ -167,6 +168,7 @@ export function loadAgentGalaxy(
     id: "solaris_agent_galaxy",
     name: "SOLARIS — Agent Galaxy",
     isDemo: liveSystems.length === 0,
+    bounds: { ...ANDROMEDA_GALAXY_BOUNDS },
     systems,
   };
 }

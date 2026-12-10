@@ -5,6 +5,10 @@ import type {
   ToolSatelliteDefinition,
 } from "../domain/celestial-body-model.js";
 import type { StarSystemDefinition } from "../domain/star-system-model.js";
+import {
+  computeGalacticPositionAtTime,
+  createSeededRng,
+} from "../catalog/galaxy-layouts.js";
 import { AsteroidBelt } from "./AsteroidBelt.js";
 import type { SharedCelestialResources } from "./CelestialBody.js";
 import type { SystemLODPolicy } from "./GalaxyLOD.js";
@@ -41,22 +45,26 @@ export interface PlanetRuntime {
 
 /**
  * Self-contained Three.js sub-scene for a single Agent Star System.
- * Hierarchy:
- *   root (placed at system.orbit.position)
- *     ├── starRoot (Central Star + glow sprite + hit target)
- *     ├── skillBelt (InstancedMesh Inner Asteroid Belt)
- *     ├── ruleBelt (InstancedMesh Outer Asteroid Belt)
- *     ├── boundaryRing (Outer perimeter indicator)
- *     └── planetOrbitRoots[]
- *           ├── orbitLine
- *           └── positionAnchor (Kepler translation ONLY)
- *                 ├── axialRotationGroup (tilt + spin)
- *                 ├── selectionHalo
- *                 ├── hitMesh
- *                 └── satelliteSystemGroup (sibling of spin!)
+ * Hierarchy strictly decouples Galactic Revolution from Local System Orbits:
+ *   galacticPositionAnchor (this.root) — revolves around Galactic Core via omega(r)
+ *     └── localSystemRoot — tilted per-agent orbital plane
+ *           ├── starRoot (Central Star + glow sprite + hit target)
+ *           ├── skillBelt (InstancedMesh Inner Asteroid Belt)
+ *           ├── ruleBelt (InstancedMesh Outer Asteroid Belt)
+ *           ├── boundaryRing (Outer perimeter indicator, shown on hover/focus)
+ *           └── planetOrbitRoots[]
+ *                 ├── orbitLine
+ *                 └── positionAnchor (Kepler translation ONLY)
+ *                       ├── axialRotationGroup (tilt + spin)
+ *                       ├── selectionHalo
+ *                       ├── hitMesh
+ *                       └── satelliteSystemGroup (sibling of spin)
  */
 export class StarSystemScene {
+  /** GalacticPositionAnchor: translates around Galactic Core without disturbing local orbits */
   public readonly root = new THREE.Group();
+  /** LocalStarSystemRoot: owns local Star, Planets, Moons, and Asteroid Belts */
+  public readonly localSystemRoot = new THREE.Group();
   public readonly definition: StarSystemDefinition;
   public readonly starRoot = new THREE.Group();
   public readonly starMesh: THREE.Mesh;
@@ -74,18 +82,30 @@ export class StarSystemScene {
   private readonly disposables: Array<{ dispose: () => void }> = [];
 
   private currentLOD: SystemLODPolicy | null = null;
+  private localRebased = false;
+  private readonly galacticAnchorScratch = { x: 0, y: 0, z: 0 };
 
   constructor(
     definition: StarSystemDefinition,
     shared: SharedCelestialResources,
   ) {
     this.definition = definition;
-    this.root.name = `StarSystem_${definition.id}`;
+    this.root.name = `GalacticPositionAnchor_${definition.id}`;
     this.root.position.set(
       definition.orbit.position.x,
       definition.orbit.position.y,
       definition.orbit.position.z,
     );
+
+    // Distinct 3D local orbital plane tilt per Star System
+    const tiltRng = createSeededRng(definition.seed ^ 0x9e3779b9);
+    this.localSystemRoot.name = `LocalStarSystemRoot_${definition.id}`;
+    this.localSystemRoot.rotation.set(
+      (tiltRng() - 0.5) * 0.42,
+      tiltRng() * Math.PI * 2,
+      (tiltRng() - 0.5) * 0.36,
+    );
+    this.root.add(this.localSystemRoot);
 
     // 1. Central Star
     this.starRoot.name = `${definition.id}_StarRoot`;
@@ -95,7 +115,7 @@ export class StarSystemScene {
     this.starMaterial = new THREE.MeshStandardMaterial({
       color: new THREE.Color(definition.star.colorHex),
       emissive: new THREE.Color(definition.star.emissiveHex),
-      emissiveIntensity: 1.45,
+      emissiveIntensity: 1.55,
       roughness: 0.35,
       metalness: 0.05,
       ...(starTex ? { map: starTex } : {}),
@@ -112,7 +132,7 @@ export class StarSystemScene {
         map: shared.glowTexture,
         color: new THREE.Color(definition.star.emissiveHex),
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.85,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
@@ -139,7 +159,7 @@ export class StarSystemScene {
     };
     this.starRoot.add(this.starHitMesh);
     this.hitTargets.push(this.starHitMesh);
-    this.root.add(this.starRoot);
+    this.localSystemRoot.add(this.starRoot);
 
     // 2. Inner Asteroid Belt (Skills)
     this.skillBelt = new AsteroidBelt(
@@ -147,7 +167,7 @@ export class StarSystemScene {
       definition.skillBelt,
       shared,
     );
-    this.root.add(this.skillBelt.group);
+    this.localSystemRoot.add(this.skillBelt.group);
     this.hitTargets.push(this.skillBelt.getInstancedMesh());
 
     // 3. Planets & Tool Satellites
@@ -161,10 +181,10 @@ export class StarSystemScene {
       definition.ruleBelt,
       shared,
     );
-    this.root.add(this.ruleBelt.group);
+    this.localSystemRoot.add(this.ruleBelt.group);
     this.hitTargets.push(this.ruleBelt.getInstancedMesh());
 
-    // 5. System Outer Boundary Ring
+    // 5. System Outer Boundary Ring (hidden in Overview unless hovered/focused)
     const boundaryPts: THREE.Vector3[] = [];
     const boundarySegs = 96;
     for (let i = 0; i < boundarySegs; i++) {
@@ -181,14 +201,15 @@ export class StarSystemScene {
     this.boundaryMaterial = new THREE.LineBasicMaterial({
       color: new THREE.Color(definition.star.colorHex),
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.16,
     });
     this.boundaryRing = new THREE.LineLoop(boundaryGeom, this.boundaryMaterial);
     this.boundaryRing.name = `${definition.id}_Boundary`;
-    this.root.add(this.boundaryRing);
+    this.boundaryRing.visible = false;
+    this.localSystemRoot.add(this.boundaryRing);
     this.disposables.push(boundaryGeom, this.boundaryMaterial);
 
-    // Initialize simulation time t = 0
+    // Initialize local orbital state at t = 0
     this.update(0);
   }
 
@@ -232,7 +253,7 @@ export class StarSystemScene {
       roughness: planetDef.materialStyle === "cyber-titanium" ? 0.38 : 0.72,
       metalness: planetDef.materialStyle === "cyber-titanium" ? 0.36 : 0.1,
       emissive: new THREE.Color(planetDef.secondaryColor),
-      emissiveIntensity: 0.16,
+      emissiveIntensity: 0.18,
       ...(planetTex ? { map: planetTex } : {}),
     });
     const planetMesh = new THREE.Mesh(shared.unitPlanetSphere, planetMat);
@@ -307,7 +328,7 @@ export class StarSystemScene {
       this.buildSatellite(satDef, planetDef.id, satelliteSystemGroup, shared),
     );
 
-    this.root.add(orbitRoot);
+    this.localSystemRoot.add(orbitRoot);
     this.planets.set(planetDef.id, {
       definition: planetDef,
       orbitRoot,
@@ -350,7 +371,7 @@ export class StarSystemScene {
     const satMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(satDef.colorHex),
       emissive: new THREE.Color(satDef.colorHex),
-      emissiveIntensity: 0.2,
+      emissiveIntensity: 0.22,
       roughness: 0.35,
       metalness: 0.45,
     });
@@ -414,23 +435,64 @@ export class StarSystemScene {
     },
   ): void {
     this.currentLOD = policy;
-
-    this.starMaterial.emissiveIntensity = policy.dimmed ? 0.55 : 1.45;
-    if (this.starGlowSprite && this.starGlowMaterial) {
-      const span = this.definition.star.radius * 4.4 * policy.starGlowScale;
-      this.starGlowSprite.scale.set(span, span, 1);
-      this.starGlowMaterial.opacity = policy.dimmed ? 0.28 : 0.72;
+    this.root.visible = policy.visible;
+    if (!policy.visible) {
+      return;
     }
 
-    this.boundaryRing.visible = policy.showBoundaryRing;
-    this.boundaryMaterial.opacity = policy.tier === "focused" ? 0.22 : 0.11;
+    const fade = Math.max(0, Math.min(1, policy.fadeFactor));
+    const rev = Math.max(0, Math.min(1, policy.localReveal));
+    const stageNorm = (start: number, end: number) =>
+      Math.max(0, Math.min(1, (rev - start) / Math.max(0.001, end - start)));
 
-    this.skillBelt.group.visible = policy.showAsteroidBelts;
-    this.ruleBelt.group.visible = policy.showAsteroidBelts;
-    this.skillBelt.getInstancedMesh().visible = policy.showAsteroidBelts;
-    this.ruleBelt.getInstancedMesh().visible = policy.showAsteroidBelts;
-    this.skillBelt.setGuideLinesVisible(policy.showPlanetOrbits);
-    this.ruleBelt.setGuideLinesVisible(policy.showPlanetOrbits);
+    const starStage = rev < 0.99 ? stageNorm(0.02, 0.34) : 1;
+    const planetStage = rev < 0.99 ? stageNorm(0.18, 0.52) : 1;
+    const orbitStage = rev < 0.99 ? stageNorm(0.32, 0.64) : 1;
+    const satStage = rev < 0.99 ? stageNorm(0.46, 0.76) : 1;
+    const skillBeltStage = rev < 0.99 ? stageNorm(0.58, 0.86) : 1;
+    const ruleBeltStage = rev < 0.99 ? stageNorm(0.7, 0.94) : 1;
+    const boundaryStage = rev < 0.99 ? stageNorm(0.8, 1.0) : 1;
+
+    this.starMesh.scale.setScalar(
+      this.definition.star.radius * (0.28 + 0.72 * starStage),
+    );
+    this.starMaterial.emissiveIntensity =
+      (policy.dimmed ? 0.72 : 1.75) * fade * (0.4 + 0.6 * starStage);
+    this.starHitMesh.scale.setScalar(
+      this.definition.star.radius * policy.starHitScale,
+    );
+
+    if (this.starGlowSprite && this.starGlowMaterial) {
+      const span =
+        this.definition.star.radius *
+        4.4 *
+        policy.starGlowScale *
+        (0.35 + 0.65 * starStage);
+      this.starGlowSprite.scale.set(span, span, 1);
+      this.starGlowMaterial.opacity =
+        (policy.dimmed ? 0.36 : 0.88) * fade * starStage;
+    }
+
+    this.boundaryRing.visible = policy.showBoundaryRing && boundaryStage > 0.02;
+    this.boundaryMaterial.opacity =
+      (policy.tier === "system" || policy.tier === "object" ? 0.22 : 0.14) *
+      fade *
+      boundaryStage;
+
+    const showSkills = policy.showAsteroidBelts && skillBeltStage > 0.02;
+    const showRules = policy.showAsteroidBelts && ruleBeltStage > 0.02;
+    this.skillBelt.group.visible = showSkills;
+    this.ruleBelt.group.visible = showRules;
+    this.skillBelt.getInstancedMesh().visible = showSkills;
+    this.ruleBelt.getInstancedMesh().visible = showRules;
+    this.skillBelt.group.scale.setScalar(0.84 + 0.16 * skillBeltStage);
+    this.ruleBelt.group.scale.setScalar(0.84 + 0.16 * ruleBeltStage);
+    this.skillBelt.setGuideLinesVisible(
+      policy.showPlanetOrbits && orbitStage > 0.1,
+    );
+    this.ruleBelt.setGuideLinesVisible(
+      policy.showPlanetOrbits && orbitStage > 0.1,
+    );
 
     this.skillBelt.setHighlight(
       selection.selectedAsteroidBeltType === "skills"
@@ -451,23 +513,24 @@ export class StarSystemScene {
         selection.hoveredKind === "planet" && selection.hoveredId === planetId;
 
       planet.orbitRoot.visible = policy.showDetailedPlanets;
-      planet.orbitLine.visible = policy.showPlanetOrbits;
-      planet.orbitLineMaterial.opacity = isSelected
-        ? 0.68
-        : isHovered
-          ? 0.48
-          : 0.24;
+      planet.axialRotationGroup.scale.setScalar(0.05 + 0.95 * planetStage);
+      planet.orbitLine.visible = policy.showPlanetOrbits && orbitStage > 0.02;
+      planet.orbitLineMaterial.opacity =
+        (isSelected ? 0.7 : isHovered ? 0.48 : 0.24) * orbitStage * fade;
 
       planet.planetMesh.castShadow = policy.castShadows;
       planet.planetMesh.receiveShadow = policy.castShadows;
-      planet.hitMesh.visible = policy.showDetailedPlanets;
+      planet.hitMesh.visible = policy.showDetailedPlanets && planetStage > 0.5;
 
-      planet.satelliteSystemGroup.visible = policy.showSatellites;
+      planet.satelliteSystemGroup.visible =
+        policy.showSatellites && satStage > 0.02;
+      planet.satelliteSystemGroup.scale.setScalar(0.05 + 0.95 * satStage);
       for (const sat of planet.satellites) {
-        sat.hitMesh.visible = policy.showSatellites;
+        sat.hitMesh.visible = policy.showSatellites && satStage > 0.5;
         sat.orbitLine.visible =
           policy.showSatellites &&
           policy.showPlanetOrbits &&
+          satStage > 0.2 &&
           (isSelected || selection.selectedSatelliteId === sat.definition.id);
         sat.mesh.castShadow = policy.castShadows;
         sat.mesh.receiveShadow = policy.castShadows;
@@ -494,12 +557,60 @@ export class StarSystemScene {
     this.ruleBelt.sync(ruleBelt);
   }
 
-  public update(simulationTimeSeconds: number): void {
-    // 1. Central Star axial self-rotation
+  public isLocalRebased(): boolean {
+    return this.localRebased;
+  }
+
+  /**
+   * Switches presentation origin between Andromeda galactic coordinates and (0,0,0) local origin
+   * without mutating domain placement or orbital phase data.
+   */
+  public setLocalRebaseActive(active: boolean, galacticTimeSeconds = 0): void {
+    this.localRebased = active;
+    if (active) {
+      this.root.position.set(0, 0, 0);
+    } else {
+      this.updateGalacticPosition(galacticTimeSeconds);
+    }
+  }
+
+  public getGalacticWorldPositionAtTime(
+    galacticTimeSeconds: number,
+    out = new THREE.Vector3(),
+  ): THREE.Vector3 {
+    const pos = computeGalacticPositionAtTime(
+      this.definition.orbit.placement,
+      galacticTimeSeconds,
+      this.galacticAnchorScratch,
+    );
+    return out.set(pos.x, pos.y, pos.z);
+  }
+
+  /**
+   * Updates ONLY GalacticPositionAnchor around the Galactic Core using differential omega(r).
+   * Never alters internal planetary/satellite orbital phases or axial spins.
+   */
+  public updateGalacticPosition(galacticTimeSeconds: number): void {
+    if (this.localRebased) {
+      this.root.position.set(0, 0, 0);
+      return;
+    }
+    const pos = computeGalacticPositionAtTime(
+      this.definition.orbit.placement,
+      galacticTimeSeconds,
+      this.galacticAnchorScratch,
+    );
+    this.root.position.set(pos.x, pos.y, pos.z);
+  }
+
+  /**
+   * Updates internal Star, Planet, Satellite, and Asteroid Belt motion inside LocalStarSystemRoot.
+   */
+  public update(localSimulationTimeSeconds: number): void {
     this.starMesh.rotation.y = computeAxialRotationAngle(
       this.definition.star.rotationPeriod,
       this.definition.star.rotationDirection,
-      simulationTimeSeconds,
+      localSimulationTimeSeconds,
     );
 
     const lod = this.currentLOD;
@@ -511,27 +622,27 @@ export class StarSystemScene {
       for (const planet of this.planets.values()) {
         const pos = computeKeplerPositionAtTime(
           planet.definition.orbit,
-          simulationTimeSeconds,
+          localSimulationTimeSeconds,
         );
         planet.positionAnchor.position.set(pos.x, pos.y, pos.z);
 
         planet.axialRotationGroup.rotation.y = computeAxialRotationAngle(
           planet.definition.rotationPeriod,
           planet.definition.rotationDirection,
-          simulationTimeSeconds,
+          localSimulationTimeSeconds,
         );
 
         if (updateSatellites) {
           for (const sat of planet.satellites) {
             const satPos = computeKeplerPositionAtTime(
               sat.definition.orbit,
-              simulationTimeSeconds,
+              localSimulationTimeSeconds,
             );
             sat.group.position.set(satPos.x, satPos.y, satPos.z);
             sat.mesh.rotation.y = computeAxialRotationAngle(
               sat.definition.rotationPeriod,
               sat.definition.rotationDirection,
-              simulationTimeSeconds,
+              localSimulationTimeSeconds,
             );
           }
         }
@@ -539,9 +650,14 @@ export class StarSystemScene {
     }
 
     if (updateBelts) {
-      this.skillBelt.update(simulationTimeSeconds);
-      this.ruleBelt.update(simulationTimeSeconds);
+      this.skillBelt.update(localSimulationTimeSeconds);
+      this.ruleBelt.update(localSimulationTimeSeconds);
     }
+  }
+
+  public getSystemWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
+    this.root.getWorldPosition(out);
+    return out;
   }
 
   public getStarWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {

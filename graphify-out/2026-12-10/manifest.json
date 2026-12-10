@@ -18,16 +18,16 @@
     "semantic_hash": "25c4598d5044041cb88017d08754f904"
   },
   ".github/workflows/ci.yml": {
-    "mtime": 1796378458.3990338,
-    "seen": 1796562348.4382873,
-    "ast_hash": "c8a6fe4ca0585602d91eb525939c48bd",
-    "semantic_hash": "c8a6fe4ca0585602d91eb525939c48bd"
+    "mtime": 1796739378.150714,
+    "seen": 1796910068.4669993,
+    "ast_hash": "c4d54da8dba0f68ffba88c38ddc0d702",
+    "semantic_hash": ""
   },
   "PACK-MANIFEST.json": {
-    "mtime": 1795925437.9444585,
-    "seen": 1796562348.4382873,
-    "ast_hash": "d852a313b3b3c8104ce8c4f5fff62b71",
-    "semantic_hash": "d852a313b3b3c8104ce8c4f5fff62b71"
+    "mtime": 1796739378.150714,
+    "seen": 1796910068.4669993,
+    "ast_hash": "183eb62b1f966f6a5f6fae34b87b24f4",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/ipc/channels.ts": {
     "mtime": 1792930358.013136,
@@ -42,10 +42,10 @@
     "semantic_hash": "0192fae358b585385aba5e765db44a28"
   },
   "apps/desktop/electron/main/embedded-server.ts": {
-    "mtime": 1796539111.1406665,
-    "seen": 1796562348.4382873,
-    "ast_hash": "d99b8986b2bd2390f2d4eb23022535b2",
-    "semantic_hash": "d99b8986b2bd2390f2d4eb23022535b2"
+    "mtime": 1796906837.1061833,
+    "seen": 1796910068.4669993,
+    "ast_hash": "a393b6aca9bdd5f319638c39d0c710a1",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/main/guest-preview.ts": {
     "mtime": 1792935029.5050323,
@@ -54,10 +54,10 @@
     "semantic_hash": "dac7cf13c75d1f8593b7ee338c4d5897"
   },
   "apps/desktop/electron/main/index.ts": {
-    "mtime": 1796378458.402031,
-    "seen": 1796562348.4382873,
-    "ast_hash": "788758ab8f08094c1d43a4506d168dd9",
-    "semantic_hash": "788758ab8f08094c1d43a4506d168dd9"
+    "mtime": 1796906837.1071825,
+    "seen": 1796910068.4669993,
+    "ast_hash": "5e6f1a4c39e09c72f0d35a230cfdbe51",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/main/ingest-grant-registry.ts": {
     "mtime": 1796378458.4030302,
@@ -84,9 +84,9 @@
     "semantic_hash": "81e8fe43774910531901a13f4c2b30e3"
   },
   "apps/desktop/electron/main/security.ts": {
-    "mtime": 1796563733.0796924,
-    "seen": 1796563863.4558272,
-    "ast_hash": "71f431397911517388818b8ad2e1a559",
+    "mtime": 1796739378.1527102,
+    "seen": 1796910068.4669993,
+    "ast_hash": "d68b4def24a54a03785552f6b34aa8a7",
     "semantic_hash": ""
   },
   "apps/desktop/electron/preload/index.d.ts": {
@@ -96,10 +96,10 @@
     "semantic_hash": "bd4f81f856e99e2c7b449d2a98e6e1c0"
   },
   "apps/desktop/electron/preload/index.ts": {
-    "mtime": 1796378458.4050333,
-    "seen": 1796562348.4382873,
-    "ast_hash": "fac2d0db30d671c6c6df127ab6ab0d35",
-    "semantic_hash": "fac2d0db30d671c6c6df127ab6ab0d35"
+    "mtime": 1796906837.1081822,
+    "seen": 1796910068.4669993,
+    "ast_hash": "928886c817c3b1604c227d9e02c7379c",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/auth-service.ts": {
     "mtime": 1796378458.4060304,
@@ -108,10 +108,10 @@
     "semantic_hash": "1ed038f91f36deb79ee01660125d9ee8"
   },
   "apps/desktop/electron/server/companion-repository.ts": {
-    "mtime": 1796539111.1416671,
-    "seen": 1796562348.4382873,
-    "ast_hash": "dac5cdd713940b0417b66289f81da4f7",
-    "semantic_hash": "dac5cdd713940b0417b66289f81da4f7"
+    "mtime": 1796739378.1537087,
+    "seen": 1796910068.4669993,
+    "ast_hash": "6a1db709585963e485781cae902ec34e",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/crypto.ts": {
     "mtime": 1795599954.8506422,
@@ -120,10 +120,10 @@
     "semantic_hash": "fa5ca20dd2edef17141b1259c63b233d"
   },
   "apps/desktop/electron/server/database.ts": {
-    "mtime": 1796539111.1416671,
-    "seen": 1796562348.4382873,
-    "ast_hash": "ee3eaadd11665b8f496acde725cb31f9",
-    "semantic_hash": "ee3eaadd11665b8f496acde725cb31f9"
+    "mtime": 1796906837.1081822,
+    "seen": 1796910068.4669993,
+    "ast_hash": "91d4892ae6c64e851aa27fe459c3ebe8",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/http/http-helpers.ts": {
     "mtime": 1796378458.40803,
@@ -342,10 +342,10 @@
     "semantic_hash": "efaf5f54b6a52e589b7017c165f3730f"
   },
   "apps/desktop/electron/server/routes/chat.routes.ts": {
-    "mtime": 1796539111.1436596,
-    "seen": 1796562348.4382873,
-    "ast_hash": "cd04c3b852ba0afb096af3e824a1ffc4",
-    "semantic_hash": "cd04c3b852ba0afb096af3e824a1ffc4"
+    "mtime": 1796739378.1547089,
+    "seen": 1796910068.4669993,
+    "ast_hash": "d83c0d4953ca89bb883a22c633486a7f",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/routes/companion.routes.ts": {
     "mtime": 1796378458.4250293,
@@ -360,8 +360,8 @@
     "semantic_hash": "2a28b7fe4ea0c4888b2b3dc47185c6f1"
   },
   "apps/desktop/electron/server/routes/health-assets.routes.ts": {
-    "mtime": 1796378458.4260294,
-    "seen": 1796562348.4382873,
+    "mtime": 1796739181.8060925,
+    "seen": 1796910068.4669993,
     "ast_hash": "b937378bd677b552d0b24dc668477079",
     "semantic_hash": "b937378bd677b552d0b24dc668477079"
   },
@@ -378,10 +378,10 @@
     "semantic_hash": "d02e9227110af3e75e947b341084b357"
   },
   "apps/desktop/electron/server/routes/providers.routes.ts": {
-    "mtime": 1796539111.1436596,
-    "seen": 1796562348.4382873,
-    "ast_hash": "3f4994159a3bbacaf10754f8b277d677",
-    "semantic_hash": "3f4994159a3bbacaf10754f8b277d677"
+    "mtime": 1796739378.1557167,
+    "seen": 1796910068.4669993,
+    "ast_hash": "f5d94fa54d03a571c7b6b73d881a234e",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/routes/runtime.routes.ts": {
     "mtime": 1796378458.4270298,
@@ -402,28 +402,28 @@
     "semantic_hash": "ae335fbbd21d36d9a8af555c6bbf2ec5"
   },
   "apps/desktop/electron/server/runtime/ai-runtime-gateway.ts": {
-    "mtime": 1796539111.1446595,
-    "seen": 1796562348.4382873,
-    "ast_hash": "6def89493f1999acc180dc19a48ffe7e",
-    "semantic_hash": "6def89493f1999acc180dc19a48ffe7e"
+    "mtime": 1796739378.1567087,
+    "seen": 1796910068.4669993,
+    "ast_hash": "bfb450853802b7bf7967c505ecbd38d5",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/runtime/local-ts-runtime-gateway.ts": {
-    "mtime": 1796565754.7503765,
-    "seen": 1796565867.4369276,
-    "ast_hash": "fa4d8894bfff9af567527e38c6949c8e",
+    "mtime": 1796739378.1567087,
+    "seen": 1796910068.4669993,
+    "ast_hash": "ea2468d2099463cf646bce7ab9577d93",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/runtime/python-interpreter.ts": {
-    "mtime": 1795924698.0161319,
-    "seen": 1796562348.4382873,
-    "ast_hash": "10a714c5017124364519b0ab9c994944",
-    "semantic_hash": "10a714c5017124364519b0ab9c994944"
+    "mtime": 1796739181.807092,
+    "seen": 1796910068.4669993,
+    "ast_hash": "af78686bfd5f7b7e2cadf4b706029571",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/runtime/python-sidecar-gateway.ts": {
-    "mtime": 1796539111.1456602,
-    "seen": 1796562348.4382873,
-    "ast_hash": "7de2aab3346b42a447d0cee8f8aaaf76",
-    "semantic_hash": "7de2aab3346b42a447d0cee8f8aaaf76"
+    "mtime": 1796739378.1577091,
+    "seen": 1796910068.4669993,
+    "ast_hash": "7fe4b83ffc5481eb28e2ce6abc9ea8cf",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/runtime/request-registry.ts": {
     "mtime": 1795923825.181661,
@@ -438,32 +438,32 @@
     "semantic_hash": "98ef70559ae4d190df276787cfe85688"
   },
   "apps/desktop/electron/server/server.ts": {
-    "mtime": 1796563733.1683216,
-    "seen": 1796563863.4558272,
-    "ast_hash": "0c9303ac6555458f6a110e357ddbfbd3",
+    "mtime": 1796906837.1091826,
+    "seen": 1796910068.4669993,
+    "ast_hash": "d1c8d6228f4256bd01a23d990b224dba",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/context-composer.service.ts": {
-    "mtime": 1796563552.7030835,
-    "seen": 1796563863.4558272,
-    "ast_hash": "9fbab874c0e046a50642f880690c8f48",
+    "mtime": 1796739378.1597104,
+    "seen": 1796910068.4669993,
+    "ast_hash": "c5c5bcfcac86df6f7a285ce0a5a66fd0",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/conversation.service.ts": {
-    "mtime": 1795931819.8212745,
-    "seen": 1796562348.4382873,
-    "ast_hash": "78543e92eff4233f4821613e67e02eab",
-    "semantic_hash": "78543e92eff4233f4821613e67e02eab"
+    "mtime": 1796739378.1607168,
+    "seen": 1796910068.4669993,
+    "ast_hash": "7fb96119de2f06a93a3601cc98022a72",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/hardware-evaluator.service.ts": {
-    "mtime": 1796539111.1476676,
-    "seen": 1796562348.4382873,
-    "ast_hash": "27d97e4a3dc2728decd0d0b709a46e96",
-    "semantic_hash": "27d97e4a3dc2728decd0d0b709a46e96"
+    "mtime": 1796739378.1607168,
+    "seen": 1796910068.4669993,
+    "ast_hash": "dd97342f7284aa5345946270a5938443",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/local-model-manager.service.ts": {
-    "mtime": 1796539111.1486595,
-    "seen": 1796562348.4382873,
+    "mtime": 1796739181.8090985,
+    "seen": 1796910068.4669993,
     "ast_hash": "11d83b0492fb0f499c49223fccba4380",
     "semantic_hash": "11d83b0492fb0f499c49223fccba4380"
   },
@@ -612,22 +612,22 @@
     "semantic_hash": "4fde66b935c6321e74dd81995b53f21c"
   },
   "apps/desktop/src/components/AppIcon.vue": {
-    "mtime": 1796563590.3026524,
-    "seen": 1796563863.4558272,
-    "ast_hash": "3d16076b7078afb12dec4d135596c78d",
+    "mtime": 1796909662.9129643,
+    "seen": 1796910068.4669993,
+    "ast_hash": "f4e45578baa80c604015dde488ab0038",
     "semantic_hash": ""
   },
   "apps/desktop/src/components/NavigationBar.vue": {
-    "mtime": 1796539111.1486595,
-    "seen": 1796562348.4382873,
-    "ast_hash": "41e5e0ecb399b6aac77e23c156155aa2",
-    "semantic_hash": "41e5e0ecb399b6aac77e23c156155aa2"
+    "mtime": 1796909674.292652,
+    "seen": 1796910068.4669993,
+    "ast_hash": "f68e3dd512e20276b65e172f66f67fe2",
+    "semantic_hash": ""
   },
   "apps/desktop/src/components/ShellLayout.vue": {
-    "mtime": 1796378458.434031,
-    "seen": 1796562348.4382873,
-    "ast_hash": "cae8667205c4260e5d0fdcc2d902b949",
-    "semantic_hash": "cae8667205c4260e5d0fdcc2d902b949"
+    "mtime": 1796909674.339607,
+    "seen": 1796910068.4669993,
+    "ast_hash": "ec3571de758fa2e88f1be255e6a986be",
+    "semantic_hash": ""
   },
   "apps/desktop/src/components/StateView.vue": {
     "mtime": 1795594955.3145862,
@@ -678,15 +678,15 @@
     "semantic_hash": "35f98e7a745ccbf89e7daccc44600f0e"
   },
   "apps/desktop/src/stores/platform.ts": {
-    "mtime": 1795593914.3230653,
-    "seen": 1796562348.4382873,
-    "ast_hash": "1eaf4912c55702d6cc625dfe7023a098",
-    "semantic_hash": "1eaf4912c55702d6cc625dfe7023a098"
+    "mtime": 1796906837.1141827,
+    "seen": 1796910068.4669993,
+    "ast_hash": "745dfcfee3115951d17bc66bdee74948",
+    "semantic_hash": ""
   },
   "apps/desktop/src/stores/store.ts": {
-    "mtime": 1796565792.4931834,
-    "seen": 1796565867.4369276,
-    "ast_hash": "f2f3dad32322ce880531513bf4a6a9c8",
+    "mtime": 1796909662.8818765,
+    "seen": 1796910068.4669993,
+    "ast_hash": "c7ddceb911dd531fb269bda9ebbe971c",
     "semantic_hash": ""
   },
   "apps/desktop/src/vrm/index.ts": {
@@ -810,16 +810,16 @@
     "semantic_hash": "5d8fcf3cb218cf9ad3680ee05aee8940"
   },
   "apps/desktop/src/workspace/views/ChatView.vue": {
-    "mtime": 1796568785.8638403,
-    "seen": 1796569014.0423634,
-    "ast_hash": "e1187913a1f21d5ca7895048aea16cf3",
+    "mtime": 1796739378.1717117,
+    "seen": 1796910068.4669993,
+    "ast_hash": "ac5034b18443281dd2d7d42f836a2e72",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/ConnectionsView.vue": {
-    "mtime": 1796539111.1516607,
-    "seen": 1796562348.4382873,
-    "ast_hash": "143a32a0cdbd332e15a6940c1d9feee8",
-    "semantic_hash": "143a32a0cdbd332e15a6940c1d9feee8"
+    "mtime": 1796739378.1717117,
+    "seen": 1796910068.4669993,
+    "ast_hash": "c2d69dd5c99f644c955c1d5a24bef723",
+    "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/DiagnosticsView.vue": {
     "mtime": 1796378458.4380295,
@@ -834,16 +834,16 @@
     "semantic_hash": "5ccfa4ca8ca0c67bdf5180420ecb5698"
   },
   "apps/desktop/src/workspace/views/MemoryView.vue": {
-    "mtime": 1796394434.3484707,
-    "seen": 1796562348.4382873,
+    "mtime": 1796739181.812098,
+    "seen": 1796910068.4669993,
     "ast_hash": "b72ba2f45b79fb78d683507205d3d580",
     "semantic_hash": "b72ba2f45b79fb78d683507205d3d580"
   },
   "apps/desktop/src/workspace/views/ProfileView.vue": {
-    "mtime": 1796378458.4400313,
-    "seen": 1796562348.4382873,
-    "ast_hash": "0067eebd42ba387d41d47c5f99f59de5",
-    "semantic_hash": "0067eebd42ba387d41d47c5f99f59de5"
+    "mtime": 1796739378.1727176,
+    "seen": 1796910068.4669993,
+    "ast_hash": "417f2cecd1e4a42cc4505c48f6bec6a6",
+    "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/ResetPasswordView.vue": {
     "mtime": 1796378458.4410303,
@@ -864,10 +864,10 @@
     "semantic_hash": "33e9b2970f06eba65e43b8f01a6e9560"
   },
   "apps/desktop/src/workspace/views/SecurityView.vue": {
-    "mtime": 1796378458.4420307,
-    "seen": 1796562348.4382873,
-    "ast_hash": "0b57b504c085b625e65c932cbc199a4c",
-    "semantic_hash": "0b57b504c085b625e65c932cbc199a4c"
+    "mtime": 1796739378.1737206,
+    "seen": 1796910068.4669993,
+    "ast_hash": "c23a237957378d14446b9518959ba9d6",
+    "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/SettingsView.vue": {
     "mtime": 1795594956.0832503,
@@ -894,10 +894,10 @@
     "semantic_hash": "b0fc6cf322b6c969f424da9835f01c9d"
   },
   "apps/desktop/src/workspace/views/ToolsView.vue": {
-    "mtime": 1795594721.730025,
-    "seen": 1796562348.4382873,
-    "ast_hash": "815733f3fc2970b8582547e6143849cf",
-    "semantic_hash": "815733f3fc2970b8582547e6143849cf"
+    "mtime": 1796906837.1211827,
+    "seen": 1796910068.4669993,
+    "ast_hash": "ee073b2fda1ef8ec2fe57ba7175da0e3",
+    "semantic_hash": ""
   },
   "apps/desktop/tests/account-profile-security.spec.ts": {
     "mtime": 1796378458.4420307,
@@ -906,10 +906,10 @@
     "semantic_hash": "295b7ba3c1d0678f98d46882a0c74de0"
   },
   "apps/desktop/tests/account-profile-ui.spec.ts": {
-    "mtime": 1796378458.4430294,
-    "seen": 1796562348.4382873,
-    "ast_hash": "8f434941dac23f0d67dcfff3ca74e4a3",
-    "semantic_hash": "8f434941dac23f0d67dcfff3ca74e4a3"
+    "mtime": 1796739378.1737206,
+    "seen": 1796910068.4669993,
+    "ast_hash": "41ac4511584d1010ec4527c0154d24c2",
+    "semantic_hash": ""
   },
   "apps/desktop/tests/ai-evaluation-suite.spec.ts": {
     "mtime": 1793112171.1444986,
@@ -918,10 +918,10 @@
     "semantic_hash": "5f0b2fca6b47e6acc5497f86981c3892"
   },
   "apps/desktop/tests/ai-runtime-contracts.spec.ts": {
-    "mtime": 1796378458.4430294,
-    "seen": 1796562348.4382873,
-    "ast_hash": "d80f688ed3ef5a085b590d6ea741a09d",
-    "semantic_hash": "d80f688ed3ef5a085b590d6ea741a09d"
+    "mtime": 1796739378.1747081,
+    "seen": 1796910068.4669993,
+    "ast_hash": "ebcd93ae0f453287b0ed2070a2a9accd",
+    "semantic_hash": ""
   },
   "apps/desktop/tests/amem-11-regression-audit.spec.ts": {
     "mtime": 1796389975.0744054,
@@ -954,10 +954,10 @@
     "semantic_hash": "ac3bed377e75dbf68ad7169f49f840f9"
   },
   "apps/desktop/tests/autonomous-memory-migration.spec.ts": {
-    "mtime": 1796539111.1526597,
-    "seen": 1796562348.4382873,
-    "ast_hash": "32d294c91a7846ca47f99be307129210",
-    "semantic_hash": "32d294c91a7846ca47f99be307129210"
+    "mtime": 1796906837.1221821,
+    "seen": 1796910068.4669993,
+    "ast_hash": "296d9e2c0578f057edaf3e13006c7f25",
+    "semantic_hash": ""
   },
   "apps/desktop/tests/autonomous-memory-retrieval-cutover.spec.ts": {
     "mtime": 1796378458.44603,
@@ -990,16 +990,16 @@
     "semantic_hash": "761ed060f9f01eddb0a67a76dc556f5b"
   },
   "apps/desktop/tests/companion-storage.spec.ts": {
-    "mtime": 1796539111.1536598,
-    "seen": 1796562348.4382873,
-    "ast_hash": "9a360888c4f25ab41996d11508fdcdf5",
-    "semantic_hash": "9a360888c4f25ab41996d11508fdcdf5"
+    "mtime": 1796906837.1221821,
+    "seen": 1796910068.4669993,
+    "ast_hash": "506cb5239a9f0c88a4c9d3dba179e1af",
+    "semantic_hash": ""
   },
   "apps/desktop/tests/companion-ui.spec.ts": {
-    "mtime": 1796539111.1536598,
-    "seen": 1796562348.4382873,
-    "ast_hash": "3892644f355252ee987eab23ae234296",
-    "semantic_hash": "3892644f355252ee987eab23ae234296"
+    "mtime": 1796909681.2230504,
+    "seen": 1796910068.4669993,
+    "ast_hash": "c15627eda636c00faf3a7c7de1ecc579",
+    "semantic_hash": ""
   },
   "apps/desktop/tests/conversation-manager.spec.ts": {
     "mtime": 1795942077.946343,
@@ -1068,22 +1068,22 @@
     "semantic_hash": "21099264cec25eaa96b5acaeef5b6007"
   },
   "apps/desktop/tests/menubar-notch.spec.ts": {
-    "mtime": 1795872893.421174,
-    "seen": 1796562348.439285,
-    "ast_hash": "5e7440452151c116eecb3370f48c74e7",
-    "semantic_hash": "5e7440452151c116eecb3370f48c74e7"
+    "mtime": 1796739378.1777096,
+    "seen": 1796910068.4669993,
+    "ast_hash": "07f4ee2a5848213d07ec87187b42e78b",
+    "semantic_hash": ""
   },
   "apps/desktop/tests/migration-006.spec.ts": {
-    "mtime": 1796539111.1546595,
-    "seen": 1796562348.439285,
-    "ast_hash": "fa95c6567e662e2f4a3ad91feaeb94a4",
-    "semantic_hash": "fa95c6567e662e2f4a3ad91feaeb94a4"
+    "mtime": 1796906837.123182,
+    "seen": 1796910068.4669993,
+    "ast_hash": "79cd7640e0f7b7a8ba7101b26935fe39",
+    "semantic_hash": ""
   },
   "apps/desktop/tests/model-manager.spec.ts": {
-    "mtime": 1796539111.1546595,
-    "seen": 1796562348.439285,
-    "ast_hash": "5c1f068d9641d83908d6d71b7d309ea2",
-    "semantic_hash": "5c1f068d9641d83908d6d71b7d309ea2"
+    "mtime": 1796739378.1787088,
+    "seen": 1796910068.4669993,
+    "ast_hash": "967628f3662dc6f5b4e5d181d0566c3c",
+    "semantic_hash": ""
   },
   "apps/desktop/tests/neural-memory-e2e.spec.ts": {
     "mtime": 1796378458.4600317,
@@ -1128,16 +1128,16 @@
     "semantic_hash": "4c734eca45a5ba24401c114e7d8b7f63"
   },
   "apps/desktop/tests/security.spec.ts": {
-    "mtime": 1796563705.039968,
-    "seen": 1796563863.4568331,
-    "ast_hash": "3aff639f4838611e154d461f0e10f35c",
+    "mtime": 1796739378.179709,
+    "seen": 1796910068.4669993,
+    "ast_hash": "09b0aaf737e04fae1159d05c51cb03ec",
     "semantic_hash": ""
   },
   "apps/desktop/tests/server-startup.spec.ts": {
-    "mtime": 1793071117.97859,
-    "seen": 1796562348.439285,
-    "ast_hash": "13840e9a6196b0cad2cf3c9c9f18b876",
-    "semantic_hash": "13840e9a6196b0cad2cf3c9c9f18b876"
+    "mtime": 1796739181.8150918,
+    "seen": 1796910068.4669993,
+    "ast_hash": "adffa847af5d9d4a6015fc282966c824",
+    "semantic_hash": ""
   },
   "apps/desktop/tests/source-forget-tombstone.spec.ts": {
     "mtime": 1796378458.4610298,
@@ -1170,10 +1170,10 @@
     "semantic_hash": "86996a0079359c57fbaea895058bac58"
   },
   "apps/desktop/tests/tools-ui.spec.ts": {
-    "mtime": 1793112858.5374377,
-    "seen": 1796562348.439285,
-    "ast_hash": "c55b18b7117d8f48170bbe8a9a0ec6ee",
-    "semantic_hash": "c55b18b7117d8f48170bbe8a9a0ec6ee"
+    "mtime": 1796906837.1251829,
+    "seen": 1796910068.4669993,
+    "ast_hash": "935d100804783436178a8ed2490f582a",
+    "semantic_hash": ""
   },
   "apps/desktop/tests/vrm-blink.spec.ts": {
     "mtime": 1792941563.3077784,
@@ -1230,9 +1230,9 @@
     "semantic_hash": "1ab95130ca128f3913b9b7b9d548d785"
   },
   "diagrams/catalog.yaml": {
-    "mtime": 1796563475.1380665,
-    "seen": 1796563863.4568331,
-    "ast_hash": "2f82561f21e8687bc87cc4a8a32103d8",
+    "mtime": 1796906837.1261823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "c080c3735ccd9664925b286a32add08a",
     "semantic_hash": ""
   },
   "docs/security/identity-and-account-management/openapi.yaml": {
@@ -1242,8 +1242,8 @@
     "semantic_hash": "65f3243d6ec98e0204773e0e47daa7f8"
   },
   "package.json": {
-    "mtime": 1796378458.49903,
-    "seen": 1796562348.439285,
+    "mtime": 1796739182.2650926,
+    "seen": 1796910068.4669993,
     "ast_hash": "7c3d3c97181451528ce15d12dc2eb270",
     "semantic_hash": "7c3d3c97181451528ce15d12dc2eb270"
   },
@@ -1260,9 +1260,9 @@
     "semantic_hash": "b79d905a84342f5bc7bd920155ebfa88"
   },
   "packages/platform-contracts/src/index.ts": {
-    "mtime": 1796563540.5551949,
-    "seen": 1796563863.4568331,
-    "ast_hash": "7c317183f67c4953f469991f898e002e",
+    "mtime": 1796906837.1371825,
+    "seen": 1796910068.4669993,
+    "ast_hash": "b4917280c64ecc9ab6798a99c098ebf6",
     "semantic_hash": ""
   },
   "packages/platform-contracts/src/neural-memory.ts": {
@@ -1284,16 +1284,16 @@
     "semantic_hash": "aff93989d076cab9d47906087464ec9e"
   },
   "packages/shared/src/constants.ts": {
-    "mtime": 1796539111.16267,
-    "seen": 1796562348.439285,
-    "ast_hash": "a54a0cc5507064cb0accdf1c066a5b52",
-    "semantic_hash": "a54a0cc5507064cb0accdf1c066a5b52"
+    "mtime": 1796739378.187708,
+    "seen": 1796910068.4669993,
+    "ast_hash": "9c9452a620a9143d8551cb8873c7c3fb",
+    "semantic_hash": ""
   },
   "packages/shared/src/index.ts": {
-    "mtime": 1795601452.6920278,
-    "seen": 1796562348.439285,
-    "ast_hash": "eee8003056f11ff951fcc03dba926705",
-    "semantic_hash": "eee8003056f11ff951fcc03dba926705"
+    "mtime": 1796906837.1381824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "e3fbe6d59eb92d7f242296807d2168f1",
+    "semantic_hash": ""
   },
   "packages/shared/src/notch-geometry.ts": {
     "mtime": 1795601588.9679787,
@@ -1320,10 +1320,10 @@
     "semantic_hash": "98a7d177aaa00d53b138010ddfb4b01a"
   },
   "schemas/ai-runtime/chat-turn.schema.json": {
-    "mtime": 1796539111.163675,
-    "seen": 1796562348.439285,
-    "ast_hash": "b42328a41c29a6960b7ccab8ffcb8a8a",
-    "semantic_hash": "b42328a41c29a6960b7ccab8ffcb8a8a"
+    "mtime": 1796739378.1897094,
+    "seen": 1796910068.4669993,
+    "ast_hash": "752ab4d35793aab1b847bce7f6ff28e6",
+    "semantic_hash": ""
   },
   "schemas/ai-runtime/memory-retrieval.schema.json": {
     "mtime": 1795923935.644686,
@@ -1338,16 +1338,16 @@
     "semantic_hash": "033aee92135eb51c150ba270aa62a097"
   },
   "schemas/ai-runtime/protocol-envelope.schema.json": {
-    "mtime": 1796378458.5070322,
-    "seen": 1796562348.439285,
-    "ast_hash": "eaad8022725601817b89e1fd1897ea6d",
-    "semantic_hash": "eaad8022725601817b89e1fd1897ea6d"
+    "mtime": 1796739378.1897094,
+    "seen": 1796910068.4669993,
+    "ast_hash": "7e5876b2bf830c24837ff609bf3b59a4",
+    "semantic_hash": ""
   },
   "schemas/ai-runtime/runtime-lifecycle.schema.json": {
-    "mtime": 1795923935.6510744,
-    "seen": 1796562348.439285,
-    "ast_hash": "973e1da27cf54f1df3c8569de0cd771a",
-    "semantic_hash": "973e1da27cf54f1df3c8569de0cd771a"
+    "mtime": 1796739378.1907203,
+    "seen": 1796910068.4669993,
+    "ast_hash": "43601b8875e1a9d498b5a2fad1a2d652",
+    "semantic_hash": ""
   },
   "schemas/ai-runtime/tool-execution.schema.json": {
     "mtime": 1795923632.1760035,
@@ -1404,10 +1404,10 @@
     "semantic_hash": "6c31eb0b8c755ed3e0d384e80d75b25e"
   },
   "services/ai-runtime/pyproject.toml": {
-    "mtime": 1796539828.127456,
-    "seen": 1796562348.439285,
-    "ast_hash": "599aa15f6e3c48091ffd7a36ff3f4460",
-    "semantic_hash": "599aa15f6e3c48091ffd7a36ff3f4460"
+    "mtime": 1796739378.1917155,
+    "seen": 1796910068.4669993,
+    "ast_hash": "cf362424811dea22d2ecfe3a8699aff9",
+    "semantic_hash": ""
   },
   "services/ai-runtime/scripts/benchmark_sidecar.py": {
     "mtime": 1795924551.5321994,
@@ -1494,22 +1494,22 @@
     "semantic_hash": "a679375a5bca9d8a63c53d10b12d71c4"
   },
   "services/ai-runtime/src/ycw_runtime/orchestration/agent_runner.py": {
-    "mtime": 1796565754.5070593,
-    "seen": 1796565867.4369276,
-    "ast_hash": "46700303427d77c1e6abd1644d7bb2af",
+    "mtime": 1796739378.1917155,
+    "seen": 1796910068.4669993,
+    "ast_hash": "dc1c13a3b19ab94793d46112bb664717",
     "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/orchestration/context.py": {
-    "mtime": 1796378458.5140426,
-    "seen": 1796562348.439285,
-    "ast_hash": "517f630f71793acf1ee16f636119eeaa",
-    "semantic_hash": "517f630f71793acf1ee16f636119eeaa"
+    "mtime": 1796739378.1927085,
+    "seen": 1796910068.4669993,
+    "ast_hash": "652afd3ba1ee433658efbb855e69e044",
+    "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/orchestration/langchain_adapter.py": {
-    "mtime": 1796539111.166687,
-    "seen": 1796562348.439285,
-    "ast_hash": "6e4b99504a054a8a567637a094705a31",
-    "semantic_hash": "6e4b99504a054a8a567637a094705a31"
+    "mtime": 1796739378.1927085,
+    "seen": 1796910068.4669993,
+    "ast_hash": "cc70c14cbee2fe164e450f7127caf55c",
+    "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/protocol/__init__.py": {
     "mtime": 1795924092.0784395,
@@ -1524,10 +1524,10 @@
     "semantic_hash": "4dc5ceceb0ea967d5e61e04c670cf031"
   },
   "services/ai-runtime/src/ycw_runtime/protocol/models.py": {
-    "mtime": 1796539111.1676857,
-    "seen": 1796562348.439285,
-    "ast_hash": "39f37ca7722ef1c9ba3ee33f72e40355",
-    "semantic_hash": "39f37ca7722ef1c9ba3ee33f72e40355"
+    "mtime": 1796739378.1937077,
+    "seen": 1796910068.4669993,
+    "ast_hash": "f137a03022b47a6df3711e4a17c45a84",
+    "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/protocol/ndjson.py": {
     "mtime": 1795942078.4685524,
@@ -1548,10 +1548,10 @@
     "semantic_hash": "463b47a03f3b6cd03f64161f8bedcfd1"
   },
   "services/ai-runtime/src/ycw_runtime/providers/base.py": {
-    "mtime": 1796539111.168686,
-    "seen": 1796562348.439285,
-    "ast_hash": "82ef097b18551adbef1ca4801415182e",
-    "semantic_hash": "82ef097b18551adbef1ca4801415182e"
+    "mtime": 1796739378.1937077,
+    "seen": 1796910068.4669993,
+    "ast_hash": "08f46c0176f4fe33d8a42cf44057c319",
+    "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/providers/gemini.py": {
     "mtime": 1796539111.168686,
@@ -1560,10 +1560,10 @@
     "semantic_hash": "f84312e89fa4f3eac1beebb9d2b69600"
   },
   "services/ai-runtime/src/ycw_runtime/providers/local.py": {
-    "mtime": 1796539852.4302323,
-    "seen": 1796562348.439285,
-    "ast_hash": "43625c1dead1ce9da67aec3699a7896c",
-    "semantic_hash": "43625c1dead1ce9da67aec3699a7896c"
+    "mtime": 1796739378.1937077,
+    "seen": 1796910068.4669993,
+    "ast_hash": "7216b69d2f260951b51df817de6faeb8",
+    "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/providers/openai.py": {
     "mtime": 1796539111.1696858,
@@ -1584,10 +1584,10 @@
     "semantic_hash": "36ab426060e617a7b21facc7c9c36713"
   },
   "services/ai-runtime/src/ycw_runtime/runtime/manager.py": {
-    "mtime": 1796378458.5160306,
-    "seen": 1796562348.439285,
-    "ast_hash": "a27fee6871bf14d326e5784fba0eef5c",
-    "semantic_hash": "a27fee6871bf14d326e5784fba0eef5c"
+    "mtime": 1796739378.1947143,
+    "seen": 1796910068.4669993,
+    "ast_hash": "8fbadaf4fbb0d0c4df2304702a64a720",
+    "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/runtime/tool_bridge.py": {
     "mtime": 1795924188.3821785,
@@ -1614,10 +1614,10 @@
     "semantic_hash": "a04204e47b943e7f9d4908402408d484"
   },
   "services/ai-runtime/tests/test_local_provider_and_protocol.py": {
-    "mtime": 1796539864.30518,
-    "seen": 1796562348.439285,
-    "ast_hash": "63376f0889f7e63c3767fa36893adbef",
-    "semantic_hash": "63376f0889f7e63c3767fa36893adbef"
+    "mtime": 1796739378.1957102,
+    "seen": 1796910068.4669993,
+    "ast_hash": "b4c00a70efa3abeac3bb0c66df5fb3c2",
+    "semantic_hash": ""
   },
   "services/ai-runtime/tests/test_multimodal_attachments.py": {
     "mtime": 1795942282.6592124,
@@ -1668,8 +1668,8 @@
     "semantic_hash": "c6e081cf32cabd0e3d5722fb26a3d0a5"
   },
   "vitest.config.ts": {
-    "mtime": 1796378458.5320323,
-    "seen": 1796562348.439285,
+    "mtime": 1796739182.2680926,
+    "seen": 1796910068.4669993,
     "ast_hash": "1f3998966033d9a342c82810d6a2750e",
     "semantic_hash": "1f3998966033d9a342c82810d6a2750e"
   },
@@ -1794,8 +1794,8 @@
     "semantic_hash": "363245c3bc2048264068ddb50ea20257"
   },
   ".agents/rules/README.md": {
-    "mtime": 1795925437.9384582,
-    "seen": 1796562348.439285,
+    "mtime": 1796739181.797092,
+    "seen": 1796910068.4669993,
     "ast_hash": "b34fb22cffe5cd31eb7a643d09b2066d",
     "semantic_hash": "b34fb22cffe5cd31eb7a643d09b2066d"
   },
@@ -1866,8 +1866,8 @@
     "semantic_hash": "5acc596c2b59b45410e655223e09794e"
   },
   ".agents/rules/quality/07-testing-and-quality-gates.md": {
-    "mtime": 1792916633.258836,
-    "seen": 1796562348.439285,
+    "mtime": 1796739181.798092,
+    "seen": 1796910068.4669993,
     "ast_hash": "09ab963ac013361a49de3b1f4a8791d0",
     "semantic_hash": "09ab963ac013361a49de3b1f4a8791d0"
   },
@@ -2028,8 +2028,8 @@
     "semantic_hash": "c93dcf69ab13a96b2f472c36b7f30c38"
   },
   ".agents/workflows/DEFINITION-OF-READY-AND-DONE.md": {
-    "mtime": 1796378458.395032,
-    "seen": 1796562348.439285,
+    "mtime": 1796739181.7990987,
+    "seen": 1796910068.4669993,
     "ast_hash": "05528a31da08364468011272de886b1d",
     "semantic_hash": "05528a31da08364468011272de886b1d"
   },
@@ -2046,8 +2046,8 @@
     "semantic_hash": "171b8a39bf850f4ca94b2d7b7c148943"
   },
   ".agents/workflows/README.md": {
-    "mtime": 1795925437.9394586,
-    "seen": 1796562348.439285,
+    "mtime": 1796739181.7990987,
+    "seen": 1796910068.4669993,
     "ast_hash": "3bec601ce96da2b629193f5997966840",
     "semantic_hash": "3bec601ce96da2b629193f5997966840"
   },
@@ -2160,9 +2160,9 @@
     "semantic_hash": "346e9feb095a174714703c01454cc206"
   },
   "diagrams/README.md": {
-    "mtime": 1796563475.1557798,
-    "seen": 1796563863.4568331,
-    "ast_hash": "ba2e7c2a0719cdb1bcf1b0c768af345f",
+    "mtime": 1796906837.1251829,
+    "seen": 1796910068.4669993,
+    "ast_hash": "db2a08f6b0226ff7e436407a0b92a37e",
     "semantic_hash": ""
   },
   "diagrams/ai-runtime/D-AI-001-runtime-architecture.md": {
@@ -2190,10 +2190,10 @@
     "semantic_hash": "8e2cdf2506df2bafb98512c40a239cfd"
   },
   "diagrams/ai-runtime/D-AI-005-model-manager-and-local-fallback.md": {
-    "mtime": 1796539111.15666,
-    "seen": 1796562348.439285,
-    "ast_hash": "723d3f1b210b23df96b6d1be77f9a4a0",
-    "semantic_hash": "723d3f1b210b23df96b6d1be77f9a4a0"
+    "mtime": 1796739378.1807084,
+    "seen": 1796910068.4669993,
+    "ast_hash": "7e69656eade8e563313575abbdb7b946",
+    "semantic_hash": ""
   },
   "diagrams/ai-runtime/README.md": {
     "mtime": 1795925143.1904213,
@@ -2436,15 +2436,15 @@
     "semantic_hash": "cb61b8d71328135524fb5fca9a81e1c7"
   },
   "docs/README.md": {
-    "mtime": 1796378458.4690306,
-    "seen": 1796562348.439285,
-    "ast_hash": "7c2f95830ade340a9b6e4781af0f02f1",
-    "semantic_hash": "7c2f95830ade340a9b6e4781af0f02f1"
+    "mtime": 1796906837.1291823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "19ba50e67b834d513e774d36f844e9e2",
+    "semantic_hash": ""
   },
   "docs/TRACEABILITY-INDEX.md": {
-    "mtime": 1796563483.8946614,
-    "seen": 1796563863.4568331,
-    "ast_hash": "64a0f6e768ef19c02e95f959502e1851",
+    "mtime": 1796906837.1301818,
+    "seen": 1796910068.4669993,
+    "ast_hash": "2dce8f378c099d5036540209ca4c7f60",
     "semantic_hash": ""
   },
   "docs/ai/README.md": {
@@ -2592,9 +2592,9 @@
     "semantic_hash": "4dfc51efb725f09301bacfc091a2f559"
   },
   "docs/architecture/decisions/README.md": {
-    "mtime": 1796563475.0231998,
-    "seen": 1796563863.4568331,
-    "ast_hash": "4a7f2ae4b782b4e0d8160358acdecc80",
+    "mtime": 1796906837.131183,
+    "seen": 1796910068.4669993,
+    "ast_hash": "a37d9eb5015fa238db9e1234235eb38e",
     "semantic_hash": ""
   },
   "docs/architecture/domains/COMPANION-DOMAIN-ARCHITECTURE.md": {
@@ -2616,10 +2616,10 @@
     "semantic_hash": "b705f12b7515e98697f19fa21fed6ccc"
   },
   "docs/architecture/integration/TYPESCRIPT-PYTHON-PROTOCOL.md": {
-    "mtime": 1796539111.1596591,
-    "seen": 1796562348.439285,
-    "ast_hash": "fd5616b7a2cd54b540bf3ae0a2485b61",
-    "semantic_hash": "fd5616b7a2cd54b540bf3ae0a2485b61"
+    "mtime": 1796739378.18371,
+    "seen": 1796910068.4669993,
+    "ast_hash": "d2009578dfda720ae5ce71e7df98c6ac",
+    "semantic_hash": ""
   },
   "docs/architecture/system/AI-RUNTIME-ARCHITECTURE.md": {
     "mtime": 1795941040.7168782,
@@ -2814,8 +2814,8 @@
     "semantic_hash": "1d86d789611bc6adf1e1099731807ea2"
   },
   "docs/engineering/README.md": {
-    "mtime": 1796378458.4780302,
-    "seen": 1796562348.439285,
+    "mtime": 1796739181.8150918,
+    "seen": 1796910068.4669993,
     "ast_hash": "ec41a211ccf506db009345d55b7132fc",
     "semantic_hash": "ec41a211ccf506db009345d55b7132fc"
   },
@@ -2832,16 +2832,16 @@
     "semantic_hash": "629e606969d77ff2a694e3f1ae709c86"
   },
   "docs/features/F02-provider-connections/SPEC.md": {
-    "mtime": 1796539111.1606596,
-    "seen": 1796562348.439285,
-    "ast_hash": "89d63272e071e5a4268e1da31a91d63b",
-    "semantic_hash": "89d63272e071e5a4268e1da31a91d63b"
+    "mtime": 1796739378.184722,
+    "seen": 1796910068.4669993,
+    "ast_hash": "34705a6cc0da772d732d6758f7c1e05c",
+    "semantic_hash": ""
   },
   "docs/features/F03-model-catalog/SPEC.md": {
-    "mtime": 1796539111.161664,
-    "seen": 1796562348.439285,
-    "ast_hash": "5a424e81e636faf03726548e732aaeea",
-    "semantic_hash": "5a424e81e636faf03726548e732aaeea"
+    "mtime": 1796739378.184722,
+    "seen": 1796910068.4669993,
+    "ast_hash": "75a95b25b7635aff6e9e3dfe31929f64",
+    "semantic_hash": ""
   },
   "docs/features/F04-skills-rules/SPEC.md": {
     "mtime": 1795933078.7965455,
@@ -2916,10 +2916,10 @@
     "semantic_hash": "c3c3a36fbfcf3a566cf5909fd6d45291"
   },
   "docs/features/README.md": {
-    "mtime": 1795933078.9966936,
-    "seen": 1796562348.439285,
-    "ast_hash": "74c43841f952e0ce2f765541f724f2bd",
-    "semantic_hash": "74c43841f952e0ce2f765541f724f2bd"
+    "mtime": 1796906837.1361823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "2653c8e29ab3bda99528c174432bf9a2",
+    "semantic_hash": ""
   },
   "docs/memory-engine/BAO-CAO-KIEN-TRUC-GRAPH-MEMORY-NEURAL.md": {
     "mtime": 1796378458.4800308,
@@ -3420,10 +3420,10 @@
     "semantic_hash": "a659c30290e36b5ca54736146389e3d2"
   },
   "schemas/ai-runtime/README.md": {
-    "mtime": 1795923627.4818225,
-    "seen": 1796562348.439285,
-    "ast_hash": "e01e67e5217e0981f6e4a0b83b91381f",
-    "semantic_hash": "e01e67e5217e0981f6e4a0b83b91381f"
+    "mtime": 1796739378.188709,
+    "seen": 1796910068.4669993,
+    "ast_hash": "bc6c9886a804e97a5e592d8f1a94ade9",
+    "semantic_hash": ""
   },
   "services/ai-runtime/README.md": {
     "mtime": 1795924069.3101084,
@@ -3480,33 +3480,33 @@
     "semantic_hash": "e260883d9681f9f4b4518ffaa4cf882c"
   },
   "apps/desktop/electron/server/routes/code-sandbox.routes.ts": {
-    "mtime": 1796563784.410636,
-    "seen": 1796563863.4558272,
-    "ast_hash": "43c11a1d477494f96197b8124ece28d6",
+    "mtime": 1796739378.1557167,
+    "seen": 1796910068.4669993,
+    "ast_hash": "4c8254777faea91f35a4615325fb8f08",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/code-sandbox.service.ts": {
-    "mtime": 1796568596.804294,
-    "seen": 1796569014.0423634,
-    "ast_hash": "5b4dd0ab665f6e8d5c9c0caa362de6ff",
+    "mtime": 1796739378.1597104,
+    "seen": 1796910068.4669993,
+    "ast_hash": "3af722b272da4fc76b4a6049c0b7c47f",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/chat/code-artifact-parser.ts": {
-    "mtime": 1796563590.2776232,
-    "seen": 1796563863.4558272,
-    "ast_hash": "294a5bf6cf5969c537cc4e1b83f474b6",
+    "mtime": 1796739378.1677074,
+    "seen": 1796910068.4669993,
+    "ast_hash": "5a380fe4dc09d3ce5b456f1fb082af98",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/ChatCodeSandboxPane.vue": {
-    "mtime": 1796568715.7626505,
-    "seen": 1796569014.0423634,
-    "ast_hash": "e9dcc0a9f1724072eb88aad86d30b8a9",
+    "mtime": 1796739378.1687076,
+    "seen": 1796910068.4669993,
+    "ast_hash": "d40cda573ab322e66e1e57081275e7ec",
     "semantic_hash": ""
   },
   "apps/desktop/tests/chat-code-sandbox.spec.ts": {
-    "mtime": 1796568937.8392422,
-    "seen": 1796569014.0423634,
-    "ast_hash": "186a1d31e24d74636cef45c9d9d6d50f",
+    "mtime": 1796739378.175708,
+    "seen": 1796910068.4669993,
+    "ast_hash": "6903cb31da2ad7cb0ff1de45e9385117",
     "semantic_hash": ""
   },
   "diagrams/companion/D-COM-005-chat-code-sandbox.md": {
@@ -3522,15 +3522,915 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/chat/chat-layout-prefs.ts": {
-    "mtime": 1796568065.4914782,
-    "seen": 1796568127.2493706,
-    "ast_hash": "45b70cdb22d3e1af5c98829bfaf5fe6c",
+    "mtime": 1796739378.1677074,
+    "seen": 1796910068.4669993,
+    "ast_hash": "f5cfc83c9a4c3f343c71bf377bbd8987",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/chat/code-syntax-highlighter.ts": {
     "mtime": 1796568574.6932058,
     "seen": 1796569014.0423634,
     "ast_hash": "7032cd00e1292cfbcd3683f43c2c19b4",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/routes/vision.routes.ts": {
+    "mtime": 1796739378.1567087,
+    "seen": 1796910068.4669993,
+    "ast_hash": "1c5ba716292d43c349d0366f6403908e",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/services/code-sandbox-packages.ts": {
+    "mtime": 1796739378.1587086,
+    "seen": 1796910068.4669993,
+    "ast_hash": "e6d50c729eb27a9ee32fe01a57fca288",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/services/html-compiler/asset-cache.ts": {
+    "mtime": 1796739378.1617088,
+    "seen": 1796910068.4669993,
+    "ast_hash": "2a181c67e52dde35a51a7266f6d6f1e6",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/services/html-compiler/html-compiler.service.ts": {
+    "mtime": 1796739378.1617088,
+    "seen": 1796910068.4669993,
+    "ast_hash": "86748e7079cb05b68878a2d9261a14fe",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/services/html-compiler/library-registry.ts": {
+    "mtime": 1796739378.162715,
+    "seen": 1796910068.4669993,
+    "ast_hash": "82ae96c13bff83db323f1a451ef2d635",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/services/html-compiler/local-import-detector.ts": {
+    "mtime": 1796739378.162715,
+    "seen": 1796910068.4669993,
+    "ast_hash": "aa2a9eb3a802842d1c9e95c05817a025",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/services/local-resource-monitor.service.ts": {
+    "mtime": 1796739378.162715,
+    "seen": 1796910068.4669993,
+    "ast_hash": "72490164d20c6edfb6cc173baad517bb",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/services/model-usage.service.ts": {
+    "mtime": 1796739378.162715,
+    "seen": 1796910068.4669993,
+    "ast_hash": "c1e36677f1727553547ee801593e1a0e",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/services/resource-saver.service.ts": {
+    "mtime": 1796739378.1637087,
+    "seen": 1796910068.4669993,
+    "ast_hash": "e05010f094ce22c98757538829b6bda6",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/services/vision-evaluation.service.ts": {
+    "mtime": 1796739378.1637087,
+    "seen": 1796910068.4669993,
+    "ast_hash": "7c868a28d583dba497035c9e55089a6c",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/services/vision-model-manager.service.ts": {
+    "mtime": 1796739378.1637087,
+    "seen": 1796910068.4669993,
+    "ast_hash": "613f552d20da243b0e0f4a7facd2f8ea",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/tool-library/application/tool-catalog.service.ts": {
+    "mtime": 1796906837.1101828,
+    "seen": 1796910068.4669993,
+    "ast_hash": "dc73280c11d81034da64d0dcaad2f5a1",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/tool-library/application/tool-configuration.service.ts": {
+    "mtime": 1796906837.1101828,
+    "seen": 1796910068.4669993,
+    "ast_hash": "acd56f3c243560153aa62039cd29dd15",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/tool-library/application/tool-test.service.ts": {
+    "mtime": 1796906837.1101828,
+    "seen": 1796910068.4669993,
+    "ast_hash": "57cd02ae5acc9ad5b02f3989537c8091",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/tool-library/catalog/categories.ts": {
+    "mtime": 1796906837.1111825,
+    "seen": 1796910068.4669993,
+    "ast_hash": "d078d00ec75f384fd4924f8e55242c0d",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/tool-library/catalog/filesystem/filesystem-tools.ts": {
+    "mtime": 1796906837.1111825,
+    "seen": 1796910068.4669993,
+    "ast_hash": "a80d6a7752b136303ae941c367c6f238",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/tool-library/catalog/system/system-tools.ts": {
+    "mtime": 1796906837.1111825,
+    "seen": 1796910068.4669993,
+    "ast_hash": "cbfde8029b03c3b556d79208eb3f9367",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/tool-library/infrastructure/tool-definition-registry.ts": {
+    "mtime": 1796906837.1121824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "2cde2cf65974cd06c7e761712fe556a6",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/tool-library/infrastructure/tool-library-repository.ts": {
+    "mtime": 1796906837.1121824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "d84ef4d33c5a3b0a1d4050e52389829b",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/tool-library/routes/tool-library.routes.ts": {
+    "mtime": 1796906837.1131823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "973b51711dedb1a3c1fbb7dfc76e7d85",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/tool-library/security/directory-grant-service.ts": {
+    "mtime": 1796906837.1131823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "277ff28f21282c9e3a8c8863ccd49ef0",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/tool-library/security/file-access-policy.ts": {
+    "mtime": 1796906837.1131823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "0f72cd6ac371f94ca2530055a1221d0a",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/LocalModelResourceDashboard.vue": {
+    "mtime": 1796739378.1687076,
+    "seen": 1796910068.4669993,
+    "ast_hash": "7c809fe26632936224a392e2207504cd",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/ModelUsageDashboard.vue": {
+    "mtime": 1796739378.1697137,
+    "seen": 1796910068.4669993,
+    "ast_hash": "be7162437478a1c21b77640cc6fe20e5",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/ResourceSaverPanel.vue": {
+    "mtime": 1796739378.1697137,
+    "seen": 1796910068.4669993,
+    "ast_hash": "90669a52734a51ea4e86c8c5098f3bd4",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/VisionEvaluationDashboard.vue": {
+    "mtime": 1796739378.1697137,
+    "seen": 1796910068.4669993,
+    "ast_hash": "abc8fd17c41832f02e011f172a0fd139",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/galaxy/AgentProfileInspector.vue": {
+    "mtime": 1796911819.5501292,
+    "seen": 1796912126.730137,
+    "ast_hash": "c8520d269a8d3d7afebfb1f592a1050a",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/galaxy/GalaxyCanvas.vue": {
+    "mtime": 1796913249.4182563,
+    "seen": 1796913466.0564775,
+    "ast_hash": "43bfccf1e0fa714dab1314f2d7e95f0e",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/galaxy/GalaxyHUD.vue": {
+    "mtime": 1796913250.175423,
+    "seen": 1796913466.0564775,
+    "ast_hash": "f60a2deaec015c7b18dcc26ff8111f79",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/galaxy/GalaxyNavigation.vue": {
+    "mtime": 1796911819.2410696,
+    "seen": 1796912126.730137,
+    "ast_hash": "a17eec0009312b368cfaba4f8ea2370f",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/galaxy/PlanetInspector.vue": {
+    "mtime": 1796909635.1822805,
+    "seen": 1796910068.4669993,
+    "ast_hash": "67099f97582709c2bbfe7f4461307ede",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/galaxy/RuleInspector.vue": {
+    "mtime": 1796909834.5398316,
+    "seen": 1796910068.4669993,
+    "ast_hash": "27980c85724a1af9b94fdbe897332e22",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/galaxy/SkillInspector.vue": {
+    "mtime": 1796909635.4280467,
+    "seen": 1796910068.4669993,
+    "ast_hash": "9764855cd40ab182b97bb98fe665e3fa",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/galaxy/StarSystemWorkbench.vue": {
+    "mtime": 1796911819.3946297,
+    "seen": 1796912126.730137,
+    "ast_hash": "ac5de3c6b5a7b9b3117c60b3772641c9",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/galaxy/ToolInspector.vue": {
+    "mtime": 1796909834.6219828,
+    "seen": 1796910068.4669993,
+    "ast_hash": "1200ef7953023866db02f3b6b729db5b",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/solaris/PlanetInformation.vue": {
+    "mtime": 1796906837.1151824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "db3dd0acd2d75731d464bf7917dfccac",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/solaris/SatelliteTooltip.vue": {
+    "mtime": 1796906837.1151824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "4d6045169f1cb924788fb4d87fda2e04",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/solaris/SchemaFormField.vue": {
+    "mtime": 1796906837.1151824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "5ab3602a67eccc03aa177527391ba920",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/solaris/SolarisBreadcrumb.vue": {
+    "mtime": 1796906837.1161823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "5afff1f702409a7e356bc4d8b2785662",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/solaris/SolarisCanvas.vue": {
+    "mtime": 1796906837.1161823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "9510852a610d51a8d282c60b2474393c",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/solaris/SolarisMotionControls.vue": {
+    "mtime": 1796906837.1161823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "9bd0bef9e7b1535ce98a68ad876b6c8a",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/solaris/SolarisSearch.vue": {
+    "mtime": 1796906837.1161823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "e537dbe331fd79f83b706294cbf2638e",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/solaris/ToolResultView.vue": {
+    "mtime": 1796906837.1171825,
+    "seen": 1796910068.4669993,
+    "ast_hash": "131778532c912eb58a1575c949c20b12",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/solaris/ToolWorkbenchOverlay.vue": {
+    "mtime": 1796906837.1171825,
+    "seen": 1796910068.4669993,
+    "ast_hash": "5becb49d12d9fd96723137448c70e402",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/application/agent-resource-mapper.ts": {
+    "mtime": 1796911894.6552336,
+    "seen": 1796912126.730137,
+    "ast_hash": "8cd089e19d8ec739d93964a9242b8ef6",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/application/galaxy-fixture-loader.ts": {
+    "mtime": 1796911611.2124166,
+    "seen": 1796912126.730137,
+    "ast_hash": "ddb9d35cbd4317bb77f05b975d5b0541",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/application/galaxy-scene-sync.ts": {
+    "mtime": 1796909835.4292977,
+    "seen": 1796910068.4669993,
+    "ast_hash": "9e27551bea7f41d6b69a0599881becfc",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/application/galaxy-service.ts": {
+    "mtime": 1796912030.922533,
+    "seen": 1796912126.730137,
+    "ast_hash": "e2e6b34ce8a43e2c337054f088ff16f6",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/application/live-system-blueprint.ts": {
+    "mtime": 1796909427.5945013,
+    "seen": 1796910068.4669993,
+    "ast_hash": "72254721928452d0c7078ff6f0e20177",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/catalog/demo-galaxy.ts": {
+    "mtime": 1796911611.1764133,
+    "seen": 1796912126.730137,
+    "ast_hash": "8b88fe699c650085786c3ff2d7bf1f88",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/catalog/demo-star-systems.ts": {
+    "mtime": 1796909835.4919677,
+    "seen": 1796910068.4669993,
+    "ast_hash": "d2b65af45d51d35498c59f4b9365fb4d",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/catalog/galaxy-layouts.ts": {
+    "mtime": 1796911858.2479453,
+    "seen": 1796912126.730137,
+    "ast_hash": "cc80fa9810466d65f3bba83b6efe9b9f",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/domain/celestial-body-model.ts": {
+    "mtime": 1796909303.450868,
+    "seen": 1796910068.4669993,
+    "ast_hash": "5145f1954695e80a5b0bd89ebc8b438a",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/domain/galaxy-model.ts": {
+    "mtime": 1796911858.2563455,
+    "seen": 1796912126.730137,
+    "ast_hash": "a51a6542de25916ff775e256ff1acd3b",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/domain/resource-bindings.ts": {
+    "mtime": 1796909303.4244304,
+    "seen": 1796910068.4669993,
+    "ast_hash": "3989dc2fe5261917e016043beae325d6",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/domain/star-system-model.ts": {
+    "mtime": 1796911587.1336482,
+    "seen": 1796912126.730137,
+    "ast_hash": "d827d893c71d63eea1122f32cd1a866d",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/engine/AsteroidBelt.ts": {
+    "mtime": 1796909711.7088873,
+    "seen": 1796910068.4669993,
+    "ast_hash": "ccab493b8f7da98c2b3c9c004e0db258",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/engine/CelestialBody.ts": {
+    "mtime": 1796909835.5617118,
+    "seen": 1796910068.4669993,
+    "ast_hash": "dbb88e534b9d8ea278474bc004b3731d",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/engine/GalaxyCamera.ts": {
+    "mtime": 1796913303.8710454,
+    "seen": 1796913466.0564775,
+    "ast_hash": "26054beaf520a06b4471df2b9ef7b35c",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/engine/GalaxyEngine.ts": {
+    "mtime": 1796913303.9560544,
+    "seen": 1796913466.0564775,
+    "ast_hash": "8cd9fab4874bfe57bd85fd6b91543ece",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/engine/GalaxyLOD.ts": {
+    "mtime": 1796913125.13683,
+    "seen": 1796913466.0564775,
+    "ast_hash": "74e24c4fc886b0287627ff1aa07d4f82",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/engine/GalaxyLighting.ts": {
+    "mtime": 1796911690.3035362,
+    "seen": 1796912126.730137,
+    "ast_hash": "a10363abe19058035fa87acb4469ea81",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/engine/GalaxyScene.ts": {
+    "mtime": 1796913303.9999173,
+    "seen": 1796913466.0564775,
+    "ast_hash": "4ea4f68764e236bde0d830d3794a8bdf",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/engine/OrbitSystem.ts": {
+    "mtime": 1796909458.4636896,
+    "seen": 1796910068.4669993,
+    "ast_hash": "25088e4db8cf34f16daf013f764c0ef6",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/engine/StarSystemScene.ts": {
+    "mtime": 1796913304.1183,
+    "seen": 1796913466.0564775,
+    "ast_hash": "d14a4889116c07363c5caf26716f0814",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/engine/galaxy-types.ts": {
+    "mtime": 1796912917.637866,
+    "seen": 1796913466.0564775,
+    "ast_hash": "5411b40471c70a55a1fde4321962f8a5",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/solaris/application/solaris-service.ts": {
+    "mtime": 1796906837.1181822,
+    "seen": 1796910068.4669993,
+    "ast_hash": "a6fe56453657b1aae5eea12095cb3c89",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/solaris/catalog/fallback-catalog.ts": {
+    "mtime": 1796906837.1181822,
+    "seen": 1796910068.4669993,
+    "ast_hash": "a892abf23f6a9075566b549633b028cc",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/solaris/engine/SolarisEngine.ts": {
+    "mtime": 1796906837.1181822,
+    "seen": 1796910068.4669993,
+    "ast_hash": "f9536c8cd2c64c2d3033dcc19c50e121",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/solaris/engine/adaptive-motion.ts": {
+    "mtime": 1796906837.1181822,
+    "seen": 1796910068.4669993,
+    "ast_hash": "1014b3f090a9369ee9252c76916f61da",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/solaris/engine/camera-controller.ts": {
+    "mtime": 1796906837.1191823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "27a59422c029f528d08308ca5e764be5",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/solaris/engine/galaxy-environment.ts": {
+    "mtime": 1796906837.1191823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "418b2782f07985e64ed893ef4fde0342",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/solaris/engine/orbital-math.ts": {
+    "mtime": 1796906837.1191823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "7e725c0e6ea278f65e29d237f360340d",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/solaris/engine/solar-system-scene.ts": {
+    "mtime": 1796906837.1201828,
+    "seen": 1796910068.4669993,
+    "ast_hash": "ee716b33cd2e270a032f5336563db042",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/solaris/engine/types.ts": {
+    "mtime": 1796906837.1201828,
+    "seen": 1796910068.4669993,
+    "ast_hash": "e807ae154cc5b7084255c83e6e72299c",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/views/AgentToolsLegacyView.vue": {
+    "mtime": 1796906837.1201828,
+    "seen": 1796910068.4669993,
+    "ast_hash": "52bb5de75b3c9ea995c27fb8b89ea7f7",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/views/AgentVisionView.vue": {
+    "mtime": 1796739378.1707082,
+    "seen": 1796910068.4669993,
+    "ast_hash": "e498104ffd40a6c45a0c9dccc78d97c7",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/views/GalaxyView.vue": {
+    "mtime": 1796913250.350099,
+    "seen": 1796913466.0564775,
+    "ast_hash": "28bce365e8c624b452c4948fbfad5bf1",
+    "semantic_hash": ""
+  },
+  "apps/desktop/tests/agent-vision.spec.ts": {
+    "mtime": 1796739378.1747081,
+    "seen": 1796910068.4669993,
+    "ast_hash": "ebb410819691e92ed4e3d57d172b80de",
+    "semantic_hash": ""
+  },
+  "apps/desktop/tests/code-sandbox-packages.spec.ts": {
+    "mtime": 1796739378.1767156,
+    "seen": 1796910068.4669993,
+    "ast_hash": "f3c491c3a084e060149d4f0a836ef987",
+    "semantic_hash": ""
+  },
+  "apps/desktop/tests/galaxy-domain-mapping.spec.ts": {
+    "mtime": 1796911840.685968,
+    "seen": 1796912126.730137,
+    "ast_hash": "7c4873cbb62ba7c1c8d0eaa4fd9bfe5e",
+    "semantic_hash": ""
+  },
+  "apps/desktop/tests/galaxy-simulation-sync.spec.ts": {
+    "mtime": 1796913294.009855,
+    "seen": 1796913466.057476,
+    "ast_hash": "79f1ff43058825e6c4da878f59d3fe8b",
+    "semantic_hash": ""
+  },
+  "apps/desktop/tests/galaxy-ui.spec.ts": {
+    "mtime": 1796913294.0691507,
+    "seen": 1796913466.057476,
+    "ast_hash": "ce12bac24a9b9f0fd65cf8e26d8f02c8",
+    "semantic_hash": ""
+  },
+  "apps/desktop/tests/model-usage-dashboard.spec.ts": {
+    "mtime": 1796739378.1787088,
+    "seen": 1796910068.4669993,
+    "ast_hash": "ded787e42fa4ae6f771011b660e68b3d",
+    "semantic_hash": ""
+  },
+  "apps/desktop/tests/solaris-filesystem-security.spec.ts": {
+    "mtime": 1796906837.1241825,
+    "seen": 1796910068.4669993,
+    "ast_hash": "07823da683112cf449fba4f338916ac9",
+    "semantic_hash": ""
+  },
+  "apps/desktop/tests/solaris-simulation.spec.ts": {
+    "mtime": 1796906837.1241825,
+    "seen": 1796910068.4669993,
+    "ast_hash": "9638e9c67e248bc9862669b04e799ee1",
+    "semantic_hash": ""
+  },
+  "apps/desktop/tests/solaris-tool-domain.spec.ts": {
+    "mtime": 1796906837.1241825,
+    "seen": 1796910068.4669993,
+    "ast_hash": "3d7bc5842d5609bc571d639e18f28ef6",
+    "semantic_hash": ""
+  },
+  "apps/desktop/tests/solaris-ui.spec.ts": {
+    "mtime": 1796906837.1241825,
+    "seen": 1796910068.4669993,
+    "ast_hash": "3d3a26e1291517ef658558c902de5baf",
+    "semantic_hash": ""
+  },
+  "packages/platform-contracts/src/agent-vision.ts": {
+    "mtime": 1796739378.1857078,
+    "seen": 1796910068.4669993,
+    "ast_hash": "90bddcccd52f7dc58d299e75aaad216f",
+    "semantic_hash": ""
+  },
+  "packages/platform-contracts/src/solaris.ts": {
+    "mtime": 1796906837.1381824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "0b05c59ebff2466421b0820956e66c35",
+    "semantic_hash": ""
+  },
+  "packages/shared/src/agent-vision.ts": {
+    "mtime": 1796739378.186708,
+    "seen": 1796910068.4669993,
+    "ast_hash": "cf9020c6e9b6bc7d432a47e98594283b",
+    "semantic_hash": ""
+  },
+  "packages/shared/src/html-imports.ts": {
+    "mtime": 1796739378.187708,
+    "seen": 1796910068.4669993,
+    "ast_hash": "62b98e922e3d61df9716be8e39b1a39b",
+    "semantic_hash": ""
+  },
+  "packages/shared/src/solaris-catalog.ts": {
+    "mtime": 1796906837.1381824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "1ea223d864d3e213fc28c875c95f7885",
+    "semantic_hash": ""
+  },
+  "schemas/ai-runtime/agent-vision.schema.json": {
+    "mtime": 1796739378.188709,
+    "seen": 1796910068.4669993,
+    "ast_hash": "8fb5082b898e691b371b03740b9f802b",
+    "semantic_hash": ""
+  },
+  "services/ai-runtime/src/ycw_runtime/vision/__init__.py": {
+    "mtime": 1796739378.1947143,
+    "seen": 1796910068.4669993,
+    "ast_hash": "fc59eb3430f26b3d949618d51fc432fc",
+    "semantic_hash": ""
+  },
+  "services/ai-runtime/src/ycw_runtime/vision/yolo_engine.py": {
+    "mtime": 1796739378.1957102,
+    "seen": 1796910068.4669993,
+    "ast_hash": "894b86b6ecdccbad6f627ac0921b200b",
+    "semantic_hash": ""
+  },
+  "services/ai-runtime/tests/test_vision_yolo_engine.py": {
+    "mtime": 1796739378.1967182,
+    "seen": 1796910068.4669993,
+    "ast_hash": "aa5a0b7f1262fdee778b3d1331bb3c8d",
+    "semantic_hash": ""
+  },
+  "diagrams/ai-runtime/D-AI-006-agent-vision-yolo-pipeline.md": {
+    "mtime": 1796739378.1807084,
+    "seen": 1796910068.4669993,
+    "ast_hash": "783d92e3a14269b28634b978fb02168d",
+    "semantic_hash": ""
+  },
+  "diagrams/solaris/D-SOL-001-component-architecture.md": {
+    "mtime": 1796906837.1271822,
+    "seen": 1796910068.4669993,
+    "ast_hash": "e63eb2238731796c1d67219c32fc35b0",
+    "semantic_hash": ""
+  },
+  "diagrams/solaris/D-SOL-002-scene-graph.md": {
+    "mtime": 1796906837.1271822,
+    "seen": 1796910068.4669993,
+    "ast_hash": "d19dcda24bb283a6eaebe068efbfa48a",
+    "semantic_hash": ""
+  },
+  "diagrams/solaris/D-SOL-003-orbital-simulation.md": {
+    "mtime": 1796906837.1271822,
+    "seen": 1796910068.4669993,
+    "ast_hash": "8ca3afd869ee8fb0004f012bbda7b042",
+    "semantic_hash": ""
+  },
+  "diagrams/solaris/D-SOL-004-camera-follow-sequence.md": {
+    "mtime": 1796906837.1271822,
+    "seen": 1796910068.4669993,
+    "ast_hash": "d9ba5d532667dd56387bc335785be27f",
+    "semantic_hash": ""
+  },
+  "diagrams/solaris/D-SOL-005-adaptive-motion-state-machine.md": {
+    "mtime": 1796906837.1281824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "fc2996f4695be370ac8722bae0da152d",
+    "semantic_hash": ""
+  },
+  "diagrams/solaris/D-SOL-006-workbench-interaction.md": {
+    "mtime": 1796906837.1281824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "be31c6fcda7d15ab0cc9f70bd19ce139",
+    "semantic_hash": ""
+  },
+  "diagrams/solaris/D-SOL-007-domain-model.md": {
+    "mtime": 1796906837.1281824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "f63b5b020bc9ebc5b85990de7d09324d",
+    "semantic_hash": ""
+  },
+  "diagrams/solaris/D-SOL-008-tool-test-execution.md": {
+    "mtime": 1796906837.1281824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "a033cc0cc5698d18308668df2c0cfe80",
+    "semantic_hash": ""
+  },
+  "diagrams/solaris/D-SOL-009-filesystem-security-boundary.md": {
+    "mtime": 1796906837.1281824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "aec53a719974402e3465cd1d0b958398",
+    "semantic_hash": ""
+  },
+  "diagrams/solaris/D-SOL-010-resource-lifecycle.md": {
+    "mtime": 1796906837.1291823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "380bbe19f0507de29e20769a0dd3f157",
+    "semantic_hash": ""
+  },
+  "docs/architecture/decisions/ADR-0018-agent-vision-yolo-onnx-memory-budget.md": {
+    "mtime": 1796739378.1827085,
+    "seen": 1796910068.4669993,
+    "ast_hash": "008a69f9ec93935edc973bb4b49ffd06",
+    "semantic_hash": ""
+  },
+  "docs/architecture/decisions/ADR-0019-model-manager-resource-saver.md": {
+    "mtime": 1796739378.1827085,
+    "seen": 1796910068.4669993,
+    "ast_hash": "272c47b62ae4caeec08328343f142d76",
+    "semantic_hash": ""
+  },
+  "docs/architecture/decisions/ADR-0020-solaris-tool-library-domain-separation.md": {
+    "mtime": 1796906837.131183,
+    "seen": 1796910068.4669993,
+    "ast_hash": "3e49c2589587823ec820a35daf799589",
+    "semantic_hash": ""
+  },
+  "docs/features/F12-agent-vision/SPEC.md": {
+    "mtime": 1796739378.1857078,
+    "seen": 1796910068.4669993,
+    "ast_hash": "9576b11a55d7fdee5a1b2fba5394165b",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/ACCEPTANCE-CRITERIA.md": {
+    "mtime": 1796906837.131183,
+    "seen": 1796910068.4669993,
+    "ast_hash": "41143248256ffce10c5df4b13184caa8",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/ACCESSIBILITY-SPEC.md": {
+    "mtime": 1796906837.1321824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "8dc5136037537f1164c8eb98d40b2753",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/ANIMATION-LIFECYCLE.md": {
+    "mtime": 1796906837.1321824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "f2e8f6758e6beff1a1b9577c53caf4f6",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/API-CONTRACTS.md": {
+    "mtime": 1796906837.1321824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "e1d4d52d2260dae3f4835c2c9bc2b005",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/AUDIT.md": {
+    "mtime": 1796906837.1331823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "da2631752178e6e26065f32590261793",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/BUSINESS-RULES.md": {
+    "mtime": 1796906837.1331823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "9535a9c49030c704c14fe4f71759e0d3",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/COMPONENT-SPECIFICATION.md": {
+    "mtime": 1796906837.1331823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "1af093430871fec2c2a226328502e4d5",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/DATABASE-DESIGN.md": {
+    "mtime": 1796906837.1331823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "46ef20593c889f0c5c01fce7b182517d",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/DOMAIN-MODEL.md": {
+    "mtime": 1796906837.1341822,
+    "seen": 1796910068.4669993,
+    "ast_hash": "0b9cfe1a41ebb552a832b166be9038a5",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/IMPLEMENTATION-PLAN.md": {
+    "mtime": 1796906837.1341822,
+    "seen": 1796910068.4669993,
+    "ast_hash": "62296100c64cb453172b1207e3ed9ca8",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/MANUAL-ACCEPTANCE-CHECKLIST.md": {
+    "mtime": 1796906837.1341822,
+    "seen": 1796910068.4669993,
+    "ast_hash": "a84500427205501a95fb02338d8ae310",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/PERFORMANCE-TEST-PLAN.md": {
+    "mtime": 1796906837.1341822,
+    "seen": 1796910068.4669993,
+    "ast_hash": "c85e885c895b2f0f869242b26d73c7b2",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/SECURITY-SPEC.md": {
+    "mtime": 1796906837.1351824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "4b5004f6effdb2f18fe7ac309b4b924b",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/SOLAR-SIMULATION-SPEC.md": {
+    "mtime": 1796906837.1351824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "e8f9dfafb409ce25bb33b93c6e53070b",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/SOLARIS-VISUAL-SPEC.md": {
+    "mtime": 1796906837.1351824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "16bc3e82aa1f66da1bc4c1052d836639",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/SPEC.md": {
+    "mtime": 1796906837.1351824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "db64be3df947f1f41a9d8553d22c4a7c",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/SYSTEM-ARCHITECTURE.md": {
+    "mtime": 1796906837.1351824,
+    "seen": 1796910068.4669993,
+    "ast_hash": "c39281cb998e476476a448729ddc4aca",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/TEST-PLAN.md": {
+    "mtime": 1796906837.1361823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "6db8a7cc7231e270cc99089ecf7802d3",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/USER-JOURNEYS.md": {
+    "mtime": 1796906837.1361823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "1a66ba6ba97ab50f3af364ac15469859",
+    "semantic_hash": ""
+  },
+  "docs/features/F13-solaris-tool-library/UX-INTERACTION-SPEC.md": {
+    "mtime": 1796906837.1361823,
+    "seen": 1796910068.4669993,
+    "ast_hash": "2b35475eee3c80ed420d76aa0b4bdd04",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/3D-RENDERING.md": {
+    "mtime": 1796909785.342359,
+    "seen": 1796910068.4669993,
+    "ast_hash": "8108c5e637625ab039b6769639e0fbd6",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/ANALYSIS.md": {
+    "mtime": 1796909267.7438118,
+    "seen": 1796910068.4669993,
+    "ast_hash": "d021f6ab7666bac1538a53dc33d72b60",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/ARCHITECTURE.md": {
+    "mtime": 1796909785.2783144,
+    "seen": 1796910068.4669993,
+    "ast_hash": "ff79ee5dd2ed539affc7cf080eaf7878",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/DATA-MAPPING.md": {
+    "mtime": 1796909785.3133154,
+    "seen": 1796910068.4669993,
+    "ast_hash": "db612fef51a70f9cfbeb50b22cd703f9",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/IMPLEMENTATION-REPORT.md": {
+    "mtime": 1796913458.0781262,
+    "seen": 1796913466.057476,
+    "ast_hash": "7101c4360c56985aef7d517945e636a9",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/README.md": {
+    "mtime": 1796913448.152175,
+    "seen": 1796913466.057476,
+    "ast_hash": "254362ebadd8469bc3d00608db159f63",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/TEST-PLAN.md": {
+    "mtime": 1796913448.4216752,
+    "seen": 1796913466.057476,
+    "ast_hash": "6d4ae597dacf905e5db563348838d97d",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/engine/AndromedaGalaxy.ts": {
+    "mtime": 1796913303.7694547,
+    "seen": 1796913466.0564775,
+    "ast_hash": "08405cd0459f867abfa90f252f0f129d",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/CAMERA-AND-LOD.md": {
+    "mtime": 1796913448.2774906,
+    "seen": 1796913466.057476,
+    "ast_hash": "a1a2ae08ea75cc400567511f76449a4e",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/GALACTIC-ROTATION.md": {
+    "mtime": 1796911884.2828777,
+    "seen": 1796912126.730137,
+    "ast_hash": "d7aa5be91581e5415612e3f6d3a24a0f",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/GALAXY-SPATIAL-ARCHITECTURE.md": {
+    "mtime": 1796911884.2098858,
+    "seen": 1796912126.730137,
+    "ast_hash": "cd0cb8c00cbb300e9d05c20af9623f45",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/RENDERING-PERFORMANCE.md": {
+    "mtime": 1796913448.3344886,
+    "seen": 1796913466.057476,
+    "ast_hash": "d9f61081449c882939c96c9664dd5575",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/SPIRAL-ARM-GENERATION.md": {
+    "mtime": 1796913457.9814346,
+    "seen": 1796913466.057476,
+    "ast_hash": "8f9d1b41b26890a50473efd9b796930e",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/UPGRADE-ANALYSIS.md": {
+    "mtime": 1796911571.4501102,
+    "seen": 1796912126.730137,
+    "ast_hash": "2858964a75b3ab5aeeb1ee00e925afe8",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/engine/HyperspaceController.ts": {
+    "mtime": 1796913293.869842,
+    "seen": 1796913466.0564775,
+    "ast_hash": "e5b48bf1636d4f242ed0d1e072e24084",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/engine/HyperspaceTunnel.ts": {
+    "mtime": 1796912943.5294778,
+    "seen": 1796913466.0564775,
+    "ast_hash": "fda7341ed3c801e1f6b5091a74e15bb2",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/engine/LocalDeepSpace.ts": {
+    "mtime": 1796912943.4976075,
+    "seen": 1796913466.0564775,
+    "ast_hash": "cfd6059a810939b5e79e891d01d2e62f",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/INTERSTELLAR-EXPERIENCE-ANALYSIS.md": {
+    "mtime": 1796912908.1956925,
+    "seen": 1796913466.057476,
+    "ast_hash": "e97aba664ee22a3b8b1a332c396d0b47",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {

@@ -19,6 +19,23 @@ export interface OrbitDefinition {
   initialMeanAnomaly: number;
 }
 
+export type GalacticZone =
+  "inner-arm" | "mid-arm" | "outer-arm" | "transition-spur";
+
+export interface GalaxyPlacement {
+  systemId: string;
+  armIndex: 0 | 1;
+  zone: GalacticZone;
+  baseAngle: number;
+  galacticRadius: number;
+  angularOffset: number;
+  heightOffset: number;
+  orbitalInclination: number;
+  /** Differential angular speed omega(r) = vmax / sqrt(r^2 + coreRadius^2) */
+  angularVelocity: number;
+  layoutSeed: number;
+}
+
 export interface SystemOrbitDefinition {
   radius: number;
   inclination: number;
@@ -26,4 +43,13 @@ export interface SystemOrbitDefinition {
   spiralArmIndex: number;
   position: Vec3Coords;
   boundaryRadius: number;
+  placement: GalaxyPlacement;
+}
+
+export interface GalaxyBounds {
+  coreRadius: number;
+  diskRadius: number;
+  haloRadius: number;
+  deepSpaceRadius: number;
+  minInterSystemGap: number;
 }

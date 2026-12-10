@@ -1,9 +1,11 @@
 import {
   validateGalaxyLayoutUniqueness,
+  validateGalaxySpatialDistribution,
   validateStarSystemClearance,
   type GalaxyDefinition,
   type StarSystemDefinition,
 } from "../domain/star-system-model.js";
+import { ANDROMEDA_GALAXY_BOUNDS } from "./galaxy-layouts.js";
 import { mapBundleToStarSystem } from "../application/agent-resource-mapper.js";
 import { DEMO_STAR_SYSTEM_ENTRIES } from "./demo-star-systems.js";
 
@@ -38,10 +40,23 @@ export function buildDemoGalaxy(): GalaxyDefinition {
     );
   }
 
-  return {
+  const galaxy: GalaxyDefinition = {
     id: "solaris_agent_galaxy_demo",
     name: "SOLARIS — Agent Galaxy",
     isDemo: true,
+    bounds: { ...ANDROMEDA_GALAXY_BOUNDS },
     systems,
   };
+
+  const spatial = validateGalaxySpatialDistribution(galaxy);
+  if (
+    spatial.spacingIssues.length > 0 ||
+    spatial.outOfBoundsSystems.length > 0
+  ) {
+    throw new Error(
+      `Demo Galaxy spatial distribution violation: spacing=${JSON.stringify(spatial.spacingIssues)} oob=${spatial.outOfBoundsSystems.join(",")}`,
+    );
+  }
+
+  return galaxy;
 }

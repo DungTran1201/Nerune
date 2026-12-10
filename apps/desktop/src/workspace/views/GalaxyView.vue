@@ -20,8 +20,11 @@ import {
 } from "../galaxy/application/galaxy-service";
 import type {
   GalaxyEngineStateSnapshot,
+  GalaxyEnvironmentMode,
   GalaxyPerformanceStats,
+  GalaxyQualityLevel,
   GalaxySimulationControls,
+  HyperspaceStateSnapshot,
 } from "../galaxy/engine/galaxy-types";
 
 const store = useAppStore();
@@ -30,23 +33,47 @@ const canvasCompRef = ref<InstanceType<typeof GalaxyCanvas> | null>(null);
 const selection = ref<GalaxySelection>({ kind: "overview" });
 const inspectorOpen = ref(true);
 const workbenchInitialTab = ref<SystemWorkbenchTab>("overview");
+const environmentMode = ref<GalaxyEnvironmentMode>("galaxy");
+const hyperspaceState = ref<HyperspaceStateSnapshot>({
+  active: false,
+  locked: false,
+  direction: "idle",
+  phase: "GALAXY_OVERVIEW",
+  phaseLabel: "Galaxy Overview",
+  progress: 0,
+  targetSystemId: null,
+  targetSystemName: null,
+  targetAgentName: null,
+});
 
 const controls = ref<GalaxySimulationControls>({
   paused: false,
   speedMultiplier: 1.0,
-  showOrbits: true,
+  qualityLevel: "balanced",
+  galaxyRotationEnabled: true,
+  showSpiralArms: true,
+  showNebula: true,
+  showStarfield: true,
+  showSystemOrbits: false,
+  showPlanetOrbits: true,
   showAsteroidBelts: true,
+  showLabels: true,
 });
 
 const perfStats = ref<GalaxyPerformanceStats>({
-  fps: 60,
+  fps: 0,
+  cpuFrameMs: 0,
   drawCalls: 0,
   triangles: 0,
+  pointsCount: 0,
+  instanceCount: 0,
   geometries: 0,
   textures: 0,
   activeLights: 3,
   systemCount: 10,
+  lodTierLabel: "LOD 0 · Overview",
   lastTransitionMs: 0,
+  gpuTelemetryStatus: "Unavailable (WebGL Renderer Only)",
 });
 
 const galaxy = computed(() =>
@@ -108,6 +135,27 @@ function selectAsteroid(
 function handleEngineStateChange(snapshot: GalaxyEngineStateSnapshot) {
   controls.value = { ...snapshot.controls };
   perfStats.value = { ...snapshot.stats };
+  environmentMode.value = snapshot.environmentMode;
+  hyperspaceState.value = { ...snapshot.hyperspace };
+}
+
+function fitGalaxy() {
+  selection.value = { kind: "overview" };
+  workbenchInitialTab.value = "overview";
+  canvasCompRef.value?.fitGalaxy();
+}
+
+function skipHyperspace() {
+  canvasCompRef.value?.skipHyperspace();
+}
+
+function setQualityLevel(level: GalaxyQualityLevel) {
+  canvasCompRef.value?.setQualityLevel(level);
+}
+
+function navigateArm(systemId: string) {
+  selection.value = { kind: "arm", systemId };
+  workbenchInitialTab.value = "overview";
 }
 
 function togglePause() {
@@ -126,12 +174,38 @@ function resetCamera() {
   canvasCompRef.value?.resetCamera();
 }
 
+function toggleGalaxyRotation() {
+  canvasCompRef.value?.setGalaxyRotationEnabled(
+    !controls.value.galaxyRotationEnabled,
+  );
+}
+
+function toggleSpiralArms() {
+  canvasCompRef.value?.setShowSpiralArms(!controls.value.showSpiralArms);
+}
+
+function toggleNebula() {
+  canvasCompRef.value?.setShowNebula(!controls.value.showNebula);
+}
+
+function toggleStarfield() {
+  canvasCompRef.value?.setShowStarfield(!controls.value.showStarfield);
+}
+
+function toggleSystemOrbits() {
+  canvasCompRef.value?.setShowSystemOrbits(!controls.value.showSystemOrbits);
+}
+
 function toggleOrbits() {
-  canvasCompRef.value?.setShowOrbits(!controls.value.showOrbits);
+  canvasCompRef.value?.setShowOrbits(!controls.value.showPlanetOrbits);
 }
 
 function toggleBelts() {
   canvasCompRef.value?.setShowAsteroidBelts(!controls.value.showAsteroidBelts);
+}
+
+function toggleLabels() {
+  canvasCompRef.value?.setShowLabels(!controls.value.showLabels);
 }
 
 function handleKeyDown(e: KeyboardEvent) {
@@ -192,6 +266,8 @@ onBeforeUnmount(() => {
       <GalaxyHUD
         :systems="galaxy.systems"
         :selection="selection"
+        :environment-mode="environmentMode"
+        :hyperspace="hyperspaceState"
         :selected-system="resolved.system"
         :selected-planet="resolved.planet"
         :selected-satellite="resolved.satellite"
@@ -200,21 +276,31 @@ onBeforeUnmount(() => {
         :stats="perfStats"
         :inspector-open="inspectorOpen"
         @navigate-overview="selectOverview"
+        @navigate-arm="navigateArm"
         @navigate-system="selectSystem"
         @navigate-planet="selectPlanet"
+        @fit-galaxy="fitGalaxy"
+        @skip-hyperspace="skipHyperspace"
         @toggle-pause="togglePause"
         @set-speed="setSpeed"
+        @set-quality="setQualityLevel"
         @reset-simulation="resetSimulation"
         @reset-camera="resetCamera"
+        @toggle-galaxy-rotation="toggleGalaxyRotation"
+        @toggle-spiral-arms="toggleSpiralArms"
+        @toggle-nebula="toggleNebula"
+        @toggle-starfield="toggleStarfield"
+        @toggle-system-orbits="toggleSystemOrbits"
         @toggle-orbits="toggleOrbits"
         @toggle-belts="toggleBelts"
+        @toggle-labels="toggleLabels"
         @toggle-inspector="inspectorOpen = !inspectorOpen"
       />
     </div>
 
-    <!-- Collapsible Right-Side Unified Inspector -->
+    <!-- Collapsible Right-Side Unified Inspector (auto-hidden during active Hyperspace flight) -->
     <aside
-      v-if="inspectorOpen"
+      v-if="inspectorOpen && !hyperspaceState.active"
       id="galaxy-inspector-panel"
       class="galaxy-inspector-drawer"
       aria-label="Agent Galaxy Inspector"

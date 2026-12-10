@@ -14,7 +14,7 @@ defineProps<{
       <div class="badges-row">
         <span class="type-badge">CENTRAL STAR · AGENT PROFILE</span>
         <span v-if="star.isDemo" class="demo-badge">DEMO</span>
-        <span v-else class="live-badge">LIVE</span>
+        <span v-else class="live-badge">SAVED</span>
       </div>
       <h4>{{ star.profile.name }}</h4>
       <p class="role-line">{{ systemName }} · {{ role }}</p>

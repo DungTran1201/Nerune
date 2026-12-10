@@ -5,8 +5,10 @@ import type { GalaxyDefinition } from "../../galaxy/domain/star-system-model";
 import { GalaxyEngine } from "../../galaxy/engine/GalaxyEngine";
 import type {
   GalaxyEngineStateSnapshot,
+  GalaxyEnvironmentMode,
   GalaxyHoverTarget,
   GalaxyProjectedSystemLabel,
+  GalaxyQualityLevel,
   GalaxyViewMode,
 } from "../../galaxy/engine/galaxy-types";
 
@@ -42,6 +44,8 @@ const canvasRef = ref<HTMLCanvasElement | null>(null);
 const webglSupported = ref(true);
 const projectedLabels = ref<GalaxyProjectedSystemLabel[]>([]);
 const currentMode = ref<GalaxyViewMode>("overview");
+const environmentMode = ref<GalaxyEnvironmentMode>("galaxy");
+const hyperspaceActive = ref(false);
 const hovered = ref<GalaxyHoverTarget | null>(null);
 
 let engine: GalaxyEngine | null = null;
@@ -67,6 +71,8 @@ function syncEngineSelection() {
   const sel = props.selection;
   if (sel.kind === "overview") {
     engine.selectOverview();
+  } else if (sel.kind === "arm") {
+    engine.selectArmView(sel.systemId);
   } else if (sel.kind === "system") {
     engine.selectSystem(sel.systemId);
   } else if (sel.kind === "star") {
@@ -102,6 +108,14 @@ watch(
   },
 );
 
+function fitGalaxy() {
+  engine?.fitGalaxy();
+}
+
+function selectArmView(systemId: string) {
+  engine?.selectArmView(systemId);
+}
+
 function setPaused(paused: boolean) {
   engine?.setPaused(paused);
 }
@@ -110,12 +124,44 @@ function setSpeedMultiplier(speed: number) {
   engine?.setSpeedMultiplier(speed);
 }
 
+function setQualityLevel(level: GalaxyQualityLevel) {
+  engine?.setQualityLevel(level);
+}
+
+function skipHyperspace() {
+  engine?.skipHyperspace();
+}
+
+function setGalaxyRotationEnabled(enabled: boolean) {
+  engine?.setGalaxyRotationEnabled(enabled);
+}
+
+function setShowSpiralArms(show: boolean) {
+  engine?.setShowSpiralArms(show);
+}
+
+function setShowNebula(show: boolean) {
+  engine?.setShowNebula(show);
+}
+
+function setShowStarfield(show: boolean) {
+  engine?.setShowStarfield(show);
+}
+
+function setShowSystemOrbits(show: boolean) {
+  engine?.setShowSystemOrbits(show);
+}
+
 function setShowOrbits(show: boolean) {
   engine?.setShowOrbits(show);
 }
 
 function setShowAsteroidBelts(show: boolean) {
   engine?.setShowAsteroidBelts(show);
+}
+
+function setShowLabels(show: boolean) {
+  engine?.setShowLabels(show);
 }
 
 function resetSimulation() {
@@ -131,10 +177,20 @@ function getEngineState(): GalaxyEngineStateSnapshot | null {
 }
 
 defineExpose({
+  fitGalaxy,
+  selectArmView,
   setPaused,
   setSpeedMultiplier,
+  setQualityLevel,
+  skipHyperspace,
+  setGalaxyRotationEnabled,
+  setShowSpiralArms,
+  setShowNebula,
+  setShowStarfield,
+  setShowSystemOrbits,
   setShowOrbits,
   setShowAsteroidBelts,
+  setShowLabels,
   resetSimulation,
   resetCamera,
   getEngineState,
@@ -165,6 +221,8 @@ onMounted(() => {
     onStateChange: (snapshot) => {
       webglSupported.value = snapshot.webglSupported;
       currentMode.value = snapshot.mode;
+      environmentMode.value = snapshot.environmentMode;
+      hyperspaceActive.value = snapshot.hyperspace.active;
       emit("state-change", snapshot);
     },
     onWebGLUnavailable: () => {
@@ -196,9 +254,14 @@ onBeforeUnmount(() => {
       aria-label="SOLARIS 3D Agent Galaxy Canvas"
     ></canvas>
 
-    <!-- Projected 3D System Name Labels in Overview Mode -->
+    <!-- Projected 3D System Name Labels strictly in Galaxy Environment when not in Hyperspace -->
     <div
-      v-if="webglSupported && currentMode === 'overview'"
+      v-if="
+        webglSupported &&
+        environmentMode === 'galaxy' &&
+        !hyperspaceActive &&
+        (currentMode === 'overview' || currentMode === 'arm')
+      "
       class="projected-labels-layer"
       aria-hidden="false"
     >
@@ -213,11 +276,11 @@ onBeforeUnmount(() => {
         :style="{ left: lbl.x + 'px', top: lbl.y + 'px' }"
         @click="emit('select-system', lbl.systemId)"
       >
-        <span class="lbl-dot"></span>
-        <span class="lbl-name">{{ lbl.name }}</span>
-        <span class="lbl-meta">
-          {{ lbl.agentName }} · {{ lbl.planetCount }}P / {{ lbl.toolCount }}T
+        <span class="lbl-row">
+          <span class="lbl-dot"></span>
+          <span class="lbl-name">{{ lbl.name }}</span>
         </span>
+        <span class="lbl-meta">{{ lbl.agentName }}</span>
       </button>
     </div>
 
@@ -423,18 +486,23 @@ onBeforeUnmount(() => {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 5px 10px;
-  border-radius: 8px;
-  background: rgba(6, 11, 24, 0.78);
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  backdrop-filter: blur(8px);
+  gap: 1px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(4, 8, 20, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  backdrop-filter: blur(6px);
   color: #f1f5f9;
   cursor: pointer;
   transition:
     border-color 150ms ease,
-    background-color 150ms ease,
-    transform 150ms ease;
+    background-color 150ms ease;
+}
+
+.lbl-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .galaxy-system-label:hover,
@@ -445,22 +513,22 @@ onBeforeUnmount(() => {
 }
 
 .lbl-dot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 999px;
   background: #38bdf8;
-  box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.85);
 }
 
 .lbl-name {
-  font-size: 0.72rem;
+  font-size: 0.66rem;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 
 .lbl-meta {
-  font-size: 0.63rem;
+  font-size: 0.58rem;
   color: #94a3b8;
   white-space: nowrap;
 }

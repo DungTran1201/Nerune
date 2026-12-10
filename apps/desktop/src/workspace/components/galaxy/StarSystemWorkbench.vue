@@ -46,7 +46,7 @@ const TABS: Array<{ id: SystemWorkbenchTab; label: string }> = [
       <div class="badges-row">
         <span class="type-badge">STAR SYSTEM</span>
         <span v-if="system.isDemo" class="demo-badge">DEMO</span>
-        <span v-else class="live-badge">LIVE</span>
+        <span v-else class="live-badge">SAVED</span>
       </div>
       <h3>{{ system.name }}</h3>
       <div class="agent-sub">

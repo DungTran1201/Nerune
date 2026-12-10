@@ -21,6 +21,7 @@ export interface GalaxyOverviewMetrics {
 
 export type GalaxySelection =
   | { kind: "overview" }
+  | { kind: "arm"; systemId: string }
   | { kind: "system"; systemId: string }
   | { kind: "star"; systemId: string }
   | { kind: "planet"; systemId: string; planetId: string }
@@ -87,7 +88,11 @@ export function resolveGalaxySelection(
     return { system: null, planet: null, satellite: null, asteroid: null };
   }
 
-  if (selection.kind === "system" || selection.kind === "star") {
+  if (
+    selection.kind === "system" ||
+    selection.kind === "arm" ||
+    selection.kind === "star"
+  ) {
     return { system, planet: null, satellite: null, asteroid: null };
   }
 

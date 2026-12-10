@@ -1,47 +1,81 @@
 import * as THREE from "three";
-import { GalaxyEnvironment } from "../../solaris/engine/galaxy-environment.js";
+import type { GalaxyBounds } from "../domain/galaxy-model.js";
 import type { GalaxyDefinition } from "../domain/star-system-model.js";
+import { AndromedaGalaxy } from "./AndromedaGalaxy.js";
 import { SharedCelestialResources } from "./CelestialBody.js";
 import { GalaxyLighting } from "./GalaxyLighting.js";
 import { resolveSystemLODPolicy } from "./GalaxyLOD.js";
+import { HyperspaceTunnel } from "./HyperspaceTunnel.js";
+import { LocalDeepSpace } from "./LocalDeepSpace.js";
 import type {
+  GalaxyEnvironmentMode,
+  GalaxyQualityLevel,
   GalaxySimulationControls,
   GalaxyViewMode,
 } from "./galaxy-types.js";
 import { StarSystemScene } from "./StarSystemScene.js";
 
 /**
- * Manages the unified Three.js Scene graph containing all 10+ Star Systems,
- * shared backdrop, pooled lighting, LOD switching, and incremental belt sync.
+ * Manages the unified Three.js Scene graph containing two strictly separated spatial environments
+ * connected by a GPU Hyperspace Tunnel:
+ * 1. Galaxy Environment: AndromedaGalaxy (78k+ points in Balanced) + 11 Star Systems + Galactic Orbits
+ * 2. Hyperspace Tunnel: GPU vertex-shader directional star streaks aligned with camera travel vector
+ * 3. Local Deep Space Environment: 3-tier LocalDeepSpace starfield + isolated origin-rebased Star System
  */
 export class GalaxyScene {
   public readonly scene = new THREE.Scene();
-  public readonly environment: GalaxyEnvironment;
+  public readonly andromeda: AndromedaGalaxy;
+  public readonly localSpace: LocalDeepSpace;
+  public readonly hyperspace: HyperspaceTunnel;
   public readonly lighting: GalaxyLighting;
   public readonly sharedResources: SharedCelestialResources;
   public readonly systems = new Map<string, StarSystemScene>();
+  public readonly bounds: GalaxyBounds;
 
+  private environmentMode: GalaxyEnvironmentMode = "galaxy";
   private readonly systemsGroup = new THREE.Group();
-  private readonly spiralArmLines: THREE.Line[] = [];
-  private readonly disposables: Array<{ dispose: () => void }> = [];
+  private readonly galacticOrbitLines: THREE.LineLoop[] = [];
+  private readonly tempVec = new THREE.Vector3();
+  private readonly tempFocusedVec = new THREE.Vector3();
 
-  constructor(galaxy: GalaxyDefinition) {
-    this.scene.name = "AgentGalaxyScene";
+  constructor(
+    galaxy: GalaxyDefinition,
+    qualityLevel: GalaxyQualityLevel = "balanced",
+  ) {
+    this.scene.name = "AndromedaAgentGalaxyScene";
     this.systemsGroup.name = "StarSystemsRoot";
+    this.bounds = { ...galaxy.bounds };
 
     this.sharedResources = new SharedCelestialResources();
-    this.environment = new GalaxyEnvironment();
-    this.environment.group.scale.setScalar(5.8);
-
+    this.andromeda = new AndromedaGalaxy(3102026, qualityLevel);
+    this.localSpace = new LocalDeepSpace(qualityLevel);
+    this.hyperspace = new HyperspaceTunnel(qualityLevel);
     this.lighting = new GalaxyLighting();
 
     this.scene.add(
-      this.environment.group,
+      this.andromeda.group,
+      this.localSpace.group,
+      this.hyperspace.group,
       this.lighting.group,
       this.systemsGroup,
     );
 
     this.rebuildSystems(galaxy);
+  }
+
+  public getEnvironmentMode(): GalaxyEnvironmentMode {
+    return this.environmentMode;
+  }
+
+  public setQualityLevel(level: GalaxyQualityLevel): void {
+    this.andromeda.setQualityLevel(level);
+    this.localSpace.setQualityLevel(level);
+    this.hyperspace.setQualityLevel(level);
+  }
+
+  public setPixelRatio(dpr: number): void {
+    this.andromeda.setPixelRatio(dpr);
+    this.localSpace.setPixelRatio(dpr);
   }
 
   public rebuildSystems(galaxy: GalaxyDefinition): void {
@@ -51,54 +85,45 @@ export class GalaxyScene {
     }
     this.systems.clear();
 
-    for (const line of this.spiralArmLines) {
+    for (const line of this.galacticOrbitLines) {
       this.systemsGroup.remove(line);
       line.geometry.dispose();
       (line.material as THREE.Material).dispose();
     }
-    this.spiralArmLines.length = 0;
+    this.galacticOrbitLines.length = 0;
 
     for (const sysDef of galaxy.systems) {
       const sysScene = new StarSystemScene(sysDef, this.sharedResources);
       this.systems.set(sysDef.id, sysScene);
       this.systemsGroup.add(sysScene.root);
+      this.buildGalacticOrbitPath(sysScene);
     }
-
-    this.buildGalacticSpiralGuides(galaxy);
   }
 
-  private buildGalacticSpiralGuides(galaxy: GalaxyDefinition): void {
-    const byArm = new Map<number, THREE.Vector3[]>();
-    for (const sys of galaxy.systems) {
-      const list = byArm.get(sys.orbit.spiralArmIndex) ?? [];
-      list.push(
-        new THREE.Vector3(
-          sys.orbit.position.x,
-          sys.orbit.position.y,
-          sys.orbit.position.z,
-        ),
-      );
-      byArm.set(sys.orbit.spiralArmIndex, list);
+  private buildGalacticOrbitPath(sysScene: StarSystemScene): void {
+    const p = sysScene.definition.orbit.placement;
+    const pts: THREE.Vector3[] = [];
+    const segs = 128;
+    for (let i = 0; i < segs; i++) {
+      const angle = (i / segs) * Math.PI * 2;
+      const x = p.galacticRadius * Math.cos(angle);
+      const z = p.galacticRadius * Math.sin(angle);
+      const y =
+        p.heightOffset +
+        p.galacticRadius * Math.sin(p.orbitalInclination) * Math.sin(angle);
+      pts.push(new THREE.Vector3(x, y, z));
     }
 
-    for (const points of byArm.values()) {
-      if (points.length < 2) continue;
-      points.sort((a, b) => a.length() - b.length());
-      const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0, 0, 0),
-        ...points,
-      ]);
-      const sampled = curve.getPoints(48);
-      const geom = new THREE.BufferGeometry().setFromPoints(sampled);
-      const mat = new THREE.LineBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.14,
-      });
-      const line = new THREE.Line(geom, mat);
-      this.systemsGroup.add(line);
-      this.spiralArmLines.push(line);
-    }
+    const geom = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.LineBasicMaterial({
+      color: new THREE.Color(sysScene.definition.star.colorHex),
+      transparent: true,
+      opacity: 0.14,
+    });
+    const loop = new THREE.LineLoop(geom, mat);
+    loop.name = `GalacticOrbit_${sysScene.definition.id}`;
+    this.systemsGroup.add(loop);
+    this.galacticOrbitLines.push(loop);
   }
 
   /**
@@ -109,7 +134,6 @@ export class GalaxyScene {
     const nextIds = new Set(nextGalaxy.systems.map((s) => s.id));
     const currentIds = new Set(this.systems.keys());
 
-    // If system roster changed, rebuild cleanly
     if (
       nextIds.size !== currentIds.size ||
       [...nextIds].some((id) => !currentIds.has(id))
@@ -127,6 +151,11 @@ export class GalaxyScene {
 
   public applyLODAndFocus(params: {
     mode: GalaxyViewMode;
+    environmentMode?: GalaxyEnvironmentMode;
+    galaxyFade?: number;
+    nonTargetSystemsFade?: number;
+    localSpaceFade?: number;
+    localSystemReveal?: number;
     focusedSystemId: string | null;
     selectedPlanetId: string | null;
     selectedSatelliteId: string | null;
@@ -137,18 +166,64 @@ export class GalaxyScene {
     hoveredId: string | null;
     controls: GalaxySimulationControls;
   }): void {
-    for (const line of this.spiralArmLines) {
-      line.visible = params.controls.showOrbits && params.mode === "overview";
+    const envMode =
+      params.environmentMode ??
+      (params.mode === "overview" || params.mode === "arm"
+        ? "galaxy"
+        : "local");
+    this.environmentMode = envMode;
+
+    const galaxyFade = params.galaxyFade ?? (envMode === "local" ? 0 : 1);
+    const localSpaceFade =
+      params.localSpaceFade ?? (envMode === "local" ? 1 : 0);
+    const nonTargetFade =
+      params.nonTargetSystemsFade ?? (envMode === "local" ? 0 : 1);
+    const targetLocalReveal = params.localSystemReveal ?? 1;
+
+    this.andromeda.setFadeFactor(galaxyFade);
+    this.andromeda.setSpiralArmsVisible(params.controls.showSpiralArms);
+    this.andromeda.setNebulaVisible(params.controls.showNebula);
+    this.andromeda.setStarfieldVisible(params.controls.showStarfield);
+
+    this.localSpace.setFadeFactor(localSpaceFade);
+
+    for (const line of this.galacticOrbitLines) {
+      line.visible =
+        envMode === "galaxy" &&
+        galaxyFade > 0.15 &&
+        params.controls.showSystemOrbits &&
+        (params.mode === "overview" || params.mode === "arm");
+    }
+
+    const isolateFocusedSystem = envMode === "local";
+    const inHyperspace = envMode === "hyperspace";
+
+    const focusedSys = params.focusedSystemId
+      ? this.systems.get(params.focusedSystemId)
+      : null;
+
+    if (focusedSys) {
+      focusedSys.getSystemWorldPosition(this.tempFocusedVec);
     }
 
     for (const [sysId, sysScene] of this.systems.entries()) {
+      let distToFocused: number | undefined;
+      if (focusedSys && sysId !== params.focusedSystemId) {
+        sysScene.getSystemWorldPosition(this.tempVec);
+        distToFocused = this.tempVec.distanceTo(this.tempFocusedVec);
+      }
+
       const policy = resolveSystemLODPolicy({
         systemId: sysId,
         mode: params.mode,
         focusedSystemId: params.focusedSystemId,
         hoveredSystemId: params.hoveredSystemId,
-        showOrbits: params.controls.showOrbits,
-        showAsteroidBelts: params.controls.showAsteroidBelts,
+        distanceToFocusedSystem: distToFocused,
+        controls: params.controls,
+        isolateFocusedSystem,
+        inHyperspace,
+        nonTargetFade,
+        targetLocalReveal,
       });
 
       sysScene.applyLOD(policy, {
@@ -170,14 +245,26 @@ export class GalaxyScene {
       });
     }
 
-    const focusedSys = params.focusedSystemId
-      ? this.systems.get(params.focusedSystemId)
+    this.syncFocusedLight(params.mode, params.focusedSystemId);
+  }
+
+  public syncFocusedLight(
+    mode: GalaxyViewMode,
+    focusedSystemId: string | null,
+  ): void {
+    const focusedSys = focusedSystemId
+      ? this.systems.get(focusedSystemId)
       : null;
 
-    if (focusedSys && params.mode !== "overview") {
+    if (focusedSys && mode !== "overview" && mode !== "arm") {
+      focusedSys.getSystemWorldPosition(this.tempFocusedVec);
       this.lighting.focusOnSystem({
         active: true,
-        position: focusedSys.definition.orbit.position,
+        position: {
+          x: this.tempFocusedVec.x,
+          y: this.tempFocusedVec.y,
+          z: this.tempFocusedVec.z,
+        },
         colorHex: focusedSys.definition.star.colorHex,
         luminosity: focusedSys.definition.star.luminosity,
         boundaryRadius: focusedSys.definition.orbit.boundaryRadius,
@@ -203,29 +290,47 @@ export class GalaxyScene {
     return targets;
   }
 
-  public update(
-    simulationTimeSeconds: number,
-    dt: number,
-    motionScale: number,
-  ): void {
-    this.environment.update(dt, motionScale * 0.45);
-    for (const sys of this.systems.values()) {
-      sys.update(simulationTimeSeconds);
+  public getVisiblePointCount(): number {
+    if (this.environmentMode === "local") {
+      return this.localSpace.getPointCount();
     }
+    if (this.environmentMode === "hyperspace") {
+      return (
+        (this.andromeda.group.visible ? this.andromeda.getPointCount() : 0) +
+        (this.localSpace.group.visible ? this.localSpace.getPointCount() : 0) +
+        this.hyperspace.getStreakCount()
+      );
+    }
+    return this.andromeda.getPointCount();
   }
 
-  public getMaxGalaxyRadius(): number {
-    let maxR = 260;
+  public getTotalAsteroidInstances(): number {
+    let total = 0;
     for (const sys of this.systems.values()) {
-      const d =
-        Math.hypot(
-          sys.definition.orbit.position.x,
-          sys.definition.orbit.position.y,
-          sys.definition.orbit.position.z,
-        ) + sys.definition.orbit.boundaryRadius;
-      if (d > maxR) maxR = d;
+      if (!sys.root.visible) continue;
+      total +=
+        sys.skillBelt.getInstanceCount() + sys.ruleBelt.getInstanceCount();
     }
-    return maxR;
+    return total;
+  }
+
+  /**
+   * Advances Galactic Rotation (Andromeda shader + GalacticPositionAnchors) independently
+   * from Local Star System orbits & axial rotations, plus LocalDeepSpace star twinkle.
+   */
+  public update(
+    galacticTimeSeconds: number,
+    localSimulationTimeSeconds: number,
+  ): void {
+    this.andromeda.update(galacticTimeSeconds);
+    this.localSpace.update(localSimulationTimeSeconds);
+
+    for (const sys of this.systems.values()) {
+      sys.updateGalacticPosition(galacticTimeSeconds);
+      if (sys.root.visible) {
+        sys.update(localSimulationTimeSeconds);
+      }
+    }
   }
 
   public dispose(): void {
@@ -233,16 +338,14 @@ export class GalaxyScene {
       sys.dispose();
     }
     this.systems.clear();
-    for (const line of this.spiralArmLines) {
+    for (const line of this.galacticOrbitLines) {
       line.geometry.dispose();
       (line.material as THREE.Material).dispose();
     }
-    this.spiralArmLines.length = 0;
-    for (const d of this.disposables) {
-      d.dispose();
-    }
-    this.disposables.length = 0;
-    this.environment.dispose();
+    this.galacticOrbitLines.length = 0;
+    this.andromeda.dispose();
+    this.localSpace.dispose();
+    this.hyperspace.dispose();
     this.lighting.dispose();
     this.sharedResources.dispose();
     this.scene.clear();

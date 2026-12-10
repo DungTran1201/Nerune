@@ -234,9 +234,9 @@ export function mapBundleToStarSystem(params: {
   bundle: AgentResourceBundle;
   blueprint: StarSystemBlueprint;
   galaxyIndex: number;
-  totalSystems: number;
+  totalSystems?: number;
 }): StarSystemDefinition {
-  const { bundle, blueprint, galaxyIndex, totalSystems } = params;
+  const { bundle, blueprint, galaxyIndex } = params;
   const starStyle = SPECTRAL_STAR_STYLES[blueprint.spectralType];
 
   // Group tools by category deterministically
@@ -369,8 +369,9 @@ export function mapBundleToStarSystem(params: {
     Math.max(blueprint.boundaryRadius, ruleBelt.outerRadius + 4.5).toFixed(2),
   );
   const galacticOrbit = computeGalacticSpiralPosition(
+    blueprint.systemId,
     galaxyIndex,
-    totalSystems,
+    blueprint.seed,
   );
 
   const satCounts = planets.map((p) => p.tools.length);
@@ -418,6 +419,7 @@ export function mapBundleToStarSystem(params: {
       spiralArmIndex: galacticOrbit.spiralArmIndex,
       position: galacticOrbit.position,
       boundaryRadius,
+      placement: galacticOrbit.placement,
     },
     layoutType: blueprint.layoutType,
     seed: blueprint.seed,

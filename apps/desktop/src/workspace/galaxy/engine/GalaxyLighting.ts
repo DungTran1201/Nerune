@@ -2,9 +2,9 @@ import * as THREE from "three";
 import type { Vec3Coords } from "../domain/galaxy-model.js";
 
 /**
- * Budgeted lighting rig for multi-system galaxies.
- * Uses a single pooled PointLight for the focused Star System (with shadows)
- * rather than creating 10+ PointLights across the scene.
+ * Budgeted lighting rig for the Andromeda-scale multi-system galaxy.
+ * Uses 3 global lights + 1 pooled shadow-casting PointLight moved dynamically
+ * to the focused Star System (maximum 4 lights total).
  */
 export class GalaxyLighting {
   public readonly group = new THREE.Group();
@@ -16,19 +16,18 @@ export class GalaxyLighting {
   constructor() {
     this.group.name = "GalaxyLightingRig";
 
-    this.ambientLight = new THREE.AmbientLight(0xcbd5e1, 0.42);
-    this.hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x050814, 0.38);
+    this.ambientLight = new THREE.AmbientLight(0xcbd5e1, 0.46);
+    this.hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x050814, 0.36);
 
-    this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.32);
-    this.rimLight.position.set(120, 180, -140);
+    this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.3);
+    this.rimLight.position.set(420, 680, -480);
 
-    // Pooled primary starlight moved to whichever Star System is currently focused
-    this.focusedStarLight = new THREE.PointLight(0xfef3c7, 3.8, 130, 0.65);
+    this.focusedStarLight = new THREE.PointLight(0xfef3c7, 3.8, 150, 0.65);
     this.focusedStarLight.castShadow = true;
     this.focusedStarLight.shadow.mapSize.set(512, 512);
     this.focusedStarLight.shadow.bias = -0.0015;
     this.focusedStarLight.shadow.camera.near = 1.0;
-    this.focusedStarLight.shadow.camera.far = 75;
+    this.focusedStarLight.shadow.camera.far = 80;
     this.focusedStarLight.intensity = 0;
 
     this.group.add(
@@ -49,7 +48,7 @@ export class GalaxyLighting {
     if (!params.active) {
       this.focusedStarLight.intensity = 0;
       this.focusedStarLight.castShadow = false;
-      this.ambientLight.intensity = 0.56;
+      this.ambientLight.intensity = 0.58;
       return;
     }
 
@@ -60,12 +59,12 @@ export class GalaxyLighting {
       params.position.z,
     );
     this.focusedStarLight.color.set(params.colorHex);
-    this.focusedStarLight.intensity = Math.max(2.6, params.luminosity * 2.2);
-    this.focusedStarLight.distance = Math.max(95, params.boundaryRadius * 2.4);
+    this.focusedStarLight.intensity = Math.max(2.8, params.luminosity * 2.25);
+    this.focusedStarLight.distance = Math.max(105, params.boundaryRadius * 2.5);
     this.focusedStarLight.castShadow = true;
     this.focusedStarLight.shadow.camera.far = Math.max(
-      70,
-      params.boundaryRadius * 1.4,
+      75,
+      params.boundaryRadius * 1.45,
     );
   }
 

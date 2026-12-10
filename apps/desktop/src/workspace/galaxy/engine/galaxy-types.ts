@@ -1,6 +1,65 @@
-export type GalaxyViewMode = "overview" | "system" | "planet" | "resource";
+export type GalaxyViewMode =
+  "overview" | "arm" | "system" | "planet" | "resource";
 
-export type GalaxyLODTier = "overview" | "peripheral" | "focused";
+/**
+ * Spatial isolation regime:
+ * - galaxy:     Overview / Arm view showing full Andromeda disk, core, and all 11 systems
+ * - hyperspace: Interstellar travel transition with directional star streaks
+ * - local:      Isolated single Star System at (0,0,0) surrounded strictly by Local Deep Space
+ */
+export type GalaxyEnvironmentMode = "galaxy" | "hyperspace" | "local";
+
+/**
+ * Complete Outbound & Return Hyperspace Navigation State Machine.
+ */
+export type HyperspacePhase =
+  | "GALAXY_OVERVIEW"
+  | "GALAXY_ARM_VIEW"
+  | "TARGET_LOCK"
+  | "GALAXY_FADE_OUT"
+  | "HYPERSPACE_ACCELERATION"
+  | "INTERSTELLAR_TRAVEL"
+  | "HYPERSPACE_DECELERATION"
+  | "SYSTEM_ARRIVAL"
+  | "LOCAL_ENVIRONMENT_REVEAL"
+  | "STAR_SYSTEM_FOCUS"
+  | "SYSTEM_FADE_OUT"
+  | "INTERSTELLAR_RETURN"
+  | "GALAXY_REVEAL";
+
+export type GalaxyQualityLevel = "performance" | "balanced" | "cinematic";
+
+export interface GalaxyDensityProfile {
+  coreDensity: number;
+  innerDiskDensity: number;
+  spiralArmDensity: number;
+  interArmDensity: number;
+  haloDensity: number;
+  clusterCount: number;
+  dustLaneIntensity: number;
+  nebulaIntensity: number;
+}
+
+export interface HyperspaceStateSnapshot {
+  active: boolean;
+  locked: boolean;
+  direction: "idle" | "outbound" | "return";
+  phase: HyperspacePhase;
+  phaseLabel: string;
+  progress: number;
+  targetSystemId: string | null;
+  targetSystemName: string | null;
+  targetAgentName: string | null;
+}
+
+/**
+ * 4-tier LOD hierarchy:
+ * - overview: LOD 0 (Galaxy Overview)
+ * - arm:      LOD 1 (Galactic Arm View)
+ * - system:   LOD 2 (Star System Focus)
+ * - object:   LOD 3 (Planet / Satellite / Asteroid Close Inspection)
+ */
+export type GalaxyLODTier = "overview" | "arm" | "system" | "object";
 
 export interface GalaxyHoverTarget {
   kind: "star" | "planet" | "satellite" | "asteroid";
@@ -27,6 +86,7 @@ export interface GalaxyProjectedSystemLabel {
   ruleCount: number;
   x: number;
   y: number;
+  distanceToCamera: number;
   visible: boolean;
   isFocused: boolean;
   isHovered: boolean;
@@ -35,23 +95,37 @@ export interface GalaxyProjectedSystemLabel {
 export interface GalaxySimulationControls {
   paused: boolean;
   speedMultiplier: number;
-  showOrbits: boolean;
+  qualityLevel: GalaxyQualityLevel;
+  galaxyRotationEnabled: boolean;
+  showSpiralArms: boolean;
+  showNebula: boolean;
+  showStarfield: boolean;
+  showSystemOrbits: boolean;
+  showPlanetOrbits: boolean;
   showAsteroidBelts: boolean;
+  showLabels: boolean;
 }
 
 export interface GalaxyPerformanceStats {
   fps: number;
+  cpuFrameMs: number;
   drawCalls: number;
   triangles: number;
+  pointsCount: number;
+  instanceCount: number;
   geometries: number;
   textures: number;
   activeLights: number;
   systemCount: number;
+  lodTierLabel: string;
   lastTransitionMs: number;
+  gpuTelemetryStatus: string;
 }
 
 export interface GalaxyEngineStateSnapshot {
   mode: GalaxyViewMode;
+  environmentMode: GalaxyEnvironmentMode;
+  hyperspace: HyperspaceStateSnapshot;
   focusedSystemId: string | null;
   selectedPlanetId: string | null;
   selectedSatelliteId: string | null;

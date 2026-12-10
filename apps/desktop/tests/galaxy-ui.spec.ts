@@ -137,16 +137,43 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     expect(wrapper.find("#galaxy-rule-inspector").exists()).toBe(true);
   });
 
-  it("supports simulation controls and strictly omits forbidden CRUD / Upload / Plugin actions", async () => {
+  it("supports simulation controls, Andromeda layer toggles, and strictly omits forbidden CRUD / Upload / Plugin actions", async () => {
     const wrapper = mount(GalaxyView);
     await flushPromises();
 
     expect(wrapper.find("#galaxy-sim-controls").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-fit-btn").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-toggle-labels-btn").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-quality-btn").exists()).toBe(true);
     expect(wrapper.find("#galaxy-pause-btn").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-speed-0\\.25").exists()).toBe(true);
     expect(wrapper.find("#galaxy-reset-sim-btn").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-toggle-rotation-btn").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-toggle-arms-btn").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-toggle-nebula-btn").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-toggle-starfield-btn").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-toggle-sys-orbits-btn").exists()).toBe(true);
     expect(wrapper.find("#galaxy-toggle-orbits-btn").exists()).toBe(true);
     expect(wrapper.find("#galaxy-toggle-belts-btn").exists()).toBe(true);
     expect(wrapper.find("#galaxy-reset-camera-btn").exists()).toBe(true);
+
+    // Scoped Local HUD check: selecting a system removes Overview-only layer controls and reveals Return to Galaxy
+    await wrapper
+      .find("#galaxy-fallback-system-sys_developer")
+      .trigger("click");
+    expect(wrapper.find("#galaxy-return-btn").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-fit-btn").exists()).toBe(false);
+    expect(wrapper.find("#galaxy-toggle-rotation-btn").exists()).toBe(false);
+    expect(wrapper.find("#galaxy-toggle-arms-btn").exists()).toBe(false);
+    expect(wrapper.find("#galaxy-toggle-orbits-btn").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-toggle-belts-btn").exists()).toBe(true);
+
+    await wrapper.find("#galaxy-return-btn").trigger("click");
+    expect(wrapper.find("#galaxy-fit-btn").exists()).toBe(true);
+
+    // Honest telemetry card checks
+    await wrapper.find("#galaxy-perf-toggle-btn").trigger("click");
+    expect(wrapper.find("#galaxy-perf-card").text()).toContain("Unavailable");
 
     // Forbidden UI actions must not exist
     const text = wrapper.text();

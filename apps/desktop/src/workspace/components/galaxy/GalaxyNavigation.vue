@@ -98,7 +98,7 @@ const emit = defineEmits<{
           ></span>
           <span class="row-name">{{ sys.name }}</span>
           <span v-if="sys.isDemo" class="badge-demo">DEMO</span>
-          <span v-else class="badge-live">LIVE</span>
+          <span v-else class="badge-live">SAVED</span>
         </div>
         <div class="row-sub">
           <span>{{ sys.star.profile.name }}</span>

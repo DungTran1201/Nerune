@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { SOLARIS_ALL_TOOL_DEFINITIONS } from "@vrm/shared";
 import {
   validateGalaxyLayoutUniqueness,
+  validateGalaxySpatialDistribution,
   validateStarSystemClearance,
 } from "../src/workspace/galaxy/domain/star-system-model.js";
 import { buildDemoGalaxy } from "../src/workspace/galaxy/catalog/demo-galaxy.js";
@@ -187,5 +188,50 @@ describe("Agent Galaxy — Domain Model, Resource Mapping & 10 Star System Fixtu
     expect(metrics.totalTools).toBeGreaterThanOrEqual(90);
     expect(metrics.totalSkills).toBeGreaterThanOrEqual(40);
     expect(metrics.totalRules).toBeGreaterThanOrEqual(50);
+  });
+
+  it("distributes all 11 Star Systems across Andromeda spiral arms with safe spacing and differential omega", () => {
+    const galaxy = loadAgentGalaxy({
+      includeDemoSystems: true,
+      liveAgents: [
+        {
+          id: "agent_aiko",
+          name: "Aiko",
+          description: "Personal companion",
+          personality: "Warm",
+          conversationalStyle: "Natural",
+          systemInstructions: "Help",
+          preferredModel: "gemini-2.5-flash",
+          preferredProvider: "gemini",
+          associatedSkillIds: [],
+          associatedRuleIds: [],
+          associatedToolIds: [],
+          behaviorPreferences: {
+            proactiveEngagement: true,
+            memoryRetention: true,
+            expressiveness: "standard",
+          },
+        },
+      ],
+    });
+
+    expect(galaxy.systems).toHaveLength(11);
+    const spatial = validateGalaxySpatialDistribution(galaxy);
+    expect(spatial.spacingIssues).toEqual([]);
+    expect(spatial.outOfBoundsSystems).toEqual([]);
+
+    // Verify inner systems have higher differential angular velocity than outer systems
+    const sortedByRadius = [...galaxy.systems].sort(
+      (a, b) =>
+        a.orbit.placement.galacticRadius - b.orbit.placement.galacticRadius,
+    );
+    const inner = sortedByRadius[0]!;
+    const outer = sortedByRadius[sortedByRadius.length - 1]!;
+    expect(inner.orbit.placement.galacticRadius).toBeLessThan(
+      outer.orbit.placement.galacticRadius,
+    );
+    expect(inner.orbit.placement.angularVelocity).toBeGreaterThan(
+      outer.orbit.placement.angularVelocity,
+    );
   });
 });

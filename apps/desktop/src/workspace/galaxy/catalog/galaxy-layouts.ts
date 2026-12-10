@@ -5,7 +5,12 @@ import type {
   BeltLayoutPattern,
   SpectralType,
 } from "../domain/celestial-body-model.js";
-import type { Vec3Coords } from "../domain/galaxy-model.js";
+import type {
+  GalacticZone,
+  GalaxyBounds,
+  GalaxyPlacement,
+  Vec3Coords,
+} from "../domain/galaxy-model.js";
 import type {
   GalaxyRuleResource,
   GalaxySkillResource,
@@ -300,43 +305,152 @@ export function mapRulesToAsteroidBelt(
   };
 }
 
+export const ANDROMEDA_SPIRAL_R0 = 155;
+export const ANDROMEDA_SPIRAL_B = 0.29;
+export const ANDROMEDA_ARM_COUNT = 2;
+export const ANDROMEDA_VMAX = 14.0;
+export const ANDROMEDA_CORE_SOFTENING = 240;
+
+export const ANDROMEDA_GALAXY_BOUNDS: GalaxyBounds = {
+  coreRadius: 190,
+  diskRadius: 1480,
+  haloRadius: 2450,
+  deepSpaceRadius: 5200,
+  minInterSystemGap: 160,
+};
+
 /**
- * Computes deterministic non-overlapping 3D galactic coordinates arranged on spiral arms.
+ * Logarithmic spiral radius: r(theta) = r0 * exp(b * theta)
+ */
+export function computeLogarithmicSpiralRadius(theta: number): number {
+  return ANDROMEDA_SPIRAL_R0 * Math.exp(ANDROMEDA_SPIRAL_B * theta);
+}
+
+/**
+ * Inverse logarithmic spiral angle for a desired galactic radius r.
+ */
+export function computeLogarithmicSpiralAngleForRadius(radius: number): number {
+  const safeR = Math.max(ANDROMEDA_SPIRAL_R0, radius);
+  return Math.log(safeR / ANDROMEDA_SPIRAL_R0) / ANDROMEDA_SPIRAL_B;
+}
+
+/**
+ * Differential galactic angular speed: omega(r) = vmax / sqrt(r^2 + coreRadius^2)
+ */
+export function computeDifferentialGalacticOmega(radius: number): number {
+  return (
+    ANDROMEDA_VMAX /
+    Math.sqrt(
+      radius * radius + ANDROMEDA_CORE_SOFTENING * ANDROMEDA_CORE_SOFTENING,
+    )
+  );
+}
+
+const GALACTIC_RING_RADII = [300, 485, 675, 875, 1080, 1295];
+
+/**
+ * Computes deterministic non-overlapping 3D Andromeda coordinates along two
+ * logarithmic spiral arms (k = 0, 1) with wide radial band separation so
+ * differential rotation never causes Star Systems to collide.
  */
 export function computeGalacticSpiralPosition(
+  systemId: string,
   index: number,
-  totalSystems: number,
-  armCount = 3,
+  seed: number,
 ): {
   position: Vec3Coords;
   radius: number;
   inclination: number;
   orientation: number;
   spiralArmIndex: number;
+  placement: GalaxyPlacement;
 } {
-  const safeTotal = Math.max(1, totalSystems);
-  const armIndex = index % armCount;
-  const ringStep = Math.floor(index / armCount);
-  const maxRingSteps = Math.max(1, Math.ceil(safeTotal / armCount));
+  const armIndex = (index % ANDROMEDA_ARM_COUNT) as 0 | 1;
+  const bandIdx = Math.floor(index / ANDROMEDA_ARM_COUNT);
+  const galacticRadius =
+    bandIdx < GALACTIC_RING_RADII.length
+      ? GALACTIC_RING_RADII[bandIdx]!
+      : 1295 + (bandIdx - GALACTIC_RING_RADII.length + 1) * 215;
 
-  const baseRadius = 115 + ringStep * 102 + armIndex * 24;
-  const armBaseAngle = (armIndex / armCount) * Math.PI * 2;
-  const spiralTwist = (ringStep / maxRingSteps) * 1.45 + armIndex * 0.22;
-  const angle = armBaseAngle + spiralTwist;
+  const armBaseOffset = (2 * Math.PI * armIndex) / ANDROMEDA_ARM_COUNT;
+  const spiralTheta = computeLogarithmicSpiralAngleForRadius(galacticRadius);
 
-  const x = Math.cos(angle) * baseRadius;
-  const z = Math.sin(angle) * baseRadius;
-  const yWave = Math.sin(index * 1.7 + armIndex) * 22;
+  // Subtle deterministic transition-spur offset for selected outer/mid systems
+  const zone: GalacticZone =
+    bandIdx === 0
+      ? "inner-arm"
+      : bandIdx === 3
+        ? "transition-spur"
+        : bandIdx >= 4
+          ? "outer-arm"
+          : "mid-arm";
+
+  const angularOffset =
+    zone === "transition-spur"
+      ? armIndex === 0
+        ? 0.24
+        : -0.2
+      : ((index % 3) - 1) * 0.04;
+
+  const baseAngle = armBaseOffset + spiralTheta;
+  const heightOffset = Number(
+    (
+      Math.sin(index * 1.85 + armIndex * 1.1) *
+      (26 + Math.min(34, bandIdx * 6))
+    ).toFixed(2),
+  );
+  const orbitalInclination = Number((((index % 5) - 2) * 0.022).toFixed(4));
+  const angularVelocity = Number(
+    computeDifferentialGalacticOmega(galacticRadius).toFixed(6),
+  );
+
+  const placement: GalaxyPlacement = {
+    systemId,
+    armIndex,
+    zone,
+    baseAngle: Number(baseAngle.toFixed(4)),
+    galacticRadius: Number(galacticRadius.toFixed(2)),
+    angularOffset: Number(angularOffset.toFixed(4)),
+    heightOffset,
+    orbitalInclination,
+    angularVelocity,
+    layoutSeed: seed,
+  };
+
+  const position = computeGalacticPositionAtTime(placement, 0);
 
   return {
-    position: {
-      x: Number(x.toFixed(2)),
-      y: Number(yWave.toFixed(2)),
-      z: Number(z.toFixed(2)),
-    },
-    radius: Number(baseRadius.toFixed(2)),
-    inclination: Number((((index % 5) - 2) * 0.045).toFixed(3)),
-    orientation: Number(angle.toFixed(4)),
+    position,
+    radius: placement.galacticRadius,
+    inclination: orbitalInclination,
+    orientation: Number((baseAngle + angularOffset).toFixed(4)),
     spiralArmIndex: armIndex,
+    placement,
   };
+}
+
+/**
+ * Evaluates a Star System's world coordinates at simulationTimeSeconds under
+ * differential galactic rotation: angle(t) = initialAngle + omega(r) * t.
+ */
+export function computeGalacticPositionAtTime(
+  placement: GalaxyPlacement,
+  simulationTimeSeconds: number,
+  out: Vec3Coords = { x: 0, y: 0, z: 0 },
+): Vec3Coords {
+  const angle =
+    placement.baseAngle +
+    placement.angularOffset +
+    placement.angularVelocity * simulationTimeSeconds;
+  const r = placement.galacticRadius;
+  const x = r * Math.cos(angle);
+  const z = r * Math.sin(angle);
+  const y =
+    placement.heightOffset +
+    r * Math.sin(placement.orbitalInclination) * Math.sin(angle);
+
+  out.x = Number(x.toFixed(2));
+  out.y = Number(y.toFixed(2));
+  out.z = Number(z.toFixed(2));
+  return out;
 }

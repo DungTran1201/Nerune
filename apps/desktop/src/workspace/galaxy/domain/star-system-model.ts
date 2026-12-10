@@ -3,7 +3,7 @@ import type {
   PlanetDefinition,
   StarDefinition,
 } from "./celestial-body-model.js";
-import type { SystemOrbitDefinition } from "./galaxy-model.js";
+import type { GalaxyBounds, SystemOrbitDefinition } from "./galaxy-model.js";
 import type {
   GalaxyRuleResource,
   GalaxySkillResource,
@@ -44,6 +44,7 @@ export interface GalaxyDefinition {
   id: string;
   name: string;
   isDemo: boolean;
+  bounds: GalaxyBounds;
   systems: StarSystemDefinition[];
 }
 
@@ -203,4 +204,59 @@ export function validateGalaxyLayoutUniqueness(
     }
   }
   return duplicates;
+}
+
+export interface GalacticSpacingIssue {
+  systemA: string;
+  systemB: string;
+  distance: number;
+  requiredDistance: number;
+}
+
+/**
+ * Validates that every pair of Star Systems maintains at least
+ * `systemA.boundaryRadius + systemB.boundaryRadius + minimumGap` separation
+ * and lies strictly inside the Andromeda Galactic Disk bounds.
+ */
+export function validateGalaxySpatialDistribution(
+  galaxy: GalaxyDefinition,
+  minimumGap = galaxy.bounds.minInterSystemGap,
+): { spacingIssues: GalacticSpacingIssue[]; outOfBoundsSystems: string[] } {
+  const spacingIssues: GalacticSpacingIssue[] = [];
+  const outOfBoundsSystems: string[] = [];
+
+  for (const sys of galaxy.systems) {
+    const r = Math.hypot(
+      sys.orbit.position.x,
+      sys.orbit.position.y,
+      sys.orbit.position.z,
+    );
+    if (r + sys.orbit.boundaryRadius > galaxy.bounds.diskRadius + 120) {
+      outOfBoundsSystems.push(sys.id);
+    }
+  }
+
+  for (let i = 0; i < galaxy.systems.length; i++) {
+    for (let j = i + 1; j < galaxy.systems.length; j++) {
+      const a = galaxy.systems[i]!;
+      const b = galaxy.systems[j]!;
+      const dist = Math.hypot(
+        a.orbit.position.x - b.orbit.position.x,
+        a.orbit.position.y - b.orbit.position.y,
+        a.orbit.position.z - b.orbit.position.z,
+      );
+      const required =
+        a.orbit.boundaryRadius + b.orbit.boundaryRadius + minimumGap;
+      if (dist < required) {
+        spacingIssues.push({
+          systemA: a.id,
+          systemB: b.id,
+          distance: Number(dist.toFixed(2)),
+          requiredDistance: Number(required.toFixed(2)),
+        });
+      }
+    }
+  }
+
+  return { spacingIssues, outOfBoundsSystems };
 }

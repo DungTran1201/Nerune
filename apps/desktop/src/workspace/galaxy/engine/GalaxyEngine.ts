@@ -2,12 +2,17 @@ import * as THREE from "three";
 import type { GalaxyDefinition } from "../domain/star-system-model.js";
 import { GalaxyCamera } from "./GalaxyCamera.js";
 import { GalaxyScene } from "./GalaxyScene.js";
+import {
+  HyperspaceController,
+  type HyperspaceFrameOutput,
+} from "./HyperspaceController.js";
 import type {
   GalaxyEngineCallbacks,
   GalaxyEngineStateSnapshot,
   GalaxyHoverTarget,
   GalaxyPerformanceStats,
   GalaxyProjectedSystemLabel,
+  GalaxyQualityLevel,
   GalaxySimulationControls,
   GalaxyViewMode,
 } from "./galaxy-types.js";
@@ -15,10 +20,11 @@ import type {
 export const MAX_GALAXY_FRAME_DELTA_SECONDS = 0.05;
 
 /**
- * Unified Agent Galaxy Three.js Engine.
+ * Unified Andromeda Agent Galaxy Three.js Engine.
  * - Single WebGLRenderer, single THREE.Scene, single PerspectiveCamera, single RAF loop.
+ * - Separates Galactic Differential Rotation clock from Local Star System orbital clock.
  * - Zero dependency on Vue or Pinia proxies.
- * - Delta-time clamped simulation clock so Pause/Resume never causes jumps.
+ * - Honest real-time telemetry (FPS, CPU Frame Time, Draw Calls, Triangles, Points, Instances).
  */
 export class GalaxyEngine {
   private readonly container: HTMLElement;
@@ -33,14 +39,35 @@ export class GalaxyEngine {
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
   private readonly tempVec = new THREE.Vector3();
+  private readonly tempCamPos = new THREE.Vector3();
 
   private rafId: number | null = null;
   private lastFrameMs = 0;
-  private simulationTime = 0;
+  private localSimulationTime = 0;
+  private galacticTime = 0;
   private disposed = false;
   private webglSupported = true;
   private suspended = false;
   private reducedMotion = false;
+
+  private readonly hyperspace = new HyperspaceController();
+  private lastHyperspaceFrame: HyperspaceFrameOutput = {
+    phase: "GALAXY_OVERVIEW",
+    environmentMode: "galaxy",
+    galaxyFade: 1,
+    nonTargetSystemsFade: 1,
+    localSpaceFade: 0,
+    localSystemReveal: 0,
+    streakSpeedNorm: 0,
+    streakIntensity: 0,
+    fovOffsetDeg: 0,
+    cameraFlightAlpha: null,
+    arrivalRebaseNow: false,
+    leaveRebaseNow: false,
+    completedNow: false,
+  };
+  private leavingSystemId: string | null = null;
+  private hyperspaceHudTimer = 0;
 
   private mode: GalaxyViewMode = "overview";
   private focusedSystemId: string | null = null;
@@ -54,12 +81,21 @@ export class GalaxyEngine {
   private controls: GalaxySimulationControls = {
     paused: false,
     speedMultiplier: 1.0,
-    showOrbits: true,
+    qualityLevel: "balanced",
+    galaxyRotationEnabled: true,
+    showSpiralArms: true,
+    showNebula: true,
+    showStarfield: true,
+    showSystemOrbits: false,
+    showPlanetOrbits: true,
     showAsteroidBelts: true,
+    showLabels: true,
   };
 
   private fpsSamples: number[] = [];
+  private cpuFrameSamples: number[] = [];
   private currentFps = 0;
+  private currentCpuFrameMs = 0;
   private lastTransitionMs = 0;
   private statsBroadcastTimer = 0;
   private hasInitialRenderStats = false;
@@ -147,6 +183,10 @@ export class GalaxyEngine {
 
     const width = Math.max(320, this.container.clientWidth || 1080);
     const height = Math.max(240, this.container.clientHeight || 680);
+    const dpr = Math.min(
+      typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
+      2,
+    );
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
@@ -155,21 +195,19 @@ export class GalaxyEngine {
       alpha: false,
       powerPreference: "high-performance",
     });
-    this.renderer.setPixelRatio(
-      Math.min(
-        typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
-        2,
-      ),
-    );
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
-    this.renderer.setClearColor(0x030610, 1);
+    this.renderer.setClearColor(0x02040b, 1);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
-    this.galaxyScene = new GalaxyScene(galaxy);
-    this.camera = new THREE.PerspectiveCamera(44, width / height, 0.4, 2400);
+    this.galaxyScene = new GalaxyScene(galaxy, this.controls.qualityLevel);
+    this.galaxyScene.setPixelRatio(dpr);
+
+    this.camera = new THREE.PerspectiveCamera(44, width / height, 2.5, 12000);
     this.cameraController = new GalaxyCamera(this.camera);
-    this.cameraController.focusOverview(this.galaxyScene.getMaxGalaxyRadius());
+    this.cameraController.setGalaxyBounds(this.galaxyScene.bounds);
+    this.cameraController.fitGalaxy(this.galaxyScene.bounds);
     this.cameraController.syncImmediate();
 
     this.syncLOD();
@@ -221,17 +259,232 @@ export class GalaxyEngine {
     this.emitState();
   }
 
+  public fitGalaxy(): void {
+    this.selectOverview();
+  }
+
+  private ensureUnrebasedForGalaxy(): void {
+    if (!this.galaxyScene || !this.cameraController) return;
+    for (const sys of this.galaxyScene.systems.values()) {
+      if (sys.isLocalRebased()) {
+        const galPos = sys.getGalacticWorldPositionAtTime(
+          this.galacticTime,
+          this.tempVec,
+        );
+        sys.setLocalRebaseActive(false, this.galacticTime);
+        this.cameraController.shiftFrameOffset(
+          { x: galPos.x, y: galPos.y, z: galPos.z },
+          false,
+        );
+      }
+    }
+  }
+
+  private applyHyperspaceFrame(out: HyperspaceFrameOutput): void {
+    this.lastHyperspaceFrame = out;
+    if (!this.galaxyScene || !this.cameraController) return;
+
+    if (out.leaveRebaseNow) {
+      const leaveId = this.leavingSystemId;
+      const leavingSys = leaveId ? this.galaxyScene.systems.get(leaveId) : null;
+      if (leavingSys && leavingSys.isLocalRebased()) {
+        const galPos = leavingSys.getGalacticWorldPositionAtTime(
+          this.galacticTime,
+          this.tempVec,
+        );
+        leavingSys.setLocalRebaseActive(false, this.galacticTime);
+        this.cameraController.shiftFrameOffset(
+          { x: galPos.x, y: galPos.y, z: galPos.z },
+          false,
+        );
+      }
+      if (this.hyperspace.getSnapshot().direction === "return") {
+        this.cameraController.beginHyperspaceReturn(
+          this.hyperspace.getSavedOverviewCamera(),
+        );
+      } else if (this.focusedSystemId) {
+        const destSys = this.galaxyScene.systems.get(this.focusedSystemId);
+        if (destSys) {
+          const destPos = destSys.getGalacticWorldPositionAtTime(
+            this.galacticTime,
+            this.tempVec,
+          );
+          this.cameraController.beginHyperspaceOutbound(
+            destPos,
+            destSys.definition.orbit.boundaryRadius,
+          );
+        }
+      }
+      this.leavingSystemId = null;
+    }
+
+    if (out.arrivalRebaseNow && this.focusedSystemId) {
+      const destSys = this.galaxyScene.systems.get(this.focusedSystemId);
+      if (destSys && !destSys.isLocalRebased()) {
+        const galPos = destSys.getGalacticWorldPositionAtTime(
+          this.galacticTime,
+          this.tempVec,
+        );
+        destSys.setLocalRebaseActive(true, this.galacticTime);
+        this.cameraController.shiftFrameOffset(
+          { x: -galPos.x, y: -galPos.y, z: -galPos.z },
+          true,
+        );
+      }
+    }
+
+    this.cameraController.applyHyperspaceMotion(
+      out.cameraFlightAlpha,
+      out.fovOffsetDeg,
+    );
+  }
+
+  public skipHyperspace(): void {
+    if (!this.hyperspace.isTransitioning()) return;
+    const out = this.hyperspace.skipToEnd();
+    this.applyHyperspaceFrame(out);
+    if (out.phase === "STAR_SYSTEM_FOCUS" && this.focusedSystemId) {
+      const sys = this.galaxyScene?.systems.get(this.focusedSystemId);
+      if (sys) {
+        if (!sys.isLocalRebased()) {
+          sys.setLocalRebaseActive(true, this.galacticTime);
+        }
+        this.cameraController?.focusSystem(
+          { x: 0, y: 0, z: 0 },
+          sys.definition.orbit.boundaryRadius,
+        );
+        this.cameraController?.syncImmediate();
+      }
+    } else if (out.phase === "GALAXY_OVERVIEW") {
+      this.focusedSystemId = null;
+      this.mode = "overview";
+      const saved = this.hyperspace.getSavedOverviewCamera();
+      if (saved && this.cameraController) {
+        this.cameraController.beginHyperspaceReturn(saved);
+        this.cameraController.applyHyperspaceMotion(1, 0);
+        this.cameraController.syncImmediate();
+      } else {
+        this.cameraController?.fitGalaxy(this.galaxyScene?.bounds);
+        this.cameraController?.syncImmediate();
+      }
+    }
+    this.leavingSystemId = null;
+    this.galaxyScene?.hyperspace.reset();
+    this.cameraController?.applyHyperspaceMotion(null, 0);
+    this.lastHyperspaceFrame = out;
+    this.syncLOD();
+    this.emitState();
+  }
+
   public selectOverview(): void {
     const start = performance.now();
+    const inLocalOrOutbound =
+      this.hyperspace.getEnvironmentMode() === "local" ||
+      (this.focusedSystemId !== null &&
+        this.mode !== "overview" &&
+        this.mode !== "arm");
+
+    if (
+      inLocalOrOutbound &&
+      this.focusedSystemId &&
+      (!this.hyperspace.isTransitioning() ||
+        this.hyperspace.getSnapshot().direction === "outbound")
+    ) {
+      const activeId = this.focusedSystemId;
+      const sys = this.galaxyScene?.systems.get(activeId);
+      if (this.hyperspace.getSnapshot().direction === "outbound") {
+        // Return cleanly from mid-flight outbound without losing position
+        this.ensureUnrebasedForGalaxy();
+        this.cameraController?.applyHyperspaceMotion(null, 0);
+      }
+      this.leavingSystemId = activeId;
+      this.mode = "overview";
+      this.focusedSystemId = null;
+      this.selectedPlanetId = null;
+      this.selectedSatelliteId = null;
+      this.selectedAsteroidResourceId = null;
+      this.selectedAsteroidBeltType = null;
+      this.hoveredTarget = null;
+      this.hyperspace.startReturn({
+        currentSystemId: activeId,
+        currentSystemName: sys?.definition.name ?? activeId,
+        currentAgentName: sys?.definition.star.profile.name ?? "",
+        reducedMotion: this.reducedMotion,
+      });
+      this.applyHyperspaceFrame(this.hyperspace.step(0));
+      this.syncLOD();
+      this.lastTransitionMs = Number((performance.now() - start).toFixed(2));
+      this.emitState();
+      return;
+    }
+
+    this.ensureUnrebasedForGalaxy();
+    this.hyperspace.setSteadyState("GALAXY_OVERVIEW", null);
+    this.galaxyScene?.hyperspace.reset();
+    this.cameraController?.applyHyperspaceMotion(null, 0);
+    this.leavingSystemId = null;
     this.mode = "overview";
     this.focusedSystemId = null;
     this.selectedPlanetId = null;
     this.selectedSatelliteId = null;
     this.selectedAsteroidResourceId = null;
     this.selectedAsteroidBeltType = null;
-    this.cameraController?.focusOverview(
-      this.galaxyScene?.getMaxGalaxyRadius() ?? 460,
+    this.cameraController?.fitGalaxy(this.galaxyScene?.bounds);
+    this.lastHyperspaceFrame = {
+      phase: "GALAXY_OVERVIEW",
+      environmentMode: "galaxy",
+      galaxyFade: 1,
+      nonTargetSystemsFade: 1,
+      localSpaceFade: 0,
+      localSystemReveal: 0,
+      streakSpeedNorm: 0,
+      streakIntensity: 0,
+      fovOffsetDeg: 0,
+      cameraFlightAlpha: null,
+      arrivalRebaseNow: false,
+      leaveRebaseNow: false,
+      completedNow: false,
+    };
+    this.syncLOD();
+    this.lastTransitionMs = Number((performance.now() - start).toFixed(2));
+    this.emitState();
+  }
+
+  public selectArmView(systemId: string): void {
+    const sys = this.galaxyScene?.systems.get(systemId);
+    if (!sys) return;
+    const start = performance.now();
+    this.ensureUnrebasedForGalaxy();
+    this.galaxyScene?.hyperspace.reset();
+    this.cameraController?.applyHyperspaceMotion(null, 0);
+    this.hyperspace.setSteadyState("GALAXY_ARM_VIEW", systemId);
+    this.leavingSystemId = null;
+    this.mode = "arm";
+    this.focusedSystemId = systemId;
+    this.selectedPlanetId = null;
+    this.selectedSatelliteId = null;
+    this.selectedAsteroidResourceId = null;
+    this.selectedAsteroidBeltType = null;
+    const pos = sys.getGalacticWorldPositionAtTime(
+      this.galacticTime,
+      this.tempVec,
     );
+    this.cameraController?.focusArm(pos, 520);
+    this.lastHyperspaceFrame = {
+      phase: "GALAXY_ARM_VIEW",
+      environmentMode: "galaxy",
+      galaxyFade: 1,
+      nonTargetSystemsFade: 1,
+      localSpaceFade: 0,
+      localSystemReveal: 0,
+      streakSpeedNorm: 0,
+      streakIntensity: 0,
+      fovOffsetDeg: 0,
+      cameraFlightAlpha: null,
+      arrivalRebaseNow: false,
+      leaveRebaseNow: false,
+      completedNow: false,
+    };
     this.syncLOD();
     this.lastTransitionMs = Number((performance.now() - start).toFixed(2));
     this.emitState();
@@ -241,16 +494,86 @@ export class GalaxyEngine {
     const sys = this.galaxyScene?.systems.get(systemId);
     if (!sys) return;
     const start = performance.now();
+
+    // If already isolated inside this exact Star System, refocus without re-triggering hyperspace
+    if (
+      this.hyperspace.getEnvironmentMode() === "local" &&
+      !this.hyperspace.isTransitioning() &&
+      this.focusedSystemId === systemId
+    ) {
+      this.mode = "system";
+      this.selectedPlanetId = null;
+      this.selectedSatelliteId = null;
+      this.selectedAsteroidResourceId = null;
+      this.selectedAsteroidBeltType = null;
+      const pos = sys.getSystemWorldPosition(this.tempVec);
+      this.cameraController?.focusSystem(
+        pos,
+        sys.definition.orbit.boundaryRadius,
+      );
+      this.syncLOD();
+      this.lastTransitionMs = Number((performance.now() - start).toFixed(2));
+      this.emitState();
+      return;
+    }
+
+    if (
+      this.hyperspace.isTransitioning() &&
+      this.hyperspace.getSnapshot().targetSystemId === systemId &&
+      this.hyperspace.getSnapshot().direction === "outbound"
+    ) {
+      return;
+    }
+
+    const fromLocalSystem =
+      this.hyperspace.getEnvironmentMode() === "local" &&
+      this.focusedSystemId !== null &&
+      this.focusedSystemId !== systemId;
+
+    const overviewSnapshot =
+      !fromLocalSystem && this.cameraController
+        ? this.cameraController.captureSnapshot(
+            this.mode === "arm",
+            this.focusedSystemId,
+          )
+        : undefined;
+
+    if (fromLocalSystem) {
+      this.leavingSystemId = this.focusedSystemId;
+    } else {
+      this.ensureUnrebasedForGalaxy();
+      this.leavingSystemId = null;
+    }
+
     this.mode = "system";
     this.focusedSystemId = systemId;
     this.selectedPlanetId = null;
     this.selectedSatelliteId = null;
     this.selectedAsteroidResourceId = null;
     this.selectedAsteroidBeltType = null;
-    this.cameraController?.focusSystem(
-      sys.definition.orbit.position,
-      sys.definition.orbit.boundaryRadius,
-    );
+    this.hoveredTarget = null;
+
+    this.hyperspace.startOutbound({
+      targetSystemId: systemId,
+      targetSystemName: sys.definition.name,
+      targetAgentName: sys.definition.star.profile.name,
+      fromLocalSystem,
+      reducedMotion: this.reducedMotion,
+      overviewSnapshot,
+    });
+
+    if (!fromLocalSystem) {
+      const destPos = sys.getGalacticWorldPositionAtTime(
+        this.galacticTime,
+        this.tempVec,
+      );
+      this.cameraController?.beginHyperspaceOutbound(
+        destPos,
+        sys.definition.orbit.boundaryRadius,
+      );
+    }
+
+    this.applyHyperspaceFrame(this.hyperspace.step(0));
     this.syncLOD();
     this.lastTransitionMs = Number((performance.now() - start).toFixed(2));
     this.emitState();
@@ -259,6 +582,13 @@ export class GalaxyEngine {
   public selectStar(systemId: string): void {
     const sys = this.galaxyScene?.systems.get(systemId);
     if (!sys) return;
+    if (
+      this.hyperspace.getEnvironmentMode() !== "local" ||
+      this.focusedSystemId !== systemId
+    ) {
+      this.selectSystem(systemId);
+      return;
+    }
     const start = performance.now();
     this.mode = "system";
     this.focusedSystemId = systemId;
@@ -288,11 +618,12 @@ export class GalaxyEngine {
     this.selectedSatelliteId = null;
     this.selectedAsteroidResourceId = null;
     this.selectedAsteroidBeltType = null;
+    this.syncLOD();
+    this.galaxyScene?.update(this.galacticTime, this.localSimulationTime);
     const worldPos = sys.getPlanetWorldPosition(planetId, this.tempVec);
     if (worldPos) {
       this.cameraController?.focusPlanet(worldPos, planet.definition.radius);
     }
-    this.syncLOD();
     this.lastTransitionMs = Number((performance.now() - start).toFixed(2));
     this.emitState();
   }
@@ -311,11 +642,12 @@ export class GalaxyEngine {
     this.selectedSatelliteId = satelliteId;
     this.selectedAsteroidResourceId = null;
     this.selectedAsteroidBeltType = null;
+    this.syncLOD();
+    this.galaxyScene?.update(this.galacticTime, this.localSimulationTime);
     const worldPos = sys.getSatelliteWorldPosition(satelliteId, this.tempVec);
     if (worldPos) {
       this.cameraController?.focusResource(worldPos, 0.55);
     }
-    this.syncLOD();
     this.lastTransitionMs = Number((performance.now() - start).toFixed(2));
     this.emitState();
   }
@@ -334,13 +666,14 @@ export class GalaxyEngine {
     this.selectedSatelliteId = null;
     this.selectedAsteroidResourceId = resourceId;
     this.selectedAsteroidBeltType = beltType;
+    this.syncLOD();
+    this.galaxyScene?.update(this.galacticTime, this.localSimulationTime);
     const belt = beltType === "skills" ? sys.skillBelt : sys.ruleBelt;
     const ast = belt.getAsteroidByResourceId(resourceId);
     const worldPos = belt.getAsteroidWorldPosition(resourceId, this.tempVec);
     if (worldPos) {
       this.cameraController?.focusResource(worldPos, ast?.size ?? 0.45);
     }
-    this.syncLOD();
     this.lastTransitionMs = Number((performance.now() - start).toFixed(2));
     this.emitState();
   }
@@ -362,8 +695,37 @@ export class GalaxyEngine {
     this.emitState();
   }
 
-  public setShowOrbits(showOrbits: boolean): void {
-    this.controls = { ...this.controls, showOrbits };
+  public setGalaxyRotationEnabled(enabled: boolean): void {
+    this.controls = { ...this.controls, galaxyRotationEnabled: enabled };
+    this.emitState();
+  }
+
+  public setShowSpiralArms(showSpiralArms: boolean): void {
+    this.controls = { ...this.controls, showSpiralArms };
+    this.syncLOD();
+    this.emitState();
+  }
+
+  public setShowNebula(showNebula: boolean): void {
+    this.controls = { ...this.controls, showNebula };
+    this.syncLOD();
+    this.emitState();
+  }
+
+  public setShowStarfield(showStarfield: boolean): void {
+    this.controls = { ...this.controls, showStarfield };
+    this.syncLOD();
+    this.emitState();
+  }
+
+  public setShowSystemOrbits(showSystemOrbits: boolean): void {
+    this.controls = { ...this.controls, showSystemOrbits };
+    this.syncLOD();
+    this.emitState();
+  }
+
+  public setShowOrbits(showPlanetOrbits: boolean): void {
+    this.controls = { ...this.controls, showPlanetOrbits };
     this.syncLOD();
     this.emitState();
   }
@@ -374,10 +736,31 @@ export class GalaxyEngine {
     this.emitState();
   }
 
+  public setQualityLevel(qualityLevel: GalaxyQualityLevel): void {
+    if (this.controls.qualityLevel === qualityLevel) return;
+    this.controls = { ...this.controls, qualityLevel };
+    this.galaxyScene?.setQualityLevel(qualityLevel);
+    this.syncLOD();
+    this.emitState();
+  }
+
+  public setShowLabels(showLabels: boolean): void {
+    this.controls = { ...this.controls, showLabels };
+    this.emitProjectedLabels();
+    this.emitState();
+  }
+
   public resetSimulation(): void {
-    this.simulationTime = 0;
-    this.controls = { ...this.controls, paused: false, speedMultiplier: 1.0 };
-    this.galaxyScene?.update(0, 0, 0);
+    this.localSimulationTime = 0;
+    this.galacticTime = 0;
+    this.controls = {
+      ...this.controls,
+      paused: false,
+      speedMultiplier: 1.0,
+      galaxyRotationEnabled: true,
+    };
+    this.galaxyScene?.update(0, 0);
+    this.galaxyScene?.syncFocusedLight(this.mode, this.focusedSystemId);
     this.emitState();
   }
 
@@ -389,23 +772,37 @@ export class GalaxyEngine {
     this.cameraController?.resetView(boundary);
   }
 
+  private getLodTierLabel(): string {
+    if (this.mode === "overview") return "LOD 0 · Overview";
+    if (this.mode === "arm") return "LOD 1 · Galactic Arm";
+    if (this.mode === "system") return "LOD 2 · Star System";
+    return "LOD 3 · Resource";
+  }
+
   public getPerformanceStats(): GalaxyPerformanceStats {
     const info = this.renderer?.info;
     return {
       fps: this.currentFps,
+      cpuFrameMs: this.currentCpuFrameMs,
       drawCalls: info?.render.calls ?? 0,
       triangles: info?.render.triangles ?? 0,
+      pointsCount: this.galaxyScene?.getVisiblePointCount() ?? 0,
+      instanceCount: this.galaxyScene?.getTotalAsteroidInstances() ?? 0,
       geometries: info?.memory.geometries ?? 0,
       textures: info?.memory.textures ?? 0,
       activeLights: this.galaxyScene?.lighting.getActiveLightCount() ?? 0,
       systemCount: this.galaxyScene?.systems.size ?? 0,
+      lodTierLabel: this.getLodTierLabel(),
       lastTransitionMs: this.lastTransitionMs,
+      gpuTelemetryStatus: "Unavailable (WebGL Renderer Only)",
     };
   }
 
   public getStateSnapshot(): GalaxyEngineStateSnapshot {
     return {
       mode: this.mode,
+      environmentMode: this.hyperspace.getEnvironmentMode(),
+      hyperspace: this.hyperspace.getSnapshot(),
       focusedSystemId: this.focusedSystemId,
       selectedPlanetId: this.selectedPlanetId,
       selectedSatelliteId: this.selectedSatelliteId,
@@ -425,9 +822,26 @@ export class GalaxyEngine {
   }
 
   private syncLOD(): void {
+    const frame = this.lastHyperspaceFrame;
+    const displaySystemId =
+      frame.phase === "SYSTEM_FADE_OUT" && this.leavingSystemId
+        ? this.leavingSystemId
+        : this.focusedSystemId;
+
     this.galaxyScene?.applyLODAndFocus({
       mode: this.mode,
-      focusedSystemId: this.focusedSystemId,
+      environmentMode: frame.environmentMode,
+      galaxyFade: frame.galaxyFade,
+      nonTargetSystemsFade: frame.nonTargetSystemsFade,
+      localSpaceFade: frame.localSpaceFade,
+      localSystemReveal:
+        frame.phase === "SYSTEM_FADE_OUT" ||
+        frame.phase === "LOCAL_ENVIRONMENT_REVEAL" ||
+        frame.phase === "SYSTEM_ARRIVAL" ||
+        frame.environmentMode === "hyperspace"
+          ? frame.localSystemReveal
+          : 1,
+      focusedSystemId: displaySystemId,
       selectedPlanetId: this.selectedPlanetId,
       selectedSatelliteId: this.selectedSatelliteId,
       selectedAsteroidResourceId: this.selectedAsteroidResourceId,
@@ -472,6 +886,7 @@ export class GalaxyEngine {
       return;
     }
 
+    const cpuStart = performance.now();
     const clampedDt = Number.isFinite(rawDt)
       ? Math.max(0, Math.min(MAX_GALAXY_FRAME_DELTA_SECONDS, rawDt))
       : 0;
@@ -490,14 +905,41 @@ export class GalaxyEngine {
         ? 0
         : (this.reducedMotion ? 0.15 : 1.0) * this.controls.speedMultiplier;
 
-    const simDt = clampedDt * motionScale;
-    this.simulationTime += simDt;
+    const localDt = clampedDt * motionScale;
+    this.localSimulationTime += localDt;
+    if (
+      this.controls.galaxyRotationEnabled &&
+      !this.hyperspace.isTransitioning()
+    ) {
+      this.galacticTime += localDt;
+    }
 
-    this.galaxyScene.update(this.simulationTime, clampedDt, motionScale);
+    const prevPhase = this.lastHyperspaceFrame.phase;
+    const wasTransitioning = this.hyperspace.isTransitioning();
+    const hsFrame = this.hyperspace.step(clampedDt);
+    this.applyHyperspaceFrame(hsFrame);
+    if (wasTransitioning || hsFrame.completedNow) {
+      this.syncLOD();
+    }
+
+    this.galaxyScene.update(this.galacticTime, this.localSimulationTime);
+
+    const activeLightSystemId =
+      hsFrame.phase === "SYSTEM_FADE_OUT" && this.leavingSystemId
+        ? this.leavingSystemId
+        : this.focusedSystemId;
+    this.galaxyScene.syncFocusedLight(
+      hsFrame.environmentMode === "local" ? this.mode : "overview",
+      activeLightSystemId,
+    );
     this.galaxyScene.scene.updateMatrixWorld();
 
-    // Update Follow Camera target when tracking moving bodies
-    if (this.focusedSystemId) {
+    // Update Follow Camera target from live moving anchor / Planet / Resource (except while driving hyperspace curve)
+    if (
+      hsFrame.cameraFlightAlpha === null &&
+      this.focusedSystemId &&
+      hsFrame.phase !== "SYSTEM_FADE_OUT"
+    ) {
       const sys = this.galaxyScene.systems.get(this.focusedSystemId);
       if (sys) {
         if (this.selectedSatelliteId) {
@@ -526,21 +968,52 @@ export class GalaxyEngine {
           );
           if (aPos) this.cameraController.setTrackingPosition(aPos);
         } else {
-          this.cameraController.setTrackingPosition(
-            sys.definition.orbit.position,
-          );
+          const sysPos = sys.getSystemWorldPosition(this.tempVec);
+          this.cameraController.setTrackingPosition(sysPos);
         }
       }
     }
 
     this.cameraController.update(clampedDt);
+
+    if (hsFrame.streakIntensity > 0.005) {
+      const travelDir = this.cameraController.getTravelDirection(this.tempVec);
+      this.galaxyScene.hyperspace.update({
+        cameraPos: this.camera.position,
+        travelDir,
+        speedNormalized: hsFrame.streakSpeedNorm,
+        intensity: hsFrame.streakIntensity,
+        dt: clampedDt,
+      });
+    } else {
+      this.galaxyScene.hyperspace.reset();
+    }
+
     this.renderer.render(this.galaxyScene.scene, this.camera);
+
+    const cpuEnd = performance.now();
+    this.cpuFrameSamples.push(cpuEnd - cpuStart);
+    if (this.cpuFrameSamples.length > 24) this.cpuFrameSamples.shift();
+    this.currentCpuFrameMs = Number(
+      (
+        this.cpuFrameSamples.reduce((a, b) => a + b, 0) /
+        this.cpuFrameSamples.length
+      ).toFixed(2),
+    );
 
     this.emitProjectedLabels();
 
+    this.hyperspaceHudTimer += clampedDt;
     this.statsBroadcastTimer += clampedDt;
-    if (!this.hasInitialRenderStats || this.statsBroadcastTimer >= 0.75) {
+    if (
+      !this.hasInitialRenderStats ||
+      hsFrame.phase !== prevPhase ||
+      hsFrame.completedNow ||
+      (this.hyperspace.isTransitioning() && this.hyperspaceHudTimer >= 0.05) ||
+      this.statsBroadcastTimer >= 0.75
+    ) {
       this.hasInitialRenderStats = true;
+      this.hyperspaceHudTimer = 0;
       this.statsBroadcastTimer = 0;
       this.emitState();
     }
@@ -550,26 +1023,50 @@ export class GalaxyEngine {
     if (!this.callbacks.onLabelsUpdate || !this.camera || !this.galaxyScene) {
       return;
     }
+    if (
+      !this.controls.showLabels ||
+      this.lastHyperspaceFrame.environmentMode !== "galaxy" ||
+      this.lastHyperspaceFrame.galaxyFade < 0.25
+    ) {
+      this.callbacks.onLabelsUpdate([]);
+      return;
+    }
+
     const width = this.canvas.clientWidth || 1080;
     const height = this.canvas.clientHeight || 680;
-    const labels: GalaxyProjectedSystemLabel[] = [];
+    this.tempCamPos.copy(this.camera.position);
 
+    const candidates: GalaxyProjectedSystemLabel[] = [];
     for (const sys of this.galaxyScene.systems.values()) {
-      this.tempVec.set(
-        sys.definition.orbit.position.x,
-        sys.definition.orbit.position.y + sys.definition.star.radius + 3.5,
-        sys.definition.orbit.position.z,
-      );
-      this.tempVec.project(this.camera);
-      const visible =
-        this.tempVec.z >= -1 &&
-        this.tempVec.z <= 1 &&
-        this.tempVec.x >= -1.05 &&
-        this.tempVec.x <= 1.05 &&
-        this.tempVec.y >= -1.05 &&
-        this.tempVec.y <= 1.05;
+      const worldPos = sys.getSystemWorldPosition(this.tempVec);
+      const dist = worldPos.distanceTo(this.tempCamPos);
+      const yOffset = sys.definition.star.radius + Math.min(24, dist * 0.012);
+      worldPos.y += yOffset;
+      worldPos.project(this.camera);
 
-      labels.push({
+      const inFrustum =
+        worldPos.z >= -1 &&
+        worldPos.z <= 1 &&
+        worldPos.x >= -0.98 &&
+        worldPos.x <= 0.98 &&
+        worldPos.y >= -0.95 &&
+        worldPos.y <= 0.95;
+
+      const isFocused = this.focusedSystemId === sys.definition.id;
+      const isHovered =
+        this.hoveredTarget?.systemId === sys.definition.id &&
+        this.hoveredTarget.kind === "star";
+
+      const lx = Math.round((worldPos.x + 1) * 0.5 * width);
+      const ly = Math.round((-worldPos.y + 1) * 0.5 * height);
+      const insideViewport =
+        inFrustum &&
+        lx >= 82 &&
+        lx <= width - 82 &&
+        ly >= 86 &&
+        ly <= height - 74;
+
+      candidates.push({
         systemId: sys.definition.id,
         name: sys.definition.name,
         agentName: sys.definition.star.profile.name,
@@ -582,14 +1079,46 @@ export class GalaxyEngine {
         ),
         skillCount: sys.definition.skillBelt.items.length,
         ruleCount: sys.definition.ruleBelt.items.length,
-        x: Math.round((this.tempVec.x + 1) * 0.5 * width),
-        y: Math.round((-this.tempVec.y + 1) * 0.5 * height),
-        visible,
-        isFocused: this.focusedSystemId === sys.definition.id,
-        isHovered:
-          this.hoveredTarget?.systemId === sys.definition.id &&
-          this.hoveredTarget.kind === "star",
+        x: lx,
+        y: ly,
+        distanceToCamera: dist,
+        visible: insideViewport,
+        isFocused,
+        isHovered,
       });
+    }
+
+    // Priority sort: focused -> hovered -> closest to camera, then suppress screen overlaps
+    candidates.sort((a, b) => {
+      if (a.isFocused !== b.isFocused) return a.isFocused ? -1 : 1;
+      if (a.isHovered !== b.isHovered) return a.isHovered ? -1 : 1;
+      return a.distanceToCamera - b.distanceToCamera;
+    });
+
+    const placedBoxes: Array<{ x: number; y: number }> = [];
+    const labels: GalaxyProjectedSystemLabel[] = [];
+
+    for (const lbl of candidates) {
+      if (!lbl.visible) continue;
+      // Hide distant unlabeled stars unless hovered/focused when camera is zoomed in
+      const maxVisibleDist = this.mode === "overview" ? 3600 : 1400;
+      if (
+        !lbl.isFocused &&
+        !lbl.isHovered &&
+        lbl.distanceToCamera > maxVisibleDist
+      ) {
+        continue;
+      }
+      const overlaps =
+        !lbl.isFocused &&
+        !lbl.isHovered &&
+        placedBoxes.some(
+          (b) => Math.abs(b.x - lbl.x) < 126 && Math.abs(b.y - lbl.y) < 42,
+        );
+      if (overlaps) continue;
+
+      placedBoxes.push({ x: lbl.x, y: lbl.y });
+      labels.push(lbl);
     }
 
     this.callbacks.onLabelsUpdate(labels);
@@ -611,7 +1140,6 @@ export class GalaxyEngine {
     const hits = this.raycaster.intersectObjects(targets, false);
     if (hits.length === 0) return null;
 
-    // Prioritize focused resources (satellites/asteroids) over broad planet/star spheres when close
     const sorted = [...hits].sort((a, b) => {
       const ak = a.object.userData?.kind;
       const bk = b.object.userData?.kind;
@@ -673,6 +1201,10 @@ export class GalaxyEngine {
   }
 
   private onPointerMove(e: PointerEvent): void {
+    if (this.lastHyperspaceFrame.cameraFlightAlpha !== null) {
+      this.canvas.style.cursor = "wait";
+      return;
+    }
     if (this.pointerDownPos && this.lastPointerPos) {
       const dist = Math.hypot(
         e.clientX - this.pointerDownPos.x,
@@ -720,7 +1252,7 @@ export class GalaxyEngine {
     this.lastPointerPos = null;
     this.isDraggingCamera = false;
 
-    if (wasDragging || !down || e.button !== 0) {
+    if (wasDragging || !down || e.button !== 0 || this.hyperspace.isLocked()) {
       this.canvas.style.cursor = this.hoveredTarget ? "pointer" : "grab";
       return;
     }
@@ -731,6 +1263,7 @@ export class GalaxyEngine {
     if (picked.kind === "star") {
       if (
         this.mode === "overview" ||
+        this.mode === "arm" ||
         this.focusedSystemId !== picked.systemId
       ) {
         this.selectSystem(picked.systemId);
@@ -774,6 +1307,7 @@ export class GalaxyEngine {
 
   private onWheel(e: WheelEvent): void {
     e.preventDefault();
+    if (this.lastHyperspaceFrame.cameraFlightAlpha !== null) return;
     this.cameraController?.applyZoomDelta(e.deltaY);
   }
 
