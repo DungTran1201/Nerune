@@ -58,24 +58,19 @@ describe("Desktop Companion Workspace UI Navigation & Interaction", () => {
     expect(store.state.stageStatus.stageVisible).toBe(false);
   });
 
-  it("navigates to Skills, Rules, Tools, Connections, and Memory views", async () => {
+  it("navigates to unified Agent Galaxy, Connections, and Memory views", async () => {
     const wrapper = mount(App);
     const store = useAppStore();
 
-    // Skills
-    await wrapper.find("#nav-tab-skills").trigger("click");
-    expect(store.state.currentTab).toBe("skills");
-    expect(wrapper.text()).toContain("Skills Library");
+    // Agent Galaxy unifies Agents, Skills, Rules, and Tools into one menu item
+    expect(wrapper.find("#nav-tab-agents").exists()).toBe(false);
+    expect(wrapper.find("#nav-tab-skills").exists()).toBe(false);
+    expect(wrapper.find("#nav-tab-rules").exists()).toBe(false);
+    expect(wrapper.find("#nav-tab-tools").exists()).toBe(false);
 
-    // Rules
-    await wrapper.find("#nav-tab-rules").trigger("click");
-    expect(store.state.currentTab).toBe("rules");
-    expect(wrapper.text()).toContain("Operational Rules & Constraints");
-
-    // Tools (Solaris 3D Tool Library)
-    await wrapper.find("#nav-tab-tools").trigger("click");
-    expect(store.state.currentTab).toBe("tools");
-    expect(wrapper.text()).toContain("SOLARIS");
+    await wrapper.find("#nav-tab-galaxy").trigger("click");
+    expect(store.state.currentTab).toBe("galaxy");
+    expect(wrapper.text()).toContain("Agent Galaxy");
 
     // Model Manager (connections tab)
     await wrapper.find("#nav-tab-connections").trigger("click");

@@ -90,6 +90,7 @@ import {
 
 export type NavigationTab =
   | "chat"
+  | "galaxy"
   | "agents"
   | "skills"
   | "rules"
