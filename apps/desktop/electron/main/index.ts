@@ -1729,7 +1729,12 @@ function registerIpcHandlers(): void {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refreshToken }),
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
+          await fs.unlink(credPath).catch(() => {});
+        }
+        return null;
+      }
       const data = await res.json();
       if (data.refreshToken) {
         const newEnc = await safeStorage.encryptStringAsync(data.refreshToken);
@@ -1740,7 +1745,12 @@ function registerIpcHandlers(): void {
           Authorization: `Bearer ${data.accessToken || data.refreshToken}`,
         },
       });
-      if (!meRes.ok) return null;
+      if (!meRes.ok) {
+        if (meRes.status === 401 || meRes.status === 403) {
+          await fs.unlink(credPath).catch(() => {});
+        }
+        return null;
+      }
       const meData = await meRes.json();
       return {
         user: meData.user || meData,
