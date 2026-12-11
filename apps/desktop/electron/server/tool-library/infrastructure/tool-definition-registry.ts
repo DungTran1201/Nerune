@@ -5,16 +5,22 @@ import type {
 } from "@vrm/platform-contracts";
 import type { DirectoryGrantReader } from "../security/directory-grant-service.js";
 import type { AutonomousMemoryEngine } from "../../memory/engine/index.js";
+import type { InternetSearchService } from "../network/internet-search.service.js";
+import type { ManagedBrowserService } from "../browser/managed-browser.service.js";
 import { SOLARIS_SYSTEM_CATEGORIES } from "../catalog/categories.js";
 import { SOLARIS_SYSTEM_TOOLS } from "../catalog/system/system-tools.js";
 import { SOLARIS_FILESYSTEM_TOOLS } from "../catalog/filesystem/filesystem-tools.js";
 import { SOLARIS_MEMORY_TOOLS } from "../catalog/memory/memory-tools.js";
+import { SOLARIS_INTERNET_TOOLS } from "../catalog/internet/internet-tools.js";
+import { SOLARIS_BROWSER_TOOLS } from "../catalog/browser/browser-tools.js";
 
 export interface SolarisToolHandlerContext {
   userId: string;
   tool: SolarisToolDefinition;
   grantReader: DirectoryGrantReader;
   autonomousMemory?: AutonomousMemoryEngine;
+  internetSearch?: InternetSearchService;
+  managedBrowser?: ManagedBrowserService;
   agentId?: string;
   conversationId?: string;
   confirmed?: boolean;
@@ -46,6 +52,8 @@ export class ToolDefinitionRegistry {
       ...SOLARIS_SYSTEM_TOOLS,
       ...SOLARIS_FILESYSTEM_TOOLS,
       ...SOLARIS_MEMORY_TOOLS,
+      ...SOLARIS_INTERNET_TOOLS,
+      ...SOLARIS_BROWSER_TOOLS,
     ]) {
       this.tools.set(reg.definition.id, reg);
     }

@@ -59,6 +59,12 @@ import { AgentSolarisBridgeService } from "./tool-library/application/agent-sola
 import { ToolCatalogService } from "./tool-library/application/tool-catalog.service.js";
 import { ToolConfigurationService } from "./tool-library/application/tool-configuration.service.js";
 import { ToolTestService } from "./tool-library/application/tool-test.service.js";
+import { InternetSearchService } from "./tool-library/network/internet-search.service.js";
+import { SafeHttpClient } from "./tool-library/network/safe-http-client.js";
+import {
+  ManagedBrowserService,
+  type ManagedBrowserBackend,
+} from "./tool-library/browser/managed-browser.service.js";
 import { ToolDefinitionRegistry } from "./tool-library/infrastructure/tool-definition-registry.js";
 import { ToolLibraryRepository } from "./tool-library/infrastructure/tool-library-repository.js";
 import {
@@ -89,6 +95,9 @@ export interface ServerOptions {
   localModelManager?: LocalModelManagerService;
   localResourceMonitor?: LocalResourceMonitorService;
   visionModelManager?: VisionModelManagerService;
+  internetSearchService?: InternetSearchService;
+  managedBrowserService?: ManagedBrowserService;
+  managedBrowserBackend?: ManagedBrowserBackend;
 }
 
 class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
@@ -313,12 +322,20 @@ export function createManagedServer(
     toolLibraryRepository,
     toolLibraryGrantReader,
   );
+  const safeHttpClient = new SafeHttpClient();
+  const internetSearchService =
+    options.internetSearchService || new InternetSearchService(safeHttpClient);
+  const managedBrowserService =
+    options.managedBrowserService ||
+    new ManagedBrowserService(safeHttpClient, options.managedBrowserBackend);
   const toolLibraryTestService = new ToolTestService(
     toolLibraryRegistry,
     toolLibraryConfigService,
     toolLibraryRepository,
     toolLibraryGrantReader,
     autonomousMemory,
+    internetSearchService,
+    managedBrowserService,
   );
   const agentSolarisBridge = new AgentSolarisBridgeService(
     companionRepo,
@@ -728,6 +745,7 @@ export function createManagedServer(
   server.requestTimeout = 610_000;
 
   server.on("close", () => {
+    void managedBrowserService.dispose();
     void codeSandbox.dispose();
     void autonomousMemory.stop();
     void runtimeLifecycle.shutdown();
@@ -739,6 +757,7 @@ export function createManagedServer(
     companionRepo,
     adminToken,
     dispose: async () => {
+      await managedBrowserService.dispose();
       await codeSandbox.dispose();
       await autonomousMemory.stop();
       await runtimeLifecycle.shutdown();

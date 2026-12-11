@@ -41,6 +41,8 @@ const categoryStats = computed(() => {
 function mapSolarisCategoryName(categoryId: string): string {
   if (categoryId === "filesystem") return "filesystem";
   if (categoryId === "memory") return "memory & knowledge";
+  if (categoryId === "internet") return "internet";
+  if (categoryId === "browser") return "browser";
   return "system";
 }
 

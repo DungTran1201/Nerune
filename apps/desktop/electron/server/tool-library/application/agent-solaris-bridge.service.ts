@@ -26,6 +26,10 @@ function mapCategoryLabel(
       return "Filesystem";
     case "memory":
       return "Memory & Knowledge";
+    case "internet":
+      return "Internet";
+    case "browser":
+      return "Browser";
     case "system":
     default:
       return "System";
@@ -73,9 +77,14 @@ function mapToolErrorCode(code: string | undefined): ToolErrorCode {
     case "memory_policy_disabled":
     case "memory_learning_disabled":
     case "source_forget_disabled":
-      return "permission_denied";
+    case "ssrf_blocked":
+    case "sensitive_field_blocked":
     case "symlink_escape":
       return "permission_denied";
+    case "network_timeout":
+      return "execution_timeout";
+    case "invalid_url":
+      return "invalid_arguments";
     default:
       return "execution_failed";
   }

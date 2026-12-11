@@ -106,6 +106,10 @@ function mapSolarisCategoryToGalaxy(
       return "Filesystem";
     case "memory":
       return "Memory & Knowledge";
+    case "internet":
+      return "Internet";
+    case "browser":
+      return "Browser";
     case "system":
     default:
       return "System";

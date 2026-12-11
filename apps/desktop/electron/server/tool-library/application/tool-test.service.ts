@@ -4,6 +4,8 @@ import type {
   SolarisToolTestResult,
 } from "@vrm/platform-contracts";
 import type { AutonomousMemoryEngine } from "../../memory/engine/index.js";
+import type { InternetSearchService } from "../network/internet-search.service.js";
+import type { ManagedBrowserService } from "../browser/managed-browser.service.js";
 import type { DirectoryGrantReader } from "../security/directory-grant-service.js";
 import { ToolLibrarySecurityError } from "../security/file-access-policy.js";
 import type { ToolDefinitionRegistry } from "../infrastructure/tool-definition-registry.js";
@@ -11,6 +13,7 @@ import type { ToolLibraryRepository } from "../infrastructure/tool-library-repos
 import type { ToolConfigurationService } from "./tool-configuration.service.js";
 
 const DEFAULT_EXEC_TIMEOUT_MS = 5000;
+const NETWORK_EXEC_TIMEOUT_MS = 16000;
 const MAX_OUTPUT_BYTES = 128 * 1024;
 
 export interface SolarisToolExecutionExtras {
@@ -26,6 +29,8 @@ export class ToolTestService {
     private readonly repository: ToolLibraryRepository,
     private readonly grantReader: DirectoryGrantReader,
     private readonly autonomousMemory?: AutonomousMemoryEngine,
+    private readonly internetSearch?: InternetSearchService,
+    private readonly managedBrowser?: ManagedBrowserService,
   ) {}
 
   public async executeTest(
@@ -68,11 +73,22 @@ export class ToolTestService {
           tool: reg.definition,
           grantReader: this.grantReader,
           autonomousMemory: this.autonomousMemory,
+          internetSearch: this.internetSearch,
+          managedBrowser: this.managedBrowser,
           agentId: extras?.agentId,
           conversationId: extras?.conversationId,
           confirmed: extras?.confirmed,
         }),
       );
+
+      const execTimeoutMs =
+        reg.definition.categoryId === "internet" ||
+        reg.definition.categoryId === "browser"
+          ? Math.max(
+              NETWORK_EXEC_TIMEOUT_MS,
+              (Number(config.values.timeoutMs ?? 0) || 0) + 1500,
+            )
+          : DEFAULT_EXEC_TIMEOUT_MS;
 
       let timer: ReturnType<typeof setTimeout> | null = null;
       const timeoutPromise = new Promise<never>((_, reject) => {
@@ -80,11 +96,11 @@ export class ToolTestService {
           reject(
             new ToolLibrarySecurityError(
               "execution_timeout",
-              `Tool execution timed out after ${DEFAULT_EXEC_TIMEOUT_MS}ms.`,
+              `Tool execution timed out after ${execTimeoutMs}ms.`,
               504,
             ),
           );
-        }, DEFAULT_EXEC_TIMEOUT_MS);
+        }, execTimeoutMs);
       });
 
       const output = await Promise.race([
@@ -311,9 +327,13 @@ export class ToolTestService {
   ): Record<string, unknown> {
     const summary: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(output)) {
-      // Never persist full file contents or memory capsules in SQLite test run history
+      // Never persist full file contents, web prose, or typed inputs in SQLite test run history
       if (
-        (key === "content" || key === "capsuleText") &&
+        (key === "content" ||
+          key === "capsuleText" ||
+          key === "mainText" ||
+          key === "textPreview" ||
+          key === "text") &&
         typeof val === "string"
       ) {
         summary[`${key}PreviewChars`] = val.length;

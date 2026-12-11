@@ -2,6 +2,8 @@ import type {
   SolarisCategoryDefinition,
   SolarisToolDefinition,
 } from "@vrm/platform-contracts";
+import { SOLARIS_INTERNET_TOOL_DEFINITIONS } from "./solaris-internet-catalog.js";
+import { SOLARIS_BROWSER_TOOL_DEFINITIONS } from "./solaris-browser-catalog.js";
 
 export const SOLARIS_READABLE_TEXT_EXTENSIONS = [
   "txt",
@@ -118,6 +120,67 @@ export const SOLARIS_CATEGORY_DEFINITIONS: readonly SolarisCategoryDefinition[] 
         axialTilt: 0.16,
         rotationSpeed: 0.28,
         rotationDirection: 1,
+      },
+    },
+    {
+      id: "internet",
+      displayName: "Internet",
+      shortLabel: "Internet",
+      description:
+        "SSRF-hardened public web search, news search, webpage fetch, and structured content extraction via pluggable adapters.",
+      accentColor: "#06b6d4",
+      planetPresentation: {
+        radius: 2.15,
+        primaryColor: "#06b6d4",
+        secondaryColor: "#083344",
+        atmosphereColor: "#67e8f9",
+        orbitColor: "#22d3ee",
+        materialStyle: "cyber-titanium",
+        hasRings: false,
+      },
+      orbitConfig: {
+        semiMajorAxis: 37.5,
+        eccentricity: 0.13,
+        inclination: -0.14,
+        ascendingNode: 3.1,
+        orbitalSpeed: 0.072,
+        initialPhase: 2.8,
+      },
+      rotationConfig: {
+        axialTilt: 0.18,
+        rotationSpeed: 0.34,
+        rotationDirection: 1,
+      },
+    },
+    {
+      id: "browser",
+      displayName: "Browser",
+      shortLabel: "Browser",
+      description:
+        "Isolated, ephemeral managed browser sessions for controlled navigation, DOM snapshot/find, and confirmation-gated interactions.",
+      accentColor: "#8b5cf6",
+      planetPresentation: {
+        radius: 2.3,
+        primaryColor: "#8b5cf6",
+        secondaryColor: "#2e1065",
+        atmosphereColor: "#ddd6fe",
+        orbitColor: "#a78bfa",
+        materialStyle: "cryo-silicate",
+        hasRings: true,
+        ringColor: "#c4b5fd",
+      },
+      orbitConfig: {
+        semiMajorAxis: 45.5,
+        eccentricity: 0.11,
+        inclination: 0.17,
+        ascendingNode: 4.4,
+        orbitalSpeed: 0.055,
+        initialPhase: 4.7,
+      },
+      rotationConfig: {
+        axialTilt: -0.21,
+        rotationSpeed: 0.25,
+        rotationDirection: -1,
       },
     },
   ];
@@ -1843,4 +1906,6 @@ export const SOLARIS_ALL_TOOL_DEFINITIONS: readonly SolarisToolDefinition[] = [
   ...SOLARIS_SYSTEM_TOOL_DEFINITIONS,
   ...SOLARIS_FILESYSTEM_TOOL_DEFINITIONS,
   ...SOLARIS_MEMORY_TOOL_DEFINITIONS,
+  ...SOLARIS_INTERNET_TOOL_DEFINITIONS,
+  ...SOLARIS_BROWSER_TOOL_DEFINITIONS,
 ];

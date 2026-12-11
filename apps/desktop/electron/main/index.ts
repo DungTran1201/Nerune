@@ -72,11 +72,16 @@ import {
   disposeEmbeddedAuthServer,
 } from "./embedded-server.js";
 import { IngestGrantRegistry } from "./ingest-grant-registry.js";
+import { ElectronManagedBrowserBackend } from "./managed-browser-host.js";
+import { SafeHttpClient } from "../server/tool-library/network/safe-http-client.js";
 import { SolarisDirectoryGrantRegistry } from "../server/tool-library/security/directory-grant-service.js";
 import { SOLARIS_READABLE_TEXT_EXTENSIONS } from "@vrm/shared";
 
 const ingestGrantRegistry = new IngestGrantRegistry();
 const solarisDirectoryGrantRegistry = new SolarisDirectoryGrantRegistry();
+const electronManagedBrowserBackend = new ElectronManagedBrowserBackend(
+  new SafeHttpClient(),
+);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -2632,6 +2637,7 @@ if (!gotSingleInstanceLock) {
     await startEmbeddedAuthServer({
       ingestGrantReader: ingestGrantRegistry,
       toolLibraryGrantReader: solarisDirectoryGrantRegistry,
+      managedBrowserBackend: electronManagedBrowserBackend,
       onIngestionProgress: broadcastIngestionProgress,
     });
     registerIpcHandlers();

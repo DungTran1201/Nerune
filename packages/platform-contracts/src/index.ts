@@ -420,6 +420,8 @@ export interface ToolDefinition {
     | "System"
     | "Filesystem"
     | "Memory & Knowledge"
+    | "Internet"
+    | "Browser"
     | "General";
   permissionLevel: "read-only" | "user-action" | "system";
   requiresConfirmation: boolean;

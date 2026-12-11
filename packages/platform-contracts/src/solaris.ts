@@ -1,4 +1,5 @@
-export type SolarisCategoryId = "system" | "filesystem" | "memory";
+export type SolarisCategoryId =
+  "system" | "filesystem" | "memory" | "internet" | "browser";
 
 export type SolarisToolAvailability = "available" | "limited" | "unavailable";
 
@@ -118,7 +119,12 @@ export interface SolarisToolDefinition {
   capabilities: string[];
   tags: string[];
   version: string;
-  sourceType: "builtin-system" | "builtin-filesystem" | "builtin-memory";
+  sourceType:
+    | "builtin-system"
+    | "builtin-filesystem"
+    | "builtin-memory"
+    | "builtin-internet"
+    | "builtin-browser";
   permissionScope: SolarisPermissionScope;
   requiresConfirmation?: boolean;
   availability: SolarisToolAvailability;

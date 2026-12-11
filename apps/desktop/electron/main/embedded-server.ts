@@ -2,6 +2,7 @@ import path from "node:path";
 import type { IngestionBatchDTO } from "@vrm/platform-contracts";
 import { app } from "electron";
 import type { IngestGrantReader } from "./ingest-grant-registry.js";
+import type { ManagedBrowserBackend } from "../server/tool-library/browser/managed-browser.service.js";
 import type { DirectoryGrantReader } from "../server/tool-library/security/directory-grant-service.js";
 
 let embeddedAuthServer: import("node:http").Server | null = null;
@@ -35,6 +36,7 @@ async function verifyRunningAuthServer(port: number): Promise<boolean> {
 export async function startEmbeddedAuthServer(options?: {
   ingestGrantReader?: IngestGrantReader;
   toolLibraryGrantReader?: DirectoryGrantReader;
+  managedBrowserBackend?: ManagedBrowserBackend;
   onIngestionProgress?: (batch: IngestionBatchDTO) => void;
 }): Promise<void> {
   try {
@@ -64,6 +66,7 @@ export async function startEmbeddedAuthServer(options?: {
       corsOrigins: desktopCorsOrigins,
       ingestGrantReader: options?.ingestGrantReader,
       toolLibraryGrantReader: options?.toolLibraryGrantReader,
+      managedBrowserBackend: options?.managedBrowserBackend,
       onIngestionProgress: options?.onIngestionProgress,
       modelsDir,
     });
