@@ -1,5 +1,7 @@
 import type {
   AgentProfile,
+  AgentSkillBinding,
+  AgentToolBinding,
   RuleItem,
   SkillItem,
   ToolItem,
@@ -12,11 +14,21 @@ export interface GalaxyToolResource extends ToolItem {
   /** Indicates whether the agent is authorized to invoke this tool (F13 tools are never auto-bound). */
   agentAuthorized: boolean;
   isDemo: boolean;
+  binding?: AgentToolBinding;
+  bindingEnabled?: boolean;
+  confirmationPolicy?: "inherit" | "always";
 }
 
-export interface GalaxySkillResource extends SkillItem {
+export interface GalaxySkillResource extends Omit<SkillItem, "source"> {
   source: "repository" | "demo-fixture";
+  skillSource?: SkillItem["source"];
   isDemo: boolean;
+  binding?: AgentSkillBinding;
+  bindingEnabled?: boolean;
+  globalEnabled?: boolean;
+  instructionOverride?: string;
+  priority?: number;
+  position?: number;
 }
 
 export interface GalaxyRuleResource extends RuleItem {

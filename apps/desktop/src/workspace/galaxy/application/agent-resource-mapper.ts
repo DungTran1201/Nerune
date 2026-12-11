@@ -75,11 +75,24 @@ export function adaptF08ToolToGalaxy(
   agent: AgentProfile,
   isDemo = false,
 ): GalaxyToolResource {
+  const binding = agent.toolBindings?.find((b) => b.toolId === tool.id);
+  const bound = Boolean(binding || agent.associatedToolIds.includes(tool.id));
+  const bindingEnabled = binding ? binding.enabled : true;
+  const effectiveStatus =
+    tool.handlerAvailable === false || tool.executionSource === "metadata-only"
+      ? "not_executable"
+      : !bindingEnabled
+        ? "disabled"
+        : tool.status;
   return {
     ...tool,
+    status: effectiveStatus,
     source: isDemo ? "demo-fixture" : "f08-companion",
-    agentAuthorized: agent.associatedToolIds.includes(tool.id),
+    agentAuthorized: bound,
     isDemo,
+    binding,
+    bindingEnabled,
+    confirmationPolicy: binding?.confirmationPolicy ?? "inherit",
   };
 }
 
@@ -116,8 +129,9 @@ export function adaptF13SolarisToolToGalaxy(
 }
 
 /**
- * Builds an AgentResourceBundle from live store / repository data without duplicating
- * global vs agent-specific rules or conflating F08 and F13 tools.
+ * Builds an AgentResourceBundle from live store / repository data using ONLY
+ * explicitly bound skills/tools and applicable global + agent-specific rules.
+ * Never auto-includes unbound catalog tools or all skills when bindings are empty.
  */
 export function buildLiveAgentBundle(params: {
   agent: AgentProfile;
@@ -127,20 +141,48 @@ export function buildLiveAgentBundle(params: {
   tools: readonly ToolItem[];
   solarisTools?: readonly SolarisToolDefinition[];
 }): AgentResourceBundle {
-  const { agent, skills, rules, tools, solarisTools } = params;
+  const { agent, skills, rules, tools } = params;
+
+  const skillBindingMap = new Map(
+    (agent.skillBindings || []).map((b) => [b.skillId, b]),
+  );
+  const boundSkillIds = new Set<string>([
+    ...agent.associatedSkillIds,
+    ...skillBindingMap.keys(),
+  ]);
 
   const seenSkillIds = new Set<string>();
   const boundSkills: GalaxySkillResource[] = [];
   for (const s of skills) {
     if (seenSkillIds.has(s.id)) continue;
-    if (
-      agent.associatedSkillIds.length === 0 ||
-      agent.associatedSkillIds.includes(s.id)
-    ) {
-      seenSkillIds.add(s.id);
-      boundSkills.push({ ...s, source: "repository", isDemo: false });
-    }
+    if (!boundSkillIds.has(s.id)) continue;
+    seenSkillIds.add(s.id);
+    const binding = skillBindingMap.get(s.id);
+    const bindingEnabled = binding ? binding.enabled : true;
+    const effectiveEnabled = Boolean(s.enabled && bindingEnabled);
+    const { source: skillSource, ...restSkill } = s;
+    boundSkills.push({
+      ...restSkill,
+      content: binding?.instructionOverride?.trim()
+        ? binding.instructionOverride
+        : s.content,
+      enabled: effectiveEnabled,
+      source: "repository",
+      skillSource,
+      isDemo: false,
+      binding,
+      bindingEnabled,
+      globalEnabled: s.enabled,
+      instructionOverride: binding?.instructionOverride,
+      priority: binding?.priority ?? 1,
+      position: binding?.position ?? 0,
+    });
   }
+  boundSkills.sort(
+    (a, b) =>
+      (a.priority ?? 1) - (b.priority ?? 1) ||
+      (a.position ?? 0) - (b.position ?? 0),
+  );
 
   const seenRuleIds = new Set<string>();
   const applicableRules: GalaxyRuleResource[] = [];
@@ -151,26 +193,28 @@ export function buildLiveAgentBundle(params: {
       applicableRules.push({ ...r, source: "repository", isDemo: false });
     }
   }
+  applicableRules.sort((a, b) => a.priority - b.priority);
+
+  const toolBindingMap = new Map(
+    (agent.toolBindings || []).map((b) => [b.toolId, b]),
+  );
+  const boundToolIds = new Set<string>([
+    ...agent.associatedToolIds,
+    ...toolBindingMap.keys(),
+  ]);
 
   const seenToolIds = new Set<string>();
   const galaxyTools: GalaxyToolResource[] = [];
   for (const t of tools) {
     if (seenToolIds.has(t.id)) continue;
+    if (!boundToolIds.has(t.id)) continue;
     seenToolIds.add(t.id);
     galaxyTools.push(adaptF08ToolToGalaxy(t, agent, false));
   }
 
-  if (solarisTools && solarisTools.length > 0) {
-    for (const st of solarisTools) {
-      if (seenToolIds.has(st.id)) continue;
-      seenToolIds.add(st.id);
-      galaxyTools.push(adaptF13SolarisToolToGalaxy(st, agent));
-    }
-  }
-
   return {
     agent,
-    role: params.role || "Personal Companion",
+    role: params.role || agent.role?.trim() || "Personal Companion",
     isDemo: false,
     tools: galaxyTools,
     skills: boundSkills,
@@ -247,8 +291,11 @@ export function mapBundleToStarSystem(params: {
     toolsByCategory.set(tool.category, list);
   }
 
-  // Ensure every configured blueprint planet exists, and append any extra live categories safely
-  const categoryOrder: PlanetCategoryPreset[] = [...blueprint.planets];
+  // For Demo fixtures, show all blueprint category planets; for Live agents,
+  // only build Planets for categories that have bound tools so empty agents show accurate counts.
+  const categoryOrder: PlanetCategoryPreset[] = bundle.isDemo
+    ? [...blueprint.planets]
+    : blueprint.planets.filter((p) => toolsByCategory.has(p.category));
   for (const catName of toolsByCategory.keys()) {
     if (!categoryOrder.some((p) => p.category === catName)) {
       const idx = categoryOrder.length;

@@ -34,7 +34,7 @@ export class GalaxyScene {
 
   private environmentMode: GalaxyEnvironmentMode = "galaxy";
   private readonly systemsGroup = new THREE.Group();
-  private readonly galacticOrbitLines: THREE.LineLoop[] = [];
+  private readonly galacticOrbitLines = new Map<string, THREE.LineLoop>();
   private readonly tempVec = new THREE.Vector3();
   private readonly tempFocusedVec = new THREE.Vector3();
 
@@ -85,18 +85,38 @@ export class GalaxyScene {
     }
     this.systems.clear();
 
-    for (const line of this.galacticOrbitLines) {
+    for (const line of this.galacticOrbitLines.values()) {
       this.systemsGroup.remove(line);
       line.geometry.dispose();
       (line.material as THREE.Material).dispose();
     }
-    this.galacticOrbitLines.length = 0;
+    this.galacticOrbitLines.clear();
 
     for (const sysDef of galaxy.systems) {
-      const sysScene = new StarSystemScene(sysDef, this.sharedResources);
-      this.systems.set(sysDef.id, sysScene);
-      this.systemsGroup.add(sysScene.root);
-      this.buildGalacticOrbitPath(sysScene);
+      this.addSystemScene(sysDef);
+    }
+  }
+
+  private addSystemScene(sysDef: GalaxyDefinition["systems"][number]): void {
+    const sysScene = new StarSystemScene(sysDef, this.sharedResources);
+    this.systems.set(sysDef.id, sysScene);
+    this.systemsGroup.add(sysScene.root);
+    this.buildGalacticOrbitPath(sysScene);
+  }
+
+  private removeSystemScene(systemId: string): void {
+    const existing = this.systems.get(systemId);
+    if (existing) {
+      this.systemsGroup.remove(existing.root);
+      existing.dispose();
+      this.systems.delete(systemId);
+    }
+    const line = this.galacticOrbitLines.get(systemId);
+    if (line) {
+      this.systemsGroup.remove(line);
+      line.geometry.dispose();
+      (line.material as THREE.Material).dispose();
+      this.galacticOrbitLines.delete(systemId);
     }
   }
 
@@ -123,29 +143,82 @@ export class GalaxyScene {
     const loop = new THREE.LineLoop(geom, mat);
     loop.name = `GalacticOrbit_${sysScene.definition.id}`;
     this.systemsGroup.add(loop);
-    this.galacticOrbitLines.push(loop);
+    this.galacticOrbitLines.set(sysScene.definition.id, loop);
+  }
+
+  private structuralSystemChanged(
+    prev: GalaxyDefinition["systems"][number],
+    next: GalaxyDefinition["systems"][number],
+  ): boolean {
+    if (
+      prev.name !== next.name ||
+      prev.role !== next.role ||
+      prev.star.profile.name !== next.star.profile.name ||
+      prev.star.colorHex !== next.star.colorHex ||
+      prev.layoutSignature.planetCount !== next.layoutSignature.planetCount ||
+      prev.layoutSignature.orbitBandProfile !==
+        next.layoutSignature.orbitBandProfile ||
+      prev.layoutSignature.satelliteCountsPerPlanet.join(",") !==
+        next.layoutSignature.satelliteCountsPerPlanet.join(",") ||
+      prev.orbit.position.x !== next.orbit.position.x ||
+      prev.orbit.position.y !== next.orbit.position.y ||
+      prev.orbit.position.z !== next.orbit.position.z
+    ) {
+      return true;
+    }
+    for (let i = 0; i < next.planets.length; i++) {
+      const np = next.planets[i]!;
+      const pp = prev.planets[i];
+      if (!pp || pp.id !== np.id || pp.tools.length !== np.tools.length) {
+        return true;
+      }
+      for (let j = 0; j < np.tools.length; j++) {
+        const nt = np.tools[j]!;
+        const pt = pp.tools[j];
+        if (
+          !pt ||
+          pt.toolId !== nt.toolId ||
+          pt.name !== nt.name ||
+          pt.tool.status !== nt.tool.status ||
+          pt.tool.enabled !== nt.tool.enabled
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /**
-   * Synchronizes updated GalaxyDefinition without tearing down unchanged Star Systems.
-   * When Skills or Rules change for an agent, only its AsteroidBelts sync incrementally.
+   * Synchronizes updated GalaxyDefinition incrementally without tearing down
+   * unaffected Star Systems or recreating WebGLRenderer.
    */
   public syncGalaxyData(nextGalaxy: GalaxyDefinition): void {
-    const nextIds = new Set(nextGalaxy.systems.map((s) => s.id));
-    const currentIds = new Set(this.systems.keys());
+    const nextById = new Map(nextGalaxy.systems.map((s) => [s.id, s]));
 
-    if (
-      nextIds.size !== currentIds.size ||
-      [...nextIds].some((id) => !currentIds.has(id))
-    ) {
-      this.rebuildSystems(nextGalaxy);
-      return;
+    for (const existingId of [...this.systems.keys()]) {
+      if (!nextById.has(existingId)) {
+        this.removeSystemScene(existingId);
+      }
     }
 
     for (const nextSys of nextGalaxy.systems) {
       const existing = this.systems.get(nextSys.id);
-      if (!existing) continue;
-      existing.syncBelts(nextSys.skillBelt, nextSys.ruleBelt);
+      if (!existing) {
+        this.addSystemScene(nextSys);
+        continue;
+      }
+
+      if (this.structuralSystemChanged(existing.definition, nextSys)) {
+        const wasRebased = existing.isLocalRebased();
+        this.removeSystemScene(nextSys.id);
+        this.addSystemScene(nextSys);
+        if (wasRebased) {
+          this.systems.get(nextSys.id)?.setLocalRebaseActive(true);
+        }
+      } else {
+        existing.syncBelts(nextSys.skillBelt, nextSys.ruleBelt);
+      }
     }
   }
 
@@ -187,7 +260,7 @@ export class GalaxyScene {
 
     this.localSpace.setFadeFactor(localSpaceFade);
 
-    for (const line of this.galacticOrbitLines) {
+    for (const line of this.galacticOrbitLines.values()) {
       line.visible =
         envMode === "galaxy" &&
         galaxyFade > 0.15 &&
@@ -338,11 +411,11 @@ export class GalaxyScene {
       sys.dispose();
     }
     this.systems.clear();
-    for (const line of this.galacticOrbitLines) {
+    for (const line of this.galacticOrbitLines.values()) {
       line.geometry.dispose();
       (line.material as THREE.Material).dispose();
     }
-    this.galacticOrbitLines.length = 0;
+    this.galacticOrbitLines.clear();
     this.andromeda.dispose();
     this.localSpace.dispose();
     this.hyperspace.dispose();

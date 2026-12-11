@@ -1,15 +1,105 @@
 <script setup lang="ts">
+import { computed, ref } from "vue";
+import { useAppStore } from "@vrm/app-core";
 import type { PlanetDefinition } from "../../galaxy/domain/celestial-body-model";
 
-defineProps<{
+const props = defineProps<{
   planet: PlanetDefinition;
   systemId: string;
+  agentId?: string;
+  isDemo?: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: "select-satellite", satelliteId: string): void;
   (e: "back-to-system"): void;
 }>();
+
+const store = useAppStore();
+const busyToolId = ref<string | null>(null);
+const selectedToolToAssign = ref("");
+const actionError = ref<string | null>(null);
+
+const categoryStats = computed(() => {
+  const tools = props.planet.tools;
+  const bound = tools.length;
+  const ready = tools.filter(
+    (s) =>
+      s.tool.enabled &&
+      s.tool.status === "ready" &&
+      s.tool.source === "f08-companion",
+  ).length;
+  const notExecutable = tools.filter(
+    (s) =>
+      s.tool.status === "not_executable" || s.tool.source !== "f08-companion",
+  ).length;
+  const disabled = tools.filter((s) => !s.tool.enabled).length;
+  return { bound, ready, notExecutable, disabled };
+});
+
+const unassignedCategoryTools = computed(() => {
+  if (props.isDemo || !props.agentId) return [];
+  const boundIds = new Set(props.planet.tools.map((s) => s.tool.id));
+  const categoryKey = props.planet.category.toLowerCase();
+  return store.state.tools.filter((t) => {
+    if (boundIds.has(t.id)) return false;
+    return t.category.toLowerCase() === categoryKey;
+  });
+});
+
+async function handleToggleTool(toolId: string, currentEnabled: boolean) {
+  if (props.isDemo || !props.agentId) return;
+  actionError.value = null;
+  busyToolId.value = toolId;
+  try {
+    const ok = await store.updateAgentToolBinding(props.agentId, toolId, {
+      enabled: !currentEnabled,
+    });
+    if (!ok) {
+      actionError.value =
+        store.state.errorMessage || "Failed to update tool binding.";
+    }
+  } finally {
+    busyToolId.value = null;
+  }
+}
+
+async function handleUnassignTool(toolId: string) {
+  if (props.isDemo || !props.agentId) return;
+  actionError.value = null;
+  busyToolId.value = toolId;
+  try {
+    await store.unassignToolFromAgent(props.agentId, toolId);
+  } catch (err) {
+    actionError.value =
+      err instanceof Error
+        ? err.message
+        : store.state.errorMessage || "Failed to unassign tool.";
+  } finally {
+    busyToolId.value = null;
+  }
+}
+
+async function handleAssignExisting() {
+  if (props.isDemo || !props.agentId || !selectedToolToAssign.value) return;
+  actionError.value = null;
+  busyToolId.value = selectedToolToAssign.value;
+  try {
+    const ok = await store.assignToolToAgent(
+      props.agentId,
+      selectedToolToAssign.value,
+      { enabled: true },
+    );
+    if (!ok) {
+      actionError.value =
+        store.state.errorMessage || "Failed to assign tool to agent.";
+      return;
+    }
+    selectedToolToAssign.value = "";
+  } finally {
+    busyToolId.value = null;
+  }
+}
 </script>
 
 <template>
@@ -38,22 +128,59 @@ const emit = defineEmits<{
 
     <div class="kv-grid">
       <div class="kv-item">
-        <span class="kv-label">Semi-Major Axis</span>
-        <span class="kv-val mono">{{ planet.orbit.semiMajorAxis }} AU</span>
+        <span class="kv-label">Bound Tools</span>
+        <span class="kv-val mono">{{ categoryStats.bound }}</span>
       </div>
       <div class="kv-item">
-        <span class="kv-label">Eccentricity</span>
-        <span class="kv-val mono">{{ planet.orbit.eccentricity }}</span>
+        <span class="kv-label">Executable Ready</span>
+        <span class="kv-val mono">{{ categoryStats.ready }}</span>
       </div>
       <div class="kv-item">
-        <span class="kv-label">Orbital Period</span>
-        <span class="kv-val mono">{{ planet.orbit.orbitalPeriod }} s</span>
+        <span class="kv-label">Not Executable</span>
+        <span class="kv-val mono">{{ categoryStats.notExecutable }}</span>
       </div>
       <div class="kv-item">
-        <span class="kv-label">Spin Direction</span>
-        <span class="kv-val">{{
-          planet.rotationDirection === 1 ? "Prograde" : "Retrograde"
-        }}</span>
+        <span class="kv-label">Disabled</span>
+        <span class="kv-val mono">{{ categoryStats.disabled }}</span>
+      </div>
+    </div>
+
+    <div v-if="actionError" class="error-banner" role="alert">
+      {{ actionError }}
+    </div>
+
+    <div
+      v-if="!isDemo && agentId && unassignedCategoryTools.length > 0"
+      class="assign-panel"
+    >
+      <div class="section-title">Assign Existing {{ planet.name }} Tool</div>
+      <div class="assign-row">
+        <select
+          v-model="selectedToolToAssign"
+          class="assign-select"
+          aria-label="Select tool to assign"
+        >
+          <option value="">Choose catalog tool...</option>
+          <option
+            v-for="t in unassignedCategoryTools"
+            :key="t.id"
+            :value="t.id"
+          >
+            {{ t.name }} ({{
+              t.handlerAvailable === false
+                ? "NOT EXECUTABLE"
+                : t.permissionLevel
+            }})
+          </option>
+        </select>
+        <button
+          type="button"
+          class="mini-action primary"
+          :disabled="!selectedToolToAssign || busyToolId !== null"
+          @click="handleAssignExisting"
+        >
+          Assign
+        </button>
       </div>
     </div>
 
@@ -64,24 +191,59 @@ const emit = defineEmits<{
       <div v-if="planet.tools.length === 0" class="empty-note">
         No tools bound to this category.
       </div>
-      <button
-        v-for="sat in planet.tools"
-        :key="sat.id"
-        :id="'planet-inspector-sat-' + sat.id"
-        type="button"
-        class="sat-row-btn"
-        @click="emit('select-satellite', sat.id)"
-      >
-        <div class="sat-row-top">
-          <span
-            class="sat-dot"
-            :style="{ backgroundColor: sat.colorHex }"
-          ></span>
-          <span class="sat-name">{{ sat.name }}</span>
-          <span class="perm-pill">{{ sat.tool.permissionLevel }}</span>
+      <div v-for="sat in planet.tools" :key="sat.id" class="sat-card">
+        <button
+          :id="'planet-inspector-sat-' + sat.id"
+          type="button"
+          class="sat-row-btn"
+          @click="emit('select-satellite', sat.id)"
+        >
+          <div class="sat-row-top">
+            <span
+              class="sat-dot"
+              :style="{ backgroundColor: sat.colorHex }"
+            ></span>
+            <span class="sat-name">{{ sat.name }}</span>
+            <span class="perm-pill">{{ sat.tool.permissionLevel }}</span>
+            <span
+              class="perm-pill"
+              :class="
+                sat.tool.status === 'ready' && sat.tool.enabled
+                  ? 'ready'
+                  : 'muted'
+              "
+            >
+              {{
+                sat.tool.status === "not_executable"
+                  ? "NOT EXECUTABLE"
+                  : sat.tool.enabled
+                    ? "READY"
+                    : "DISABLED"
+              }}
+            </span>
+          </div>
+          <div class="sat-desc">{{ sat.tool.description }}</div>
+        </button>
+
+        <div v-if="!isDemo && agentId" class="sat-actions">
+          <button
+            type="button"
+            class="mini-action"
+            :disabled="busyToolId === sat.tool.id"
+            @click="handleToggleTool(sat.tool.id, sat.tool.enabled)"
+          >
+            {{ sat.tool.enabled ? "Disable" : "Enable" }}
+          </button>
+          <button
+            type="button"
+            class="mini-action danger"
+            :disabled="busyToolId === sat.tool.id"
+            @click="handleUnassignTool(sat.tool.id)"
+          >
+            Unassign
+          </button>
         </div>
-        <div class="sat-desc">{{ sat.tool.description }}</div>
-      </button>
+      </div>
     </div>
   </div>
 </template>
@@ -232,5 +394,84 @@ const emit = defineEmits<{
   font-size: 0.71rem;
   color: #94a3b8;
   line-height: 1.4;
+}
+
+.error-banner {
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+  font-size: 0.72rem;
+}
+
+.assign-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.assign-row {
+  display: flex;
+  gap: 6px;
+}
+
+.assign-select {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  font-size: 0.72rem;
+}
+
+.sat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sat-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.mini-action {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.8);
+  color: #e2e8f0;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mini-action.primary {
+  border-color: rgba(56, 189, 248, 0.6);
+  background: rgba(56, 189, 248, 0.2);
+  color: #f0f9ff;
+}
+
+.mini-action.danger {
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+.perm-pill.ready {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
+.perm-pill.muted {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
 }
 </style>

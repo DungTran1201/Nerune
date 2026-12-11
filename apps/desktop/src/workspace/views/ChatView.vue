@@ -231,6 +231,7 @@ const modelSearchQuery = ref("");
 const defaultAgent = {
   id: "agent_aiko",
   name: "Aiko",
+  role: "Personal Companion",
   personality: "Warm, perceptive, and supportive",
   preferredModel: "",
   preferredProvider: "gemini" as const,
@@ -238,6 +239,7 @@ const defaultAgent = {
 
 const activeAgent = computed(() => {
   return (
+    store.activeConversationAgent.value ||
     store.state.agents.find((a) => a.id === store.state.activeAgentId) ||
     store.state.agents[0] ||
     defaultAgent
@@ -799,9 +801,18 @@ watch(
         <div class="agent-meta">
           <div class="agent-headline">
             <span class="agent-name">{{ activeAgent.name }}</span>
+            <span v-if="activeAgent.role" class="agent-role-pill">{{
+              activeAgent.role
+            }}</span>
             <span class="agent-status-dot" title="Active"></span>
           </div>
-          <span class="agent-subtitle">{{ activeAgent.personality }}</span>
+          <span class="agent-subtitle">
+            {{ activeAgent.preferredProvider }} ·
+            {{ activeAgent.preferredModel || "default" }}
+            <template v-if="activeAgent.personality">
+              · {{ activeAgent.personality }}
+            </template>
+          </span>
         </div>
       </div>
 
@@ -1136,6 +1147,28 @@ watch(
                       </template>
                     </template>
                   </template>
+                </div>
+                <div
+                  v-if="msg.toolExecutions && msg.toolExecutions.length > 0"
+                  class="msg-tool-executions"
+                  aria-label="Tool Executions"
+                >
+                  <div
+                    v-for="exec in msg.toolExecutions"
+                    :key="exec.callId"
+                    class="msg-tool-chip"
+                    :class="exec.success ? 'tool-ok' : 'tool-err'"
+                  >
+                    <span class="tool-chip-name">{{
+                      exec.toolName || exec.toolId
+                    }}</span>
+                    <span class="tool-chip-state">{{
+                      exec.success ? "Executed" : exec.error?.code || "Failed"
+                    }}</span>
+                    <span v-if="exec.error?.message" class="tool-chip-msg">
+                      — {{ exec.error.message }}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1709,7 +1742,56 @@ watch(
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
+}
+
+.agent-role-pill {
+  font-size: 0.62rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  white-space: nowrap;
+}
+
+.msg-tool-executions {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.msg-tool-chip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.55);
+  color: #cbd5e1;
+}
+
+.msg-tool-chip.tool-ok {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.msg-tool-chip.tool-err {
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #fca5a5;
+}
+
+.tool-chip-name {
+  font-weight: 600;
+  font-family: var(--font-family-mono);
+}
+
+.tool-chip-state {
+  font-size: 0.64rem;
+  text-transform: uppercase;
+  opacity: 0.85;
 }
 
 .agent-name {

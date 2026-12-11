@@ -1,30 +1,184 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, reactive, ref, watch } from "vue";
+import { useAppStore } from "@vrm/app-core";
 import type { ToolSatelliteDefinition } from "../../galaxy/domain/celestial-body-model";
 
 const props = defineProps<{
   satellite: ToolSatelliteDefinition;
   planetName: string;
+  agentId?: string;
 }>();
 
 const emit = defineEmits<{
   (e: "back-to-planet"): void;
 }>();
 
+const store = useAppStore();
+const busy = ref(false);
+const testRunning = ref(false);
+const confirmedExecution = ref(false);
+const testResult = ref<string | null>(null);
+const actionError = ref<string | null>(null);
+const testArgs = reactive<Record<string, string>>({});
+
 const parameterEntries = computed(() => {
   if (!props.satellite.tool.parameters) return [];
   return Object.entries(props.satellite.tool.parameters);
 });
 
+watch(
+  () => props.satellite.tool.id,
+  () => {
+    actionError.value = null;
+    testResult.value = null;
+    confirmedExecution.value = false;
+    for (const k of Object.keys(testArgs)) delete testArgs[k];
+    for (const [k, schema] of parameterEntries.value) {
+      testArgs[k] = schema.default !== undefined ? String(schema.default) : "";
+    }
+  },
+  { immediate: true },
+);
+
 const sourceLabel = computed(() => {
   if (props.satellite.tool.source === "f13-solaris") {
-    return "SOLARIS Tool Library (Read-Only Adapter)";
+    return "SOLARIS Tool Library (Isolated per ADR-0020)";
   }
   if (props.satellite.tool.source === "f08-companion") {
     return "Companion Tool Registry (F08)";
   }
   return "DEMO Fixture";
 });
+
+const isNotExecutable = computed(
+  () =>
+    props.satellite.tool.status === "not_executable" ||
+    props.satellite.tool.handlerAvailable === false ||
+    props.satellite.tool.source === "f13-solaris",
+);
+
+const canRunAuthorizedTest = computed(
+  () =>
+    !props.satellite.tool.isDemo &&
+    Boolean(props.agentId) &&
+    props.satellite.tool.source === "f08-companion" &&
+    props.satellite.tool.handlerAvailable !== false &&
+    props.satellite.tool.agentAuthorized &&
+    props.satellite.tool.enabled &&
+    props.satellite.tool.status === "ready",
+);
+
+const effectiveConfirmationRequired = computed(
+  () =>
+    props.satellite.tool.requiresConfirmation ||
+    props.satellite.tool.confirmationPolicy === "always" ||
+    props.satellite.tool.permissionLevel === "system",
+);
+
+async function toggleBindingEnabled() {
+  if (props.satellite.tool.isDemo || !props.agentId) return;
+  actionError.value = null;
+  busy.value = true;
+  try {
+    const ok = await store.updateAgentToolBinding(
+      props.agentId,
+      props.satellite.tool.id,
+      { enabled: !props.satellite.tool.enabled },
+    );
+    if (!ok) {
+      actionError.value =
+        store.state.errorMessage || "Failed to toggle tool binding.";
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function updateConfirmationPolicy(policy: "inherit" | "always") {
+  if (props.satellite.tool.isDemo || !props.agentId) return;
+  actionError.value = null;
+  busy.value = true;
+  try {
+    const ok = await store.updateAgentToolBinding(
+      props.agentId,
+      props.satellite.tool.id,
+      { confirmationPolicy: policy },
+    );
+    if (!ok) {
+      actionError.value =
+        store.state.errorMessage || "Failed to update confirmation policy.";
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleUnassign() {
+  if (props.satellite.tool.isDemo || !props.agentId) return;
+  actionError.value = null;
+  busy.value = true;
+  try {
+    await store.unassignToolFromAgent(props.agentId, props.satellite.tool.id);
+    emit("back-to-planet");
+  } catch (err) {
+    actionError.value =
+      err instanceof Error
+        ? err.message
+        : store.state.errorMessage || "Failed to unassign tool.";
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function runAuthorizedTest() {
+  if (!canRunAuthorizedTest.value || !props.agentId) return;
+  if (effectiveConfirmationRequired.value && !confirmedExecution.value) {
+    actionError.value = "Confirmation is required before running this tool.";
+    return;
+  }
+  actionError.value = null;
+  testResult.value = null;
+  testRunning.value = true;
+  try {
+    const parsedArgs: Record<string, unknown> = {};
+    for (const [k, schema] of parameterEntries.value) {
+      const raw = testArgs[k] ?? "";
+      if (!raw && !schema.required) continue;
+      if (schema.type === "number") parsedArgs[k] = Number(raw);
+      else if (schema.type === "boolean") parsedArgs[k] = raw === "true";
+      else if (schema.type === "object" || schema.type === "array") {
+        parsedArgs[k] = JSON.parse(raw || "{}");
+      } else {
+        parsedArgs[k] = raw;
+      }
+    }
+
+    const res = await store.executeTool(
+      props.satellite.tool.id,
+      parsedArgs,
+      confirmedExecution.value,
+      { agentId: props.agentId },
+    );
+    if (!res) {
+      actionError.value = store.state.errorMessage || "Tool execution failed.";
+      return;
+    }
+    if (res.success) {
+      testResult.value =
+        typeof res.result === "string"
+          ? res.result
+          : JSON.stringify(res.result ?? { ok: true }, null, 2);
+    } else {
+      actionError.value =
+        res.error?.message || "Tool execution denied or failed.";
+    }
+  } catch (err) {
+    actionError.value =
+      err instanceof Error ? err.message : "Invalid tool test arguments.";
+  } finally {
+    testRunning.value = false;
+  }
+}
 </script>
 
 <template>
@@ -43,14 +197,26 @@ const sourceLabel = computed(() => {
       <div class="badges-row">
         <span class="type-badge">MOON / SATELLITE · TOOL</span>
         <span v-if="satellite.tool.isDemo" class="demo-badge">DEMO</span>
+        <span v-else-if="isNotExecutable" class="not-exec-badge"
+          >NOT_EXECUTABLE</span
+        >
+        <span v-else-if="satellite.tool.enabled" class="live-badge">READY</span>
+        <span v-else class="disabled-badge">DISABLED</span>
       </div>
       <h4>{{ satellite.tool.name }}</h4>
       <p class="desc">{{ satellite.tool.description }}</p>
     </div>
 
-    <div class="notice-banner">
+    <div v-if="satellite.tool.isDemo" class="notice-banner">
       Read-only inspection mode. Tool execution is disabled in Agent Galaxy
       Demo.
+    </div>
+    <div v-else-if="isNotExecutable" class="warn-banner">
+      NOT_EXECUTABLE: Metadata-only or F13 isolated entry. No live F08 chat
+      handler is registered for this tool.
+    </div>
+    <div v-if="actionError" class="error-banner" role="alert">
+      {{ actionError }}
     </div>
 
     <div class="kv-grid">
@@ -65,12 +231,14 @@ const sourceLabel = computed(() => {
       <div class="kv-item">
         <span class="kv-label">Requires Confirmation</span>
         <span class="kv-val">{{
-          satellite.tool.requiresConfirmation ? "Yes" : "No"
+          effectiveConfirmationRequired ? "Yes" : "No"
         }}</span>
       </div>
       <div class="kv-item">
-        <span class="kv-label">Status</span>
-        <span class="kv-val">{{ satellite.tool.status }}</span>
+        <span class="kv-label">Execution Status</span>
+        <span class="kv-val">{{
+          isNotExecutable ? "NOT_EXECUTABLE" : satellite.tool.status
+        }}</span>
       </div>
       <div class="kv-item full">
         <span class="kv-label">Origin / Adapter</span>
@@ -80,9 +248,59 @@ const sourceLabel = computed(() => {
         <span class="kv-label">Agent Authorization</span>
         <span class="kv-val">{{
           satellite.tool.agentAuthorized
-            ? "Bound to Agent"
-            : "Catalog Inspection Only (Not Auto-Bound)"
+            ? satellite.tool.enabled
+              ? "Bound & Enabled for Agent"
+              : "Bound (Disabled for Agent)"
+            : "Catalog Inspection Only (Not Bound)"
         }}</span>
+      </div>
+    </div>
+
+    <!-- Per-Agent Binding Controls (Saved Agents Only) -->
+    <div
+      v-if="!satellite.tool.isDemo && agentId && satellite.tool.agentAuthorized"
+      class="binding-controls"
+    >
+      <div class="section-title">Agent Binding Controls</div>
+      <div class="ctrl-row">
+        <button
+          id="tool-toggle-binding-btn"
+          type="button"
+          class="ctrl-btn"
+          :disabled="busy"
+          @click="toggleBindingEnabled"
+        >
+          {{
+            satellite.tool.enabled ? "Disable for Agent" : "Enable for Agent"
+          }}
+        </button>
+        <button
+          id="tool-unassign-btn"
+          type="button"
+          class="ctrl-btn danger"
+          :disabled="busy"
+          @click="handleUnassign"
+        >
+          Unassign
+        </button>
+      </div>
+      <div class="policy-row">
+        <label for="tool-confirmation-policy">Confirmation Policy</label>
+        <select
+          id="tool-confirmation-policy"
+          :value="satellite.tool.confirmationPolicy || 'inherit'"
+          class="policy-select"
+          :disabled="busy"
+          @change="
+            updateConfirmationPolicy(
+              ($event.target as HTMLSelectElement).value as
+                'inherit' | 'always',
+            )
+          "
+        >
+          <option value="inherit">Inherit Tool Default</option>
+          <option value="always">Always Require Confirmation</option>
+        </select>
       </div>
     </div>
 
@@ -99,7 +317,33 @@ const sourceLabel = computed(() => {
           <span v-if="schema.required" class="req-badge">required</span>
         </div>
         <div class="param-desc">{{ schema.description }}</div>
+        <input
+          v-if="canRunAuthorizedTest"
+          v-model="testArgs[key]"
+          type="text"
+          class="param-input"
+          :placeholder="`Test value for ${key}...`"
+        />
       </div>
+    </div>
+
+    <!-- Authorized F08 Test Runner (Saved + Bound + Enabled + Executable F08 Only) -->
+    <div v-if="canRunAuthorizedTest" class="test-runner">
+      <div class="section-title">Authorized F08 Tool Test</div>
+      <label v-if="effectiveConfirmationRequired" class="confirm-check">
+        <input v-model="confirmedExecution" type="checkbox" />
+        <span>I confirm executing this action under Agent {{ agentId }}</span>
+      </label>
+      <button
+        id="tool-test-run-btn"
+        type="button"
+        class="run-btn"
+        :disabled="testRunning"
+        @click="runAuthorizedTest"
+      >
+        {{ testRunning ? "Executing..." : "Run Authorized F08 Test" }}
+      </button>
+      <pre v-if="testResult" class="result-pre">{{ testResult }}</pre>
     </div>
   </div>
 </template>
@@ -245,5 +489,130 @@ const sourceLabel = computed(() => {
   margin-top: 3px;
   font-size: 0.7rem;
   color: #94a3b8;
+}
+
+.not-exec-badge {
+  font-size: 0.58rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.live-badge {
+  font-size: 0.58rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  font-weight: 700;
+}
+
+.disabled-badge {
+  font-size: 0.58rem;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+
+.warn-banner {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fde68a;
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.error-banner {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+  font-size: 0.72rem;
+}
+
+.binding-controls,
+.test-runner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.ctrl-row {
+  display: flex;
+  gap: 6px;
+}
+
+.ctrl-btn,
+.run-btn {
+  flex: 1;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.85);
+  color: #e2e8f0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ctrl-btn.danger {
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+.run-btn {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.18);
+  color: #f0f9ff;
+}
+
+.policy-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.68rem;
+  color: #94a3b8;
+}
+
+.policy-select,
+.param-input {
+  width: 100%;
+  margin-top: 5px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  font-size: 0.72rem;
+}
+
+.confirm-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 0.71rem;
+  color: #fde68a;
+}
+
+.result-pre {
+  margin: 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: rgba(2, 6, 23, 0.85);
+  font-size: 0.69rem;
+  color: #a7f3d0;
+  white-space: pre-wrap;
+  max-height: 150px;
+  overflow-y: auto;
 }
 </style>

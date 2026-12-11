@@ -11,8 +11,14 @@ import type {
   RecoveryKeyIssueResponse,
   AvatarConfig,
   StageStatus,
+  AgentAuditEvent,
+  AgentConfigVersion,
   AgentProfile,
+  AgentSkillBinding,
+  AgentTemplate,
+  AgentToolBinding,
   AIProviderId,
+  EffectiveAgentConfiguration,
   SkillItem,
   RuleItem,
   ToolItem,
@@ -137,6 +143,9 @@ export interface AppState {
   // Companion & Chat state
   agents: AgentProfile[];
   activeAgentId: string;
+  focusedAgentId: string | null;
+  agentTemplates: AgentTemplate[];
+  effectiveConfigsByAgentId: Record<string, EffectiveAgentConfiguration>;
   skills: SkillItem[];
   rules: RuleItem[];
   tools: ToolItem[];
@@ -252,6 +261,7 @@ const state = reactive<AppState>({
     {
       id: "agent_aiko",
       name: "Aiko",
+      role: "Personal Companion",
       description:
         "Personal desktop AI companion and attentive daily assistant",
       personality: "Warm, perceptive, supportive, and subtly playful",
@@ -263,6 +273,8 @@ const state = reactive<AppState>({
       associatedSkillIds: ["skill_daily_briefing", "skill_proactive_checkin"],
       associatedRuleIds: ["rule_concise", "rule_privacy"],
       associatedToolIds: ["tool_stage_expression", "tool_memory_recall"],
+      status: "active",
+      isActive: true,
       behaviorPreferences: {
         proactiveEngagement: true,
         memoryRetention: true,
@@ -271,6 +283,9 @@ const state = reactive<AppState>({
     },
   ],
   activeAgentId: "agent_aiko",
+  focusedAgentId: null,
+  agentTemplates: [],
+  effectiveConfigsByAgentId: {},
   skills: [
     {
       id: "skill_daily_briefing",
@@ -1664,30 +1679,41 @@ export function useAppStore() {
     try {
       await fetchSecrets();
 
-      const [agentsRes, skillsRes, rulesRes, toolsRes, connsRes, convsRes] =
-        await Promise.all([
-          apiRequest("/api/v1/agents").catch(() => null),
-          apiRequest("/api/v1/skills").catch(() => null),
-          apiRequest("/api/v1/rules").catch(() => null),
-          apiRequest("/api/v1/tools").catch(() => null),
-          apiRequest("/api/v1/providers/settings").catch(() => null),
-          apiRequest("/api/v1/conversations").catch(() => null),
-        ]);
+      const [
+        agentsRes,
+        skillsRes,
+        rulesRes,
+        toolsRes,
+        connsRes,
+        convsRes,
+        tplsRes,
+      ] = await Promise.all([
+        apiRequest("/api/v1/agents").catch(() => null),
+        apiRequest("/api/v1/skills").catch(() => null),
+        apiRequest("/api/v1/rules").catch(() => null),
+        apiRequest("/api/v1/tools").catch(() => null),
+        apiRequest("/api/v1/providers/settings").catch(() => null),
+        apiRequest("/api/v1/conversations").catch(() => null),
+        apiRequest("/api/v1/agent-templates").catch(() => null),
+      ]);
 
-      if (agentsRes?.agents && agentsRes.agents.length > 0) {
+      if (Array.isArray(agentsRes?.agents) && agentsRes.agents.length > 0) {
         state.agents = agentsRes.agents;
         if (agentsRes.activeAgentId) {
           state.activeAgentId = agentsRes.activeAgentId;
         }
       }
-      if (skillsRes?.skills && skillsRes.skills.length > 0) {
+      if (Array.isArray(skillsRes?.skills)) {
         state.skills = skillsRes.skills;
       }
-      if (rulesRes?.rules && rulesRes.rules.length > 0) {
+      if (Array.isArray(rulesRes?.rules)) {
         state.rules = rulesRes.rules;
       }
-      if (toolsRes?.tools && toolsRes.tools.length > 0) {
+      if (Array.isArray(toolsRes?.tools)) {
         state.tools = toolsRes.tools;
+      }
+      if (Array.isArray(tplsRes?.templates)) {
+        state.agentTemplates = tplsRes.templates;
       }
       if (connsRes?.connections && connsRes.connections.length > 0) {
         state.modelConnections = connsRes.connections;
@@ -1808,7 +1834,21 @@ export function useAppStore() {
       typeof open === "boolean" ? open : !state.conversationSidebarOpen;
   }
 
+  const activeConversationAgent = computed<AgentProfile | undefined>(() => {
+    const conv = state.conversations.find(
+      (c) => c.id === state.activeConversationId,
+    );
+    if (conv?.agentId) {
+      const bound = state.agents.find((a) => a.id === conv.agentId);
+      if (bound) return bound;
+    }
+    return (
+      state.agents.find((a) => a.id === state.activeAgentId) || state.agents[0]
+    );
+  });
+
   async function createConversation(options?: {
+    agentId?: string;
     title?: string;
     isPinned?: boolean;
   }): Promise<ConversationSummary> {
@@ -1817,10 +1857,11 @@ export function useAppStore() {
         ...state.messages,
       ]);
     }
+    const targetAgentId = options?.agentId || state.activeAgentId;
     const now = new Date().toISOString();
     let created: ConversationSummary = {
       id: `conv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      agentId: state.activeAgentId,
+      agentId: targetAgentId,
       title: options?.title?.trim() || "New Conversation",
       isPinned: Boolean(options?.isPinned),
       titleCustomized: Boolean(options?.title?.trim()),
@@ -1834,7 +1875,7 @@ export function useAppStore() {
         const res = await apiRequest("/api/v1/conversations", {
           method: "POST",
           body: JSON.stringify({
-            agentId: state.activeAgentId,
+            agentId: targetAgentId,
             title: options?.title,
             isPinned: options?.isPinned,
           }),
@@ -1853,6 +1894,30 @@ export function useAppStore() {
     localConversationMessages.set(created.id, []);
     state.chatError = null;
     state.pendingToolConfirmations = [];
+    return created;
+  }
+
+  /**
+   * Starts or focuses a conversation explicitly bound to `agentId` and switches to Chat.
+   * Does NOT mutate `state.activeAgentId` (default agent) or `state.focusedAgentId`.
+   */
+  async function startConversationWithAgent(
+    agentId: string,
+    options?: { forceNew?: boolean; title?: string },
+  ): Promise<ConversationSummary> {
+    const existing = !options?.forceNew
+      ? state.conversations.find((c) => c.agentId === agentId)
+      : undefined;
+    if (existing) {
+      await selectConversation(existing.id);
+      setTab("chat");
+      return existing;
+    }
+    const created = await createConversation({
+      agentId,
+      title: options?.title,
+    });
+    setTab("chat");
     return created;
   }
 
@@ -2093,9 +2158,12 @@ export function useAppStore() {
     };
 
     try {
-      const activeAgent =
-        state.agents.find((a) => a.id === state.activeAgentId) ||
-        state.agents[0];
+      const activeConv = state.conversations.find(
+        (c) => c.id === currentConvId,
+      );
+      const targetAgentId = activeConv?.agentId || state.activeAgentId;
+      const conversationAgent =
+        state.agents.find((a) => a.id === targetAgentId) || state.agents[0];
       const baseUrl = await resolveApiBaseUrl();
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
@@ -2109,9 +2177,9 @@ export function useAppStore() {
         conversationId: currentConvId,
         message: rawText || content,
         attachments: attachments.length > 0 ? attachments : undefined,
-        agentId: state.activeAgentId,
-        model: activeAgent?.preferredModel,
-        provider: activeAgent?.preferredProvider,
+        agentId: targetAgentId,
+        model: conversationAgent?.preferredModel,
+        provider: conversationAgent?.preferredProvider,
         confirmedToolCallIds,
       };
 
@@ -2182,6 +2250,12 @@ export function useAppStore() {
               }
               liveBubble.timestamp = data.message.timestamp;
               liveBubble.status = "complete";
+              if (
+                Array.isArray(data.toolExecutions) &&
+                data.toolExecutions.length > 0
+              ) {
+                liveBubble.toolExecutions = data.toolExecutions;
+              }
               if (data.conversation) {
                 upsertConversationSummary(data.conversation);
               }
@@ -2229,7 +2303,13 @@ export function useAppStore() {
           upsertConversationSummary(jsonRes.conversation);
         }
         if (jsonRes?.message) {
-          state.messages.push(jsonRes.message);
+          state.messages.push({
+            ...jsonRes.message,
+            ...(Array.isArray(jsonRes.toolExecutions) &&
+            jsonRes.toolExecutions.length > 0
+              ? { toolExecutions: jsonRes.toolExecutions }
+              : {}),
+          });
         }
         if (jsonRes?.pendingConfirmations) {
           state.pendingToolConfirmations = jsonRes.pendingConfirmations;
@@ -2323,8 +2403,7 @@ export function useAppStore() {
               ? "anthropic"
               : "gemini");
 
-    const targetAgent =
-      state.agents.find((a) => a.id === state.activeAgentId) || state.agents[0];
+    const targetAgent = activeConversationAgent.value || state.agents[0];
 
     if (targetAgent) {
       targetAgent.preferredModel = model;
@@ -2500,6 +2579,36 @@ export function useAppStore() {
   }
 
   // --- Agent & Personalization Actions ---
+  function setFocusedAgent(agentId: string | null) {
+    state.focusedAgentId = agentId;
+  }
+
+  function upsertAgentInState(agent: AgentProfile) {
+    const idx = state.agents.findIndex((a) => a.id === agent.id);
+    if (idx === -1) {
+      state.agents.push(agent);
+    } else {
+      state.agents[idx] = agent;
+    }
+  }
+
+  async function createAgent(
+    input: Partial<AgentProfile>,
+  ): Promise<AgentProfile> {
+    if (!state.isAuthenticated || state.isGuest) {
+      throw new Error("Authentication required to create an Agent");
+    }
+    const created = (await apiRequest("/api/v1/agents", {
+      method: "POST",
+      body: JSON.stringify(input),
+    })) as AgentProfile;
+    upsertAgentInState(created);
+    if (created.isActive) {
+      state.activeAgentId = created.id;
+    }
+    return created;
+  }
+
   async function updateAgent(agentId: string, partial: Partial<AgentProfile>) {
     const prevAgents = JSON.parse(JSON.stringify(state.agents));
     const target = state.agents.find((a) => a.id === agentId);
@@ -2507,10 +2616,13 @@ export function useAppStore() {
       Object.assign(target, partial);
     }
     try {
-      await apiRequest(`/api/v1/agents/${agentId}`, {
+      const updated = (await apiRequest(`/api/v1/agents/${agentId}`, {
         method: "PATCH",
         body: JSON.stringify(partial),
-      });
+      })) as AgentProfile | undefined;
+      if (updated?.id) {
+        upsertAgentInState(updated);
+      }
     } catch (err: any) {
       state.agents = prevAgents;
       state.errorMessage =
@@ -2519,9 +2631,72 @@ export function useAppStore() {
     }
   }
 
+  async function deleteAgent(agentId: string): Promise<void> {
+    const prevAgents = JSON.parse(JSON.stringify(state.agents));
+    const prevActive = state.activeAgentId;
+    try {
+      const res = await apiRequest(
+        `/api/v1/agents/${encodeURIComponent(agentId)}`,
+        { method: "DELETE" },
+      );
+      state.agents = state.agents.filter((a) => a.id !== agentId);
+      delete state.effectiveConfigsByAgentId[agentId];
+      if (res?.activeAgentId) {
+        state.activeAgentId = res.activeAgentId;
+      } else if (state.activeAgentId === agentId) {
+        state.activeAgentId = state.agents[0]?.id || "";
+      }
+      if (state.focusedAgentId === agentId) {
+        state.focusedAgentId = null;
+      }
+    } catch (err: any) {
+      state.agents = prevAgents;
+      state.activeAgentId = prevActive;
+      state.errorMessage = err?.message || "Failed to delete agent";
+      throw err;
+    }
+  }
+
+  async function archiveAgent(agentId: string): Promise<void> {
+    const res = await apiRequest(
+      `/api/v1/agents/${encodeURIComponent(agentId)}/archive`,
+      { method: "POST", body: "{}" },
+    );
+    state.agents = state.agents.filter((a) => a.id !== agentId);
+    delete state.effectiveConfigsByAgentId[agentId];
+    if (res?.activeAgentId) {
+      state.activeAgentId = res.activeAgentId;
+    }
+    if (state.focusedAgentId === agentId) {
+      state.focusedAgentId = null;
+    }
+  }
+
+  async function cloneAgent(
+    agentId: string,
+    name?: string,
+  ): Promise<AgentProfile> {
+    const cloned = (await apiRequest(
+      `/api/v1/agents/${encodeURIComponent(agentId)}/clone`,
+      {
+        method: "POST",
+        body: JSON.stringify(name ? { name } : {}),
+      },
+    )) as AgentProfile;
+    upsertAgentInState(cloned);
+    const rulesRes = await apiRequest("/api/v1/rules").catch(() => null);
+    if (Array.isArray(rulesRes?.rules)) {
+      state.rules = rulesRes.rules;
+    }
+    return cloned;
+  }
+
   async function setActiveAgent(agentId: string) {
     const prevActive = state.activeAgentId;
     state.activeAgentId = agentId;
+    for (const a of state.agents) {
+      a.isActive = a.id === agentId;
+    }
     try {
       await apiRequest(`/api/v1/agents/${agentId}/active`, {
         method: "POST",
@@ -2529,13 +2704,214 @@ export function useAppStore() {
       });
     } catch (err: any) {
       state.activeAgentId = prevActive;
+      for (const a of state.agents) {
+        a.isActive = a.id === prevActive;
+      }
       state.errorMessage = err?.message || "Failed to set active agent";
       throw err;
     }
   }
 
+  async function assignToolToAgent(
+    agentId: string,
+    toolId: string,
+    options?: {
+      enabled?: boolean;
+      priority?: number;
+      confirmationPolicy?: "inherit" | "always";
+    },
+  ): Promise<AgentToolBinding> {
+    const res = await apiRequest(
+      `/api/v1/agents/${encodeURIComponent(agentId)}/tools`,
+      {
+        method: "POST",
+        body: JSON.stringify({ toolId, ...(options || {}) }),
+      },
+    );
+    if (res?.agent) upsertAgentInState(res.agent);
+    return res.binding as AgentToolBinding;
+  }
+
+  async function updateAgentToolBinding(
+    agentId: string,
+    toolId: string,
+    patch: {
+      enabled?: boolean;
+      priority?: number;
+      confirmationPolicy?: "inherit" | "always";
+    },
+  ): Promise<AgentToolBinding> {
+    const res = await apiRequest(
+      `/api/v1/agents/${encodeURIComponent(agentId)}/tools/${encodeURIComponent(toolId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      },
+    );
+    if (res?.agent) upsertAgentInState(res.agent);
+    return res.binding as AgentToolBinding;
+  }
+
+  async function unassignToolFromAgent(
+    agentId: string,
+    toolId: string,
+  ): Promise<void> {
+    const res = await apiRequest(
+      `/api/v1/agents/${encodeURIComponent(agentId)}/tools/${encodeURIComponent(toolId)}`,
+      { method: "DELETE" },
+    );
+    if (res?.agent) upsertAgentInState(res.agent);
+  }
+
+  async function assignSkillToAgent(
+    agentId: string,
+    skillId: string,
+    options?: {
+      enabled?: boolean;
+      priority?: number;
+      position?: number;
+      instructionOverride?: string;
+    },
+  ): Promise<AgentSkillBinding> {
+    const res = await apiRequest(
+      `/api/v1/agents/${encodeURIComponent(agentId)}/skills`,
+      {
+        method: "POST",
+        body: JSON.stringify({ skillId, ...(options || {}) }),
+      },
+    );
+    if (res?.agent) upsertAgentInState(res.agent);
+    return res.binding as AgentSkillBinding;
+  }
+
+  async function updateAgentSkillBinding(
+    agentId: string,
+    skillId: string,
+    patch: {
+      enabled?: boolean;
+      priority?: number;
+      position?: number;
+      instructionOverride?: string | null;
+    },
+  ): Promise<AgentSkillBinding> {
+    const res = await apiRequest(
+      `/api/v1/agents/${encodeURIComponent(agentId)}/skills/${encodeURIComponent(skillId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      },
+    );
+    if (res?.agent) upsertAgentInState(res.agent);
+    return res.binding as AgentSkillBinding;
+  }
+
+  async function unassignSkillFromAgent(
+    agentId: string,
+    skillId: string,
+  ): Promise<void> {
+    const res = await apiRequest(
+      `/api/v1/agents/${encodeURIComponent(agentId)}/skills/${encodeURIComponent(skillId)}`,
+      { method: "DELETE" },
+    );
+    if (res?.agent) upsertAgentInState(res.agent);
+  }
+
+  async function fetchEffectiveAgentConfig(
+    agentId: string,
+  ): Promise<EffectiveAgentConfiguration | null> {
+    if (!state.isAuthenticated || state.isGuest) return null;
+    const cfg = (await apiRequest(
+      `/api/v1/agents/${encodeURIComponent(agentId)}/effective-config`,
+    )) as EffectiveAgentConfiguration;
+    if (cfg && cfg.agent) {
+      state.effectiveConfigsByAgentId[agentId] = cfg;
+    }
+    return cfg;
+  }
+
+  async function fetchAgentAuditEvents(
+    agentId: string,
+  ): Promise<AgentAuditEvent[]> {
+    if (!state.isAuthenticated || state.isGuest) return [];
+    const res = await apiRequest(
+      `/api/v1/agents/${encodeURIComponent(agentId)}/audit`,
+    );
+    return Array.isArray(res?.events) ? res.events : [];
+  }
+
+  async function listAgentConfigVersions(
+    agentId: string,
+  ): Promise<AgentConfigVersion[]> {
+    if (!state.isAuthenticated || state.isGuest) return [];
+    const res = await apiRequest(
+      `/api/v1/agents/${encodeURIComponent(agentId)}/versions`,
+    );
+    return Array.isArray(res?.versions) ? res.versions : [];
+  }
+
+  async function saveAgentConfigVersion(
+    agentId: string,
+    label?: string,
+  ): Promise<AgentConfigVersion> {
+    const res = await apiRequest(
+      `/api/v1/agents/${encodeURIComponent(agentId)}/versions`,
+      {
+        method: "POST",
+        body: JSON.stringify(label ? { label } : {}),
+      },
+    );
+    return res.version as AgentConfigVersion;
+  }
+
+  async function restoreAgentConfigVersion(
+    agentId: string,
+    versionId: string,
+  ): Promise<AgentProfile> {
+    const res = await apiRequest(
+      `/api/v1/agents/${encodeURIComponent(agentId)}/versions/${encodeURIComponent(versionId)}/restore`,
+      {
+        method: "POST",
+        body: "{}",
+      },
+    );
+    if (res?.agent) upsertAgentInState(res.agent);
+    return res.agent as AgentProfile;
+  }
+
+  async function fetchAgentTemplates(): Promise<AgentTemplate[]> {
+    if (!state.isAuthenticated || state.isGuest) return [];
+    const res = await apiRequest("/api/v1/agent-templates");
+    if (Array.isArray(res?.templates)) {
+      state.agentTemplates = res.templates;
+    }
+    return state.agentTemplates;
+  }
+
+  async function createAgentTemplate(
+    input: Omit<AgentTemplate, "id" | "createdAt" | "updatedAt">,
+  ): Promise<AgentTemplate> {
+    const res = await apiRequest("/api/v1/agent-templates", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+    if (res?.template) {
+      state.agentTemplates.unshift(res.template);
+    }
+    return res.template as AgentTemplate;
+  }
+
+  async function deleteAgentTemplate(templateId: string): Promise<void> {
+    await apiRequest(
+      `/api/v1/agent-templates/${encodeURIComponent(templateId)}`,
+      { method: "DELETE" },
+    );
+    state.agentTemplates = state.agentTemplates.filter(
+      (t) => t.id !== templateId,
+    );
+  }
+
   // --- Skills Actions ---
-  async function addSkill(skill: Omit<SkillItem, "id">) {
+  async function addSkill(skill: Omit<SkillItem, "id">): Promise<SkillItem> {
     const prevSkills = [...state.skills];
     const newSkill: SkillItem = {
       ...skill,
@@ -2543,11 +2919,14 @@ export function useAppStore() {
     };
     state.skills.push(newSkill);
     try {
-      const res = await apiRequest("/api/v1/skills", {
+      const res = (await apiRequest("/api/v1/skills", {
         method: "POST",
         body: JSON.stringify(skill),
-      });
-      if (res?.id) newSkill.id = res.id;
+      })) as SkillItem;
+      if (res?.id) {
+        Object.assign(newSkill, res);
+      }
+      return newSkill;
     } catch (err: any) {
       state.skills = prevSkills;
       state.errorMessage = err?.message || "Failed to add skill";
@@ -2573,18 +2952,26 @@ export function useAppStore() {
 
   async function deleteSkill(id: string) {
     const prevSkills = [...state.skills];
+    const prevAgents = JSON.parse(JSON.stringify(state.agents));
     state.skills = state.skills.filter((s) => s.id !== id);
+    for (const ag of state.agents) {
+      ag.associatedSkillIds = ag.associatedSkillIds.filter((sid) => sid !== id);
+      if (ag.skillBindings) {
+        ag.skillBindings = ag.skillBindings.filter((b) => b.skillId !== id);
+      }
+    }
     try {
       await apiRequest(`/api/v1/skills/${id}`, { method: "DELETE" });
     } catch (err: any) {
       state.skills = prevSkills;
+      state.agents = prevAgents;
       state.errorMessage = err?.message || "Failed to delete skill";
       throw err;
     }
   }
 
   // --- Rules Actions ---
-  async function addRule(rule: Omit<RuleItem, "id">) {
+  async function addRule(rule: Omit<RuleItem, "id">): Promise<RuleItem> {
     const prevRules = [...state.rules];
     const newRule: RuleItem = {
       ...rule,
@@ -2592,11 +2979,14 @@ export function useAppStore() {
     };
     state.rules.push(newRule);
     try {
-      const res = await apiRequest("/api/v1/rules", {
+      const res = (await apiRequest("/api/v1/rules", {
         method: "POST",
         body: JSON.stringify(rule),
-      });
-      if (res?.id) newRule.id = res.id;
+      })) as RuleItem;
+      if (res?.id) {
+        Object.assign(newRule, res);
+      }
+      return newRule;
     } catch (err: any) {
       state.rules = prevRules;
       state.errorMessage = err?.message || "Failed to add rule";
@@ -2609,10 +2999,13 @@ export function useAppStore() {
     const item = state.rules.find((r) => r.id === id);
     if (item) Object.assign(item, partial);
     try {
-      await apiRequest(`/api/v1/rules/${id}`, {
+      const res = (await apiRequest(`/api/v1/rules/${id}`, {
         method: "PATCH",
         body: JSON.stringify(partial),
-      });
+      })) as RuleItem | undefined;
+      if (res?.id && item) {
+        Object.assign(item, res);
+      }
     } catch (err: any) {
       state.rules = prevRules;
       state.errorMessage = err?.message || "Failed to update rule";
@@ -2673,10 +3066,18 @@ export function useAppStore() {
     id: string,
     args: Record<string, unknown> = {},
     confirmed = false,
+    options?: { agentId?: string; conversationId?: string },
   ): Promise<ToolExecutionResponse> {
     return (await apiRequest(`/api/v1/tools/${id}/execute`, {
       method: "POST",
-      body: JSON.stringify({ args, confirmed }),
+      body: JSON.stringify({
+        args,
+        confirmed,
+        ...(options?.agentId ? { agentId: options.agentId } : {}),
+        ...(options?.conversationId
+          ? { conversationId: options.conversationId }
+          : {}),
+      }),
     })) as ToolExecutionResponse;
   }
 
@@ -4148,8 +4549,10 @@ export function useAppStore() {
     exitGuestPreview,
     // Companion & Chat exports
     fetchCompanionData,
+    activeConversationAgent,
     toggleConversationSidebar,
     createConversation,
+    startConversationWithAgent,
     selectConversation,
     renameConversation,
     togglePinConversation,
@@ -4170,8 +4573,27 @@ export function useAppStore() {
     deleteCodeSession,
     executeCodeSnippet,
     setChatModel,
+    setFocusedAgent,
+    createAgent,
     updateAgent,
+    deleteAgent,
+    archiveAgent,
+    cloneAgent,
     setActiveAgent,
+    assignToolToAgent,
+    updateAgentToolBinding,
+    unassignToolFromAgent,
+    assignSkillToAgent,
+    updateAgentSkillBinding,
+    unassignSkillFromAgent,
+    fetchEffectiveAgentConfig,
+    fetchAgentAuditEvents,
+    listAgentConfigVersions,
+    saveAgentConfigVersion,
+    restoreAgentConfigVersion,
+    fetchAgentTemplates,
+    createAgentTemplate,
+    deleteAgentTemplate,
     addSkill,
     updateSkill,
     deleteSkill,

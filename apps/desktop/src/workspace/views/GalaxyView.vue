@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useAppStore } from "@vrm/app-core";
+import type { AgentProfile } from "@vrm/platform-contracts";
 import GalaxyCanvas from "../components/galaxy/GalaxyCanvas.vue";
 import GalaxyHUD from "../components/galaxy/GalaxyHUD.vue";
 import GalaxyNavigation from "../components/galaxy/GalaxyNavigation.vue";
+import AgentCreationWorkbench from "../components/galaxy/AgentCreationWorkbench.vue";
 import StarSystemWorkbench, {
   type SystemWorkbenchTab,
 } from "../components/galaxy/StarSystemWorkbench.vue";
@@ -32,6 +34,8 @@ const store = useAppStore();
 const canvasCompRef = ref<InstanceType<typeof GalaxyCanvas> | null>(null);
 const selection = ref<GalaxySelection>({ kind: "overview" });
 const inspectorOpen = ref(true);
+const demoMode = ref(false);
+const showCreateAgentModal = ref(false);
 const workbenchInitialTab = ref<SystemWorkbenchTab>("overview");
 const environmentMode = ref<GalaxyEnvironmentMode>("galaxy");
 const hyperspaceState = ref<HyperspaceStateSnapshot>({
@@ -78,7 +82,7 @@ const perfStats = ref<GalaxyPerformanceStats>({
 
 const galaxy = computed(() =>
   loadAgentGalaxy({
-    includeDemoSystems: true,
+    includeDemoSystems: demoMode.value,
     liveAgents: store.state.agents,
     liveSkills: store.state.skills,
     liveRules: store.state.rules,
@@ -91,6 +95,24 @@ const metrics = computed(() => computeGalaxyOverviewMetrics(galaxy.value));
 const resolved = computed(() =>
   resolveGalaxySelection(galaxy.value, selection.value),
 );
+
+// Keep Focused Agent synchronized with Star System inspection without mutating activeAgentId
+watch(
+  () => resolved.value.system,
+  (sys) => {
+    store.setFocusedAgent(sys && !sys.isDemo ? sys.star.profile.id : null);
+  },
+  { immediate: true },
+);
+
+function handleAgentCreated(agent: AgentProfile) {
+  showCreateAgentModal.value = false;
+  selectSystem(`live_${agent.id}`);
+}
+
+async function handleStartChatFromOverview(agentId: string) {
+  await store.startConversationWithAgent(agentId);
+}
 
 function selectOverview() {
   selection.value = { kind: "overview" };
@@ -309,7 +331,13 @@ onBeforeUnmount(() => {
         v-if="selection.kind === 'overview'"
         :metrics="metrics"
         :systems="galaxy.systems"
+        :active-agent-id="store.state.activeAgentId"
+        :focused-agent-id="store.state.focusedAgentId"
+        :demo-mode="demoMode"
         @select-system="selectSystem"
+        @open-create-agent="showCreateAgentModal = true"
+        @toggle-demo-mode="demoMode = !demoMode"
+        @start-chat="handleStartChatFromOverview"
       />
 
       <AgentProfileInspector
@@ -317,6 +345,8 @@ onBeforeUnmount(() => {
         :star="resolved.system.star"
         :system-name="resolved.system.name"
         :role="resolved.system.role"
+        @agent-cloned="(id) => selectSystem('live_' + id)"
+        @agent-deleted="selectOverview"
       />
 
       <PlanetInspector
@@ -325,6 +355,10 @@ onBeforeUnmount(() => {
         "
         :planet="resolved.planet"
         :system-id="resolved.system.id"
+        :agent-id="
+          resolved.system.isDemo ? undefined : resolved.system.star.profile.id
+        "
+        :is-demo="resolved.system.isDemo"
         @select-satellite="
           (satId) =>
             selectSatellite(resolved.system!.id, resolved.planet!.id, satId)
@@ -341,6 +375,9 @@ onBeforeUnmount(() => {
         "
         :satellite="resolved.satellite"
         :planet-name="resolved.planet.name"
+        :agent-id="
+          resolved.system.isDemo ? undefined : resolved.system.star.profile.id
+        "
         @back-to-planet="selectPlanet(resolved.system.id, resolved.planet.id)"
       />
 
@@ -352,6 +389,9 @@ onBeforeUnmount(() => {
           resolved.asteroid
         "
         :asteroid="resolved.asteroid"
+        :agent-id="
+          resolved.system.isDemo ? undefined : resolved.system.star.profile.id
+        "
         @back-to-system="selectSystem(resolved.system.id)"
       />
 
@@ -364,6 +404,9 @@ onBeforeUnmount(() => {
         "
         :asteroid="resolved.asteroid"
         :agent-name="resolved.system.star.profile.name"
+        :agent-id="
+          resolved.system.isDemo ? undefined : resolved.system.star.profile.id
+        "
         @back-to-system="selectSystem(resolved.system.id)"
       />
 
@@ -379,8 +422,16 @@ onBeforeUnmount(() => {
         @select-asteroid="
           (belt, resId) => selectAsteroid(resolved.system!.id, belt, resId)
         "
+        @agent-cloned="(id) => selectSystem('live_' + id)"
+        @agent-deleted="selectOverview"
       />
     </aside>
+
+    <AgentCreationWorkbench
+      v-if="showCreateAgentModal"
+      @close="showCreateAgentModal = false"
+      @created="handleAgentCreated"
+    />
   </div>
 </template>
 

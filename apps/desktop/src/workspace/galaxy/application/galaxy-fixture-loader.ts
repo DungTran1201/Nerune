@@ -27,18 +27,31 @@ export interface GalaxyLoadOptions {
   solarisCatalogTools?: readonly SolarisToolDefinition[];
 }
 
+const LIVE_SPECTRAL_POOL = ["G", "B", "A", "F", "K", "O", "M"] as const;
+
 function buildLiveBlueprint(
   agent: AgentProfile,
   index: number,
 ): StarSystemBlueprint {
   const safeId = `live_${agent.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+  let idHash = 0;
+  for (let i = 0; i < agent.id.length; i++) {
+    idHash = (idHash * 31 + agent.id.charCodeAt(i)) >>> 0;
+  }
+  const spectralType =
+    agent.galaxyLayout?.spectralType ||
+    LIVE_SPECTRAL_POOL[idHash % LIVE_SPECTRAL_POOL.length] ||
+    "G";
+  const seed =
+    agent.galaxyLayout?.seed ?? 99000 + (idHash % 90000) + index * 37;
+
   return {
     systemId: safeId,
     name: `${agent.name} System`,
-    role: "Active Companion (Repository)",
-    layoutType: "live-companion-triad",
-    seed: 99000 + index * 37,
-    spectralType: "G",
+    role: agent.role?.trim() || "Personal Companion",
+    layoutType: agent.galaxyLayout?.layoutType || "live-companion-system",
+    seed,
+    spectralType,
     starRadius: 2.75,
     starRotationPeriod: 16,
     starRotationDirection: 1,
@@ -132,42 +145,43 @@ function buildLiveBlueprint(
 }
 
 /**
- * Loads the Agent Galaxy combining the 10 deterministic DEMO star systems
- * and optionally any live CompanionRepository agents from the workspace store.
+ * Loads the Agent Galaxy from live CompanionRepository agents by default (production mode),
+ * and optionally appends the 10 deterministic DEMO star systems when Demo Mode is explicitly enabled.
  */
 export function loadAgentGalaxy(
   options: GalaxyLoadOptions = {},
 ): GalaxyDefinition {
-  const includeDemo = options.includeDemoSystems !== false;
+  const includeDemo = options.includeDemoSystems === true;
   const demoSystems = includeDemo ? buildDemoGalaxy().systems : [];
-  const liveAgents = options.liveAgents ?? [];
+  const liveAgents = (options.liveAgents ?? []).filter(
+    (a) => a.status !== "archived",
+  );
 
   const totalCount = demoSystems.length + liveAgents.length;
   const liveSystems: StarSystemDefinition[] = liveAgents.map((agent, idx) => {
     const bundle = buildLiveAgentBundle({
       agent,
+      role: agent.role,
       skills: options.liveSkills ?? [],
       rules: options.liveRules ?? [],
       tools: options.liveTools ?? [],
-      solarisTools: options.solarisCatalogTools,
     });
     const blueprint = buildLiveBlueprint(agent, idx);
     return mapBundleToStarSystem({
       bundle,
       blueprint,
-      galaxyIndex: demoSystems.length + idx,
+      galaxyIndex: includeDemo ? demoSystems.length + idx : idx,
       totalSystems: totalCount,
     });
   });
 
-  // Re-index galactic coordinates across the combined total if live systems are included
   const systems: StarSystemDefinition[] =
     liveSystems.length === 0 ? demoSystems : [...liveSystems, ...demoSystems];
 
   return {
     id: "solaris_agent_galaxy",
     name: "SOLARIS — Agent Galaxy",
-    isDemo: liveSystems.length === 0,
+    isDemo: includeDemo && liveSystems.length === 0,
     bounds: { ...ANDROMEDA_GALAXY_BOUNDS },
     systems,
   };
