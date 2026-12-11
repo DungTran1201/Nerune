@@ -257,7 +257,11 @@ const unassignedTools = computed(() => {
         ? "Filesystem"
         : s.categoryId === "memory"
           ? "Memory & Knowledge"
-          : "System",
+          : s.categoryId === "vision"
+            ? "Computer Vision"
+            : s.categoryId === "screen"
+              ? "Screen Understanding"
+              : "System",
     description: s.shortDescription,
     handlerAvailable: s.availability === "available",
     permissionLevel:

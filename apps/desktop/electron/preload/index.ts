@@ -194,6 +194,8 @@ const desktopAPI: DesktopAPI = {
     pickDirectory: () =>
       ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_PICK_DIRECTORY),
     pickFile: () => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_PICK_FILE),
+    pickScreenSource: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_PICK_SCREEN_SOURCE),
   },
 };
 

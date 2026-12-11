@@ -420,6 +420,8 @@ export interface ToolDefinition {
     | "System"
     | "Filesystem"
     | "Memory & Knowledge"
+    | "Computer Vision"
+    | "Screen Understanding"
     | "General";
   permissionLevel: "read-only" | "user-action" | "system";
   requiresConfirmation: boolean;
@@ -1285,6 +1287,7 @@ export const IPC_CHANNELS = {
   // Solaris Tool Library channels
   TOOL_LIBRARY_PICK_DIRECTORY: "tool-library:pick-directory",
   TOOL_LIBRARY_PICK_FILE: "tool-library:pick-file",
+  TOOL_LIBRARY_PICK_SCREEN_SOURCE: "tool-library:pick-screen-source",
 } as const;
 
 export type IPCChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

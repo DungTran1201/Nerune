@@ -65,6 +65,12 @@ import {
   SolarisDirectoryGrantRegistry,
   type DirectoryGrantReader,
 } from "./tool-library/security/directory-grant-service.js";
+import {
+  ScreenCaptureService,
+  type ScreenCaptureDriver,
+} from "./tool-library/screen/screen-capture.service.js";
+import { F12VisionAdapterService } from "./tool-library/vision/f12-vision-adapter.service.js";
+import { OcrService } from "./tool-library/vision/ocr.service.js";
 import { handleRuntimeRoutes } from "./routes/runtime.routes.js";
 import { handleVisionRoutes } from "./routes/vision.routes.js";
 
@@ -89,6 +95,10 @@ export interface ServerOptions {
   localModelManager?: LocalModelManagerService;
   localResourceMonitor?: LocalResourceMonitorService;
   visionModelManager?: VisionModelManagerService;
+  screenCaptureDriver?: ScreenCaptureDriver;
+  screenCaptureService?: ScreenCaptureService;
+  ocrService?: OcrService;
+  f12Vision?: F12VisionAdapterService;
 }
 
 class AutoSelectAIRuntimeGateway implements AIRuntimeGateway {
@@ -299,43 +309,6 @@ export function createManagedServer(
     requestRegistry,
   );
   const autonomousMemory = companionRepo.autonomousMemory;
-  const toolLibraryGrantReader: DirectoryGrantReader =
-    options.toolLibraryGrantReader || new SolarisDirectoryGrantRegistry();
-  const toolLibraryRegistry = new ToolDefinitionRegistry();
-  const toolLibraryRepository = new ToolLibraryRepository(options.db);
-  const toolLibraryConfigService = new ToolConfigurationService(
-    toolLibraryRegistry,
-    toolLibraryRepository,
-  );
-  const toolLibraryCatalogService = new ToolCatalogService(
-    toolLibraryRegistry,
-    toolLibraryConfigService,
-    toolLibraryRepository,
-    toolLibraryGrantReader,
-  );
-  const toolLibraryTestService = new ToolTestService(
-    toolLibraryRegistry,
-    toolLibraryConfigService,
-    toolLibraryRepository,
-    toolLibraryGrantReader,
-    autonomousMemory,
-  );
-  const agentSolarisBridge = new AgentSolarisBridgeService(
-    companionRepo,
-    toolLibraryRepository,
-    toolLibraryRegistry,
-    toolLibraryTestService,
-    toolLibraryGrantReader,
-    autonomousMemory,
-  );
-  const contextComposer = new ContextComposerService(
-    companionRepo,
-    toolExecutor,
-    undefined,
-    agentSolarisBridge,
-  );
-  const conversationService = new ConversationService(companionRepo);
-  const codeSandbox = new CodeSandboxService();
   const resolvedModelsDir =
     options.modelsDir ||
     process.env.YCW_MODELS_DIR ||
@@ -370,6 +343,58 @@ export function createManagedServer(
       hardwareEvaluator,
     );
   const visionEvaluationService = new VisionEvaluationService(options.db);
+  const f12VisionAdapter =
+    options.f12Vision ||
+    new F12VisionAdapterService(
+      visionModelManager,
+      visionEvaluationService,
+      gateway,
+    );
+  const ocrService = options.ocrService || new OcrService();
+  const screenCaptureService =
+    options.screenCaptureService ||
+    new ScreenCaptureService(options.screenCaptureDriver);
+
+  const toolLibraryGrantReader: DirectoryGrantReader =
+    options.toolLibraryGrantReader || new SolarisDirectoryGrantRegistry();
+  const toolLibraryRegistry = new ToolDefinitionRegistry();
+  const toolLibraryRepository = new ToolLibraryRepository(options.db);
+  const toolLibraryConfigService = new ToolConfigurationService(
+    toolLibraryRegistry,
+    toolLibraryRepository,
+  );
+  const toolLibraryCatalogService = new ToolCatalogService(
+    toolLibraryRegistry,
+    toolLibraryConfigService,
+    toolLibraryRepository,
+    toolLibraryGrantReader,
+  );
+  const toolLibraryTestService = new ToolTestService(
+    toolLibraryRegistry,
+    toolLibraryConfigService,
+    toolLibraryRepository,
+    toolLibraryGrantReader,
+    autonomousMemory,
+    f12VisionAdapter,
+    ocrService,
+    screenCaptureService,
+  );
+  const agentSolarisBridge = new AgentSolarisBridgeService(
+    companionRepo,
+    toolLibraryRepository,
+    toolLibraryRegistry,
+    toolLibraryTestService,
+    toolLibraryGrantReader,
+    autonomousMemory,
+  );
+  const contextComposer = new ContextComposerService(
+    companionRepo,
+    toolExecutor,
+    undefined,
+    agentSolarisBridge,
+  );
+  const conversationService = new ConversationService(companionRepo);
+  const codeSandbox = new CodeSandboxService();
   const agentRuntimeResolver = new AgentRuntimeResolverService(
     companionRepo,
     toolExecutor,
@@ -696,6 +721,9 @@ export function createManagedServer(
           repository: toolLibraryRepository,
           grantReader: toolLibraryGrantReader,
           agentBridge: agentSolarisBridge,
+          screenCaptureService,
+          ocrService,
+          f12Vision: f12VisionAdapter,
         })
       ) {
         return;
@@ -728,6 +756,7 @@ export function createManagedServer(
   server.requestTimeout = 610_000;
 
   server.on("close", () => {
+    screenCaptureService.dispose();
     void codeSandbox.dispose();
     void autonomousMemory.stop();
     void runtimeLifecycle.shutdown();
@@ -739,6 +768,7 @@ export function createManagedServer(
     companionRepo,
     adminToken,
     dispose: async () => {
+      screenCaptureService.dispose();
       await codeSandbox.dispose();
       await autonomousMemory.stop();
       await runtimeLifecycle.shutdown();

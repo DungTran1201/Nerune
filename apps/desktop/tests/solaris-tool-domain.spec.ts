@@ -36,17 +36,19 @@ describe("F13 Solaris: Tool Catalog Domain, Migration 013, System Tools & Legacy
     db.close();
   });
 
-  it("registers system-managed System and Filesystem categories without empty placeholder categories", () => {
+  it("registers system-managed System, Filesystem, Memory, Vision and Screen categories without empty placeholder categories", () => {
     const registry = new ToolDefinitionRegistry();
     const categories = registry.listCategories();
     expect(categories.map((c) => c.id)).toEqual([
       "system",
       "filesystem",
       "memory",
+      "vision",
+      "screen",
     ]);
 
     const tools = registry.listTools();
-    expect(tools).toHaveLength(12);
+    expect(tools).toHaveLength(22);
     expect(registry.listToolsByCategory("system").map((t) => t.id)).toEqual([
       "system_info",
       "resource_monitor",
@@ -61,6 +63,20 @@ describe("F13 Solaris: Tool Catalog Domain, Migration 013, System Tools & Legacy
       "knowledge_ingest_preview",
       "knowledge_ingest_manage",
       "knowledge_sources_governance",
+    ]);
+    expect(registry.listToolsByCategory("vision").map((t) => t.id)).toEqual([
+      "vision_detect_objects",
+      "vision_segment_image",
+      "vision_estimate_pose",
+      "vision_analyze_image",
+      "vision_read_text",
+    ]);
+    expect(registry.listToolsByCategory("screen").map((t) => t.id)).toEqual([
+      "screen_capture",
+      "screen_read_text",
+      "screen_detect_elements",
+      "screen_understand",
+      "screen_compare",
     ]);
   });
 
@@ -166,8 +182,8 @@ describe("F13 Solaris: Tool Catalog Domain, Migration 013, System Tools & Legacy
       });
       expect(catRes.status).toBe(200);
       const catalog = (await catRes.json()) as any;
-      expect(catalog.categories).toHaveLength(3);
-      expect(catalog.tools).toHaveLength(12);
+      expect(catalog.categories).toHaveLength(5);
+      expect(catalog.tools).toHaveLength(22);
 
       // Missing CSRF on mutation must be rejected with 403
       const noCsrf = await fetch(

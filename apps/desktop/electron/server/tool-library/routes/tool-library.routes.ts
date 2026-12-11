@@ -7,6 +7,9 @@ import type { ToolCatalogService } from "../application/tool-catalog.service.js"
 import type { ToolConfigurationService } from "../application/tool-configuration.service.js";
 import type { ToolTestService } from "../application/tool-test.service.js";
 import type { ToolLibraryRepository } from "../infrastructure/tool-library-repository.js";
+import type { ScreenCaptureService } from "../screen/screen-capture.service.js";
+import type { F12VisionAdapterService } from "../vision/f12-vision-adapter.service.js";
+import type { OcrService } from "../vision/ocr.service.js";
 
 function constantTimeTokenMatch(a?: string | null, b?: string | null): boolean {
   if (!a || !b) return false;
@@ -37,6 +40,9 @@ export interface ToolLibraryRouteDeps {
   repository: ToolLibraryRepository;
   grantReader: DirectoryGrantReader;
   agentBridge?: AgentSolarisBridgeService;
+  screenCaptureService?: ScreenCaptureService;
+  ocrService?: OcrService;
+  f12Vision?: F12VisionAdapterService;
 }
 
 export async function handleToolLibraryRoutes(
@@ -74,6 +80,87 @@ export async function handleToolLibraryRoutes(
 
     if (method === "GET" && pathname === "/api/v1/tool-library/grants") {
       sendJson(200, { grants: deps.grantReader.listGrants() }, rateHeaders);
+      return true;
+    }
+
+    if (pathname === "/api/v1/tool-library/screen-grants") {
+      if (!deps.screenCaptureService) {
+        sendJson(200, { grants: [] }, rateHeaders);
+        return true;
+      }
+      if (method === "GET") {
+        sendJson(
+          200,
+          { grants: deps.screenCaptureService.listGrants(userId) },
+          rateHeaders,
+        );
+        return true;
+      }
+      if (method === "POST") {
+        const sourceId =
+          typeof body.sourceId === "string" ? body.sourceId.trim() : "";
+        const sourceName =
+          typeof body.sourceName === "string" ? body.sourceName.trim() : "";
+        const sourceKind =
+          body.sourceKind === "window"
+            ? "window"
+            : body.sourceKind === "screen"
+              ? "screen"
+              : null;
+        if (!sourceId || !sourceName || !sourceKind) {
+          sendError(
+            400,
+            "invalid_screen_grant",
+            "Fields 'sourceId', 'sourceName', and 'sourceKind' ('screen'|'window') are required.",
+            rateHeaders,
+          );
+          return true;
+        }
+        const grant = deps.screenCaptureService.registerGrant({
+          userId,
+          sourceId,
+          sourceName,
+          sourceKind,
+        });
+        sendJson(201, { grant }, rateHeaders);
+        return true;
+      }
+    }
+
+    const screenGrantMatch = pathname.match(
+      /^\/api\/v1\/tool-library\/screen-grants\/([^/]+)$/,
+    );
+    if (method === "DELETE" && screenGrantMatch && screenGrantMatch[1]) {
+      const grantId = decodeURIComponent(screenGrantMatch[1]);
+      const revoked = deps.screenCaptureService
+        ? deps.screenCaptureService.revokeGrant(userId, grantId)
+        : false;
+      sendJson(200, { revoked, grantId }, rateHeaders);
+      return true;
+    }
+
+    if (
+      method === "GET" &&
+      pathname === "/api/v1/tool-library/vision-ocr-status"
+    ) {
+      const ocr = deps.ocrService
+        ? await deps.ocrService.getStatus()
+        : { available: false, engine: null, status: "needs-config" as const };
+      const [detection, segmentation, pose] = deps.f12Vision
+        ? await Promise.all([
+            deps.f12Vision.getTaskReadiness(userId, "detection"),
+            deps.f12Vision.getTaskReadiness(userId, "segmentation"),
+            deps.f12Vision.getTaskReadiness(userId, "pose"),
+          ])
+        : [null, null, null];
+      sendJson(
+        200,
+        {
+          ocr,
+          vision: { detection, segmentation, pose },
+        },
+        rateHeaders,
+      );
       return true;
     }
 

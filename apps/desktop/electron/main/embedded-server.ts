@@ -3,6 +3,10 @@ import type { IngestionBatchDTO } from "@vrm/platform-contracts";
 import { app } from "electron";
 import type { IngestGrantReader } from "./ingest-grant-registry.js";
 import type { DirectoryGrantReader } from "../server/tool-library/security/directory-grant-service.js";
+import type {
+  ScreenCaptureDriver,
+  ScreenCaptureService,
+} from "../server/tool-library/screen/screen-capture.service.js";
 
 let embeddedAuthServer: import("node:http").Server | null = null;
 let embeddedServerDispose: (() => Promise<void>) | null = null;
@@ -35,6 +39,8 @@ async function verifyRunningAuthServer(port: number): Promise<boolean> {
 export async function startEmbeddedAuthServer(options?: {
   ingestGrantReader?: IngestGrantReader;
   toolLibraryGrantReader?: DirectoryGrantReader;
+  screenCaptureDriver?: ScreenCaptureDriver;
+  screenCaptureService?: ScreenCaptureService;
   onIngestionProgress?: (batch: IngestionBatchDTO) => void;
 }): Promise<void> {
   try {
@@ -64,6 +70,8 @@ export async function startEmbeddedAuthServer(options?: {
       corsOrigins: desktopCorsOrigins,
       ingestGrantReader: options?.ingestGrantReader,
       toolLibraryGrantReader: options?.toolLibraryGrantReader,
+      screenCaptureDriver: options?.screenCaptureDriver,
+      screenCaptureService: options?.screenCaptureService,
       onIngestionProgress: options?.onIngestionProgress,
       modelsDir,
     });
@@ -107,6 +115,9 @@ export async function startEmbeddedAuthServer(options?: {
             db,
             corsOrigins: desktopCorsOrigins,
             ingestGrantReader: options?.ingestGrantReader,
+            toolLibraryGrantReader: options?.toolLibraryGrantReader,
+            screenCaptureDriver: options?.screenCaptureDriver,
+            screenCaptureService: options?.screenCaptureService,
             onIngestionProgress: options?.onIngestionProgress,
             modelsDir,
           });

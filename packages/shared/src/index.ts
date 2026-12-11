@@ -3,6 +3,8 @@ export * from "./notch-geometry.js";
 export * from "./agent-vision.js";
 export * from "./html-imports.js";
 export * from "./solaris-catalog.js";
+export * from "./solaris-vision-catalog.js";
+export * from "./solaris-screen-catalog.js";
 
 export function formatDate(isoString: string): string {
   try {

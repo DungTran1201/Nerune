@@ -1,4 +1,5 @@
-export type SolarisCategoryId = "system" | "filesystem" | "memory";
+export type SolarisCategoryId =
+  "system" | "filesystem" | "memory" | "vision" | "screen";
 
 export type SolarisToolAvailability = "available" | "limited" | "unavailable";
 
@@ -118,7 +119,12 @@ export interface SolarisToolDefinition {
   capabilities: string[];
   tags: string[];
   version: string;
-  sourceType: "builtin-system" | "builtin-filesystem" | "builtin-memory";
+  sourceType:
+    | "builtin-system"
+    | "builtin-filesystem"
+    | "builtin-memory"
+    | "builtin-vision"
+    | "builtin-screen";
   permissionScope: SolarisPermissionScope;
   requiresConfirmation?: boolean;
   availability: SolarisToolAvailability;
@@ -150,6 +156,26 @@ export interface SolarisDirectoryGrantDTO {
 export interface SolarisGrantSelectionResult {
   canceled: boolean;
   grant?: SolarisDirectoryGrantDTO;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface SolarisScreenGrantDTO {
+  grantId: string;
+  sourceId: string;
+  sourceName: string;
+  sourceKind: "screen" | "window";
+  createdAt: string;
+}
+
+export interface SolarisScreenGrantSelectionResult {
+  canceled: boolean;
+  grant?: SolarisScreenGrantDTO;
+  sources?: Array<{
+    sourceId: string;
+    name: string;
+    kind: "screen" | "window";
+  }>;
   errorCode?: string;
   errorMessage?: string;
 }
@@ -198,6 +224,7 @@ export interface SolarisToolDetailSnapshot {
 export interface DesktopToolLibraryAPI {
   pickDirectory: () => Promise<SolarisGrantSelectionResult>;
   pickFile: () => Promise<SolarisGrantSelectionResult>;
+  pickScreenSource?: () => Promise<SolarisScreenGrantSelectionResult>;
 }
 
 export interface AgentSolarisToolBinding {

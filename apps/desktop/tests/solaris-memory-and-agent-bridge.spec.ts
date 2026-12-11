@@ -146,13 +146,15 @@ describe("SOLARIS System, Filesystem & Memory Tools + Agent-F13 Bridge (ADR-0020
     }
   });
 
-  it("registers all 12 Solaris tools across system, filesystem, and memory with full schemas and presets", () => {
+  it("registers all 22 Solaris tools across system, filesystem, memory, vision, and screen with full schemas and presets", () => {
     expect(SOLARIS_CATEGORY_DEFINITIONS.map((c) => c.id)).toEqual([
       "system",
       "filesystem",
       "memory",
+      "vision",
+      "screen",
     ]);
-    expect(SOLARIS_ALL_TOOL_DEFINITIONS).toHaveLength(12);
+    expect(SOLARIS_ALL_TOOL_DEFINITIONS).toHaveLength(22);
 
     for (const def of registry.listTools()) {
       expect(def.availability).toBe("available");

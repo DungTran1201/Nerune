@@ -4,6 +4,9 @@ import type {
   SolarisToolTestResult,
 } from "@vrm/platform-contracts";
 import type { AutonomousMemoryEngine } from "../../memory/engine/index.js";
+import type { F12VisionAdapterService } from "../vision/f12-vision-adapter.service.js";
+import type { OcrService } from "../vision/ocr.service.js";
+import type { ScreenCaptureService } from "../screen/screen-capture.service.js";
 import type { DirectoryGrantReader } from "../security/directory-grant-service.js";
 import { ToolLibrarySecurityError } from "../security/file-access-policy.js";
 import type { ToolDefinitionRegistry } from "../infrastructure/tool-definition-registry.js";
@@ -26,6 +29,9 @@ export class ToolTestService {
     private readonly repository: ToolLibraryRepository,
     private readonly grantReader: DirectoryGrantReader,
     private readonly autonomousMemory?: AutonomousMemoryEngine,
+    private readonly f12Vision?: F12VisionAdapterService,
+    private readonly ocrService?: OcrService,
+    private readonly screenCapture?: ScreenCaptureService,
   ) {}
 
   public async executeTest(
@@ -62,12 +68,20 @@ export class ToolTestService {
         toolId,
       );
 
+      const timeoutMs =
+        reg.definition.categoryId === "vision" ||
+        reg.definition.categoryId === "screen"
+          ? 16000
+          : DEFAULT_EXEC_TIMEOUT_MS;
       const executionPromise = Promise.resolve(
         reg.handler(validatedArgs, config.values, {
           userId,
           tool: reg.definition,
           grantReader: this.grantReader,
           autonomousMemory: this.autonomousMemory,
+          f12Vision: this.f12Vision,
+          ocrService: this.ocrService,
+          screenCapture: this.screenCapture,
           agentId: extras?.agentId,
           conversationId: extras?.conversationId,
           confirmed: extras?.confirmed,
@@ -80,11 +94,11 @@ export class ToolTestService {
           reject(
             new ToolLibrarySecurityError(
               "execution_timeout",
-              `Tool execution timed out after ${DEFAULT_EXEC_TIMEOUT_MS}ms.`,
+              `Tool execution timed out after ${timeoutMs}ms.`,
               504,
             ),
           );
-        }, DEFAULT_EXEC_TIMEOUT_MS);
+        }, timeoutMs);
       });
 
       const output = await Promise.race([
@@ -295,6 +309,15 @@ export class ToolTestService {
   ): Record<string, unknown> {
     const summary: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(args)) {
+      if (
+        (key === "imageBase64" ||
+          key === "imageBase64A" ||
+          key === "imageBase64B") &&
+        typeof val === "string"
+      ) {
+        summary[`${key}Bytes`] = Buffer.byteLength(val, "utf8");
+        continue;
+      }
       if (typeof val === "string") {
         summary[key] = val.length > 96 ? `${val.slice(0, 93)}...` : val;
       } else if (Array.isArray(val)) {
@@ -311,9 +334,14 @@ export class ToolTestService {
   ): Record<string, unknown> {
     const summary: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(output)) {
-      // Never persist full file contents or memory capsules in SQLite test run history
+      // Never persist full file contents, memory capsules, images, or OCR screen text in SQLite test run history
       if (
-        (key === "content" || key === "capsuleText") &&
+        (key === "content" ||
+          key === "capsuleText" ||
+          key === "imageBase64" ||
+          key === "ocrText" ||
+          key === "text" ||
+          key === "textSummary") &&
         typeof val === "string"
       ) {
         summary[`${key}PreviewChars`] = val.length;

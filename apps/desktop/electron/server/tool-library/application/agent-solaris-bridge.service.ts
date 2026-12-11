@@ -26,6 +26,10 @@ function mapCategoryLabel(
       return "Filesystem";
     case "memory":
       return "Memory & Knowledge";
+    case "vision":
+      return "Computer Vision";
+    case "screen":
+      return "Screen Understanding";
     case "system":
     default:
       return "System";
@@ -68,14 +72,26 @@ function mapToolErrorCode(code: string | undefined): ToolErrorCode {
     case "execution_failed":
       return code;
     case "grant_not_found":
+    case "screen_grant_not_found":
     case "path_outside_grant":
     case "sensitive_path_blocked":
     case "memory_policy_disabled":
     case "memory_learning_disabled":
     case "source_forget_disabled":
       return "permission_denied";
+    case "invalid_image":
+    case "unsupported_image_format":
+      return "invalid_arguments";
     case "symlink_escape":
       return "permission_denied";
+    case "vision_busy":
+    case "vision_model_not_ready":
+    case "vision_runtime_unavailable":
+    case "hardware_incompatible":
+    case "capture_not_found":
+    case "screen_capture_unavailable":
+    case "ocr_backend_unavailable":
+      return "execution_failed";
     default:
       return "execution_failed";
   }

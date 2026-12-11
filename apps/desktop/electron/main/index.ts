@@ -73,10 +73,12 @@ import {
 } from "./embedded-server.js";
 import { IngestGrantRegistry } from "./ingest-grant-registry.js";
 import { SolarisDirectoryGrantRegistry } from "../server/tool-library/security/directory-grant-service.js";
+import { ElectronScreenCaptureDriver } from "./screen-capture-host.js";
 import { SOLARIS_READABLE_TEXT_EXTENSIONS } from "@vrm/shared";
 
 const ingestGrantRegistry = new IngestGrantRegistry();
 const solarisDirectoryGrantRegistry = new SolarisDirectoryGrantRegistry();
+const electronScreenCaptureDriver = new ElectronScreenCaptureDriver();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -2187,6 +2189,59 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(
+    IPC_CHANNELS.TOOL_LIBRARY_PICK_SCREEN_SOURCE,
+    async (event) => {
+      if (!validateIpcSender(event.sender, allowedWindows())) {
+        throw new Error("Unauthorized IPC sender");
+      }
+      const sources = await electronScreenCaptureDriver.listAvailableSources();
+      if (sources.length === 0) {
+        return {
+          canceled: true,
+          sources: [],
+          errorCode: "no_screen_sources",
+          errorMessage: "No open screens or windows found to capture.",
+        };
+      }
+      const candidates = sources.slice(0, 6);
+      const parent = mainWindow || stageWindow || undefined;
+      const buttons = [
+        ...candidates.map(
+          (s) =>
+            `${s.kind === "screen" ? "Screen" : "Window"}: ${s.name.slice(0, 32)}`,
+        ),
+        "Cancel",
+      ];
+      const picked = await dialog.showMessageBox(parent!, {
+        type: "question",
+        title: "Authorize One-Shot Screen Capture Source",
+        message:
+          "Select a screen or window to authorize for explicit one-shot capture:",
+        detail:
+          "Only the selected source can be captured on demand. Continuous recording is never enabled.",
+        buttons,
+        cancelId: buttons.length - 1,
+        defaultId: 0,
+      });
+      if (picked.response < 0 || picked.response >= candidates.length) {
+        return { canceled: true, sources };
+      }
+      const chosen = candidates[picked.response]!;
+      return {
+        canceled: false,
+        sources,
+        grant: {
+          grantId: `picked_${chosen.sourceId}`,
+          sourceId: chosen.sourceId,
+          sourceName: chosen.name,
+          sourceKind: chosen.kind,
+          createdAt: new Date().toISOString(),
+        },
+      };
+    },
+  );
+
+  ipcMain.handle(
     IPC_CHANNELS.STAGE_REPORT_MODEL_STATUS,
     async (
       event,
@@ -2632,6 +2687,7 @@ if (!gotSingleInstanceLock) {
     await startEmbeddedAuthServer({
       ingestGrantReader: ingestGrantRegistry,
       toolLibraryGrantReader: solarisDirectoryGrantRegistry,
+      screenCaptureDriver: electronScreenCaptureDriver,
       onIngestionProgress: broadcastIngestionProgress,
     });
     registerIpcHandlers();

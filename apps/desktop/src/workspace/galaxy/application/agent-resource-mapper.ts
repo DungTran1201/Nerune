@@ -106,6 +106,10 @@ function mapSolarisCategoryToGalaxy(
       return "Filesystem";
     case "memory":
       return "Memory & Knowledge";
+    case "vision":
+      return "Computer Vision";
+    case "screen":
+      return "Screen Understanding";
     case "system":
     default:
       return "System";
