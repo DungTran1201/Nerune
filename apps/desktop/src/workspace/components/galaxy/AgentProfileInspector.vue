@@ -16,12 +16,22 @@ const emit = defineEmits<{
   (e: "agent-cloned", newAgentId: string): void;
   (e: "agent-deleted"): void;
   (e: "close"): void;
+  (e: "expanded-change", expanded: boolean): void;
 }>();
 
 const store = useAppStore();
 
 const editing = ref(false);
+const expanded = ref(false);
 const saving = ref(false);
+
+watch(
+  expanded,
+  (val) => {
+    emit("expanded-change", val);
+  },
+  { immediate: true },
+);
 const error = ref<string | null>(null);
 const notice = ref<string | null>(null);
 const confirmAction = ref<"archive" | "delete" | null>(null);
@@ -70,24 +80,6 @@ const isActiveDefault = computed(
     !props.star.isDemo && store.state.activeAgentId === props.star.profile.id,
 );
 
-const isDirty = computed(() => {
-  if (!editing.value) return false;
-  const p = props.star.profile;
-  return (
-    draft.name !== (p.name || "") ||
-    draft.role !== (p.role || props.role || "Personal Companion") ||
-    draft.description !== (p.description || "") ||
-    draft.personality !== (p.personality || "") ||
-    draft.conversationalStyle !== (p.conversationalStyle || "") ||
-    draft.systemInstructions !== (p.systemInstructions || "") ||
-    draft.preferredProvider !== (p.preferredProvider || "") ||
-    draft.preferredModel !== (p.preferredModel || "") ||
-    draft.proactiveEngagement !== p.behaviorPreferences.proactiveEngagement ||
-    draft.memoryRetention !== p.behaviorPreferences.memoryRetention ||
-    draft.expressiveness !== p.behaviorPreferences.expressiveness
-  );
-});
-
 const providerChoices = computed(() => {
   const list: Array<{ label: string; provider: AIProviderId; model: string }> =
     [];
@@ -134,6 +126,7 @@ function startEdit() {
   error.value = null;
   notice.value = null;
   editing.value = true;
+  expanded.value = true;
 }
 
 function cancelEdit() {
@@ -442,15 +435,35 @@ async function executeConfirmedLifecycle() {
       </div>
     </div>
 
-    <!-- Display Mode: Compact 2-Column Layout (Identity/Actions Left | Instructions Right) -->
-    <div v-else class="profile-two-col">
-      <div class="col-left">
+    <!-- Display Mode: Column 1 (Left, Expandable: Instructions + Personality) | Column 2 (Right, Always visible: Summary + Actions + Expand) -->
+    <div v-else class="profile-split" :class="{ expanded }">
+      <div v-if="expanded" class="col-content">
+        <div class="field-card instructions-card">
+          <div class="field-label">System Instructions</div>
+          <div class="field-body mono instructions-scroll">
+            {{ star.profile.systemInstructions || "No system instructions." }}
+          </div>
+        </div>
+
+        <div class="field-card compact-traits">
+          <div class="field-label">Personality &amp; Style</div>
+          <div class="trait-line">
+            <strong>Personality:</strong>
+            <span>{{ star.profile.personality || "—" }}</span>
+          </div>
+          <div class="trait-line">
+            <strong>Style:</strong>
+            <span>{{ star.profile.conversationalStyle || "—" }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-controls">
         <div class="header-block">
           <div class="badges-row">
             <span v-if="star.isDemo" class="demo-badge">DEMO</span>
             <span v-else class="live-badge">SAVED</span>
             <span v-if="isActiveDefault" class="active-badge">ACTIVE</span>
-            <span v-if="isDirty" class="dirty-badge">UNSAVED</span>
             <button
               v-if="closable"
               id="profile-inspector-close-btn"
@@ -471,7 +484,6 @@ async function executeConfirmedLifecycle() {
               }}</span
             >
           </p>
-          <p class="desc-line">{{ star.profile.description || "—" }}</p>
         </div>
 
         <div class="behavior-chips">
@@ -493,6 +505,15 @@ async function executeConfirmedLifecycle() {
             {{ star.profile.behaviorPreferences.expressiveness }}
           </span>
         </div>
+
+        <button
+          id="profile-expand-btn"
+          type="button"
+          class="action-btn expand-toggle-btn"
+          @click="expanded = !expanded"
+        >
+          {{ expanded ? "Hide Content ▶" : "◀ Expand Content" }}
+        </button>
 
         <div v-if="!star.isDemo" class="action-bar">
           <button
@@ -565,11 +586,11 @@ async function executeConfirmedLifecycle() {
           <div v-if="confirmAction" class="confirm-box" role="alertdialog">
             <p v-if="confirmAction === 'archive'">
               Archive <strong>{{ star.profile.name }}</strong
-              >? Shared catalog items remain preserved.
+              >?
             </p>
             <p v-else>
               Delete <strong>{{ star.profile.name }}</strong
-              >? Shared Skill/Tool/Rule definitions remain preserved.
+              >? Shared catalog items remain preserved.
             </p>
             <div class="confirm-row">
               <button
@@ -592,30 +613,6 @@ async function executeConfirmedLifecycle() {
           </div>
         </div>
       </div>
-
-      <!-- Right Column Dedicated to Content -->
-      <div class="col-right">
-        <div class="field-card instructions-card">
-          <div class="field-label">System Instructions</div>
-          <div class="field-body mono instructions-scroll">
-            {{ star.profile.systemInstructions || "No system instructions." }}
-          </div>
-        </div>
-
-        <div
-          v-if="star.profile.personality || star.profile.conversationalStyle"
-          class="field-card compact-traits"
-        >
-          <div class="trait-line" v-if="star.profile.personality">
-            <span class="field-label">Personality:</span>
-            <span>{{ star.profile.personality }}</span>
-          </div>
-          <div class="trait-line" v-if="star.profile.conversationalStyle">
-            <span class="field-label">Style:</span>
-            <span>{{ star.profile.conversationalStyle }}</span>
-          </div>
-        </div>
-      </div>
     </div>
   </div>
 </template>
@@ -627,19 +624,28 @@ async function executeConfirmedLifecycle() {
   gap: 8px;
 }
 
-.profile-two-col {
+.profile-split {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   align-items: start;
 }
 
-.col-left,
-.col-right {
+.profile-split.expanded {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.95fr);
+}
+
+.col-content,
+.col-controls {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+}
+
+.expand-toggle-btn {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
 }
 
 .compact-head {

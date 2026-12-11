@@ -82,6 +82,8 @@ const perfStats = ref<GalaxyPerformanceStats>({
   gpuTelemetryStatus: "Unavailable (WebGL Renderer Only)",
 });
 
+const isDetailExpanded = ref(false);
+
 const galaxy = computed(() =>
   loadAgentGalaxy({
     includeDemoSystems: false,
@@ -113,8 +115,6 @@ const showInspectorDrawer = computed(() => {
   return activeFanTab.value !== null;
 });
 
-const isSystemTwoColPanel = computed(() => selection.value.kind !== "overview");
-
 // Keep Focused Agent synchronized with Star System inspection without mutating activeAgentId
 watch(
   () => resolved.value.system,
@@ -132,12 +132,14 @@ function handleAgentCreated(agent: AgentProfile) {
 function selectOverview() {
   selection.value = { kind: "overview" };
   activeFanTab.value = null;
+  isDetailExpanded.value = false;
   workbenchInitialTab.value = "tools";
 }
 
 function selectSystem(systemId: string) {
   selection.value = { kind: "system", systemId };
   activeFanTab.value = null;
+  isDetailExpanded.value = false;
   inspectorOpen.value = true;
 }
 
@@ -145,12 +147,14 @@ function selectStar(systemId: string) {
   selection.value = { kind: "star", systemId };
   activeFanTab.value = "profile";
   workbenchInitialTab.value = "profile";
+  isDetailExpanded.value = false;
   inspectorOpen.value = true;
 }
 
 function selectPlanet(systemId: string, planetId: string) {
   selection.value = { kind: "planet", systemId, planetId };
   activeFanTab.value = "tools";
+  isDetailExpanded.value = false;
   inspectorOpen.value = true;
 }
 
@@ -161,6 +165,7 @@ function selectSatellite(
 ) {
   selection.value = { kind: "satellite", systemId, planetId, satelliteId };
   activeFanTab.value = "tools";
+  isDetailExpanded.value = false;
   inspectorOpen.value = true;
 }
 
@@ -171,6 +176,7 @@ function selectAsteroid(
 ) {
   selection.value = { kind: "asteroid", systemId, beltType, resourceId };
   activeFanTab.value = beltType === "skills" ? "skills" : "rules";
+  isDetailExpanded.value = false;
   inspectorOpen.value = true;
 }
 
@@ -197,11 +203,13 @@ function handleRadialSelect(action: RadialFanAction) {
   }
   activeFanTab.value = action;
   workbenchInitialTab.value = action;
+  isDetailExpanded.value = false;
   inspectorOpen.value = true;
 }
 
 function closeRadialPanel() {
   activeFanTab.value = null;
+  isDetailExpanded.value = false;
   const sys = resolved.value.system;
   if (sys && selection.value.kind !== "system") {
     selection.value = { kind: "system", systemId: sys.id };
@@ -374,12 +382,15 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <!-- Transparent Floating Right Panel (Overview list OR Radial-triggered 2-Column System Panel) -->
+    <!-- Transparent Floating Right Panel (Overview list OR Radial-triggered System Panel) -->
     <aside
       v-if="showInspectorDrawer"
       id="galaxy-inspector-panel"
       class="galaxy-inspector-drawer"
-      :class="{ 'system-two-col-panel': isSystemTwoColPanel }"
+      :class="{
+        'in-star-system': selection.kind !== 'overview',
+        'detail-expanded': isDetailExpanded,
+      }"
       aria-label="Agent Galaxy Inspector"
     >
       <GalaxyNavigation
@@ -400,6 +411,7 @@ onBeforeUnmount(() => {
         @close="closeRadialPanel"
         @agent-cloned="(id) => selectSystem('live_' + id)"
         @agent-deleted="selectOverview"
+        @expanded-change="(v) => (isDetailExpanded = v)"
       />
 
       <PlanetInspector
@@ -432,6 +444,7 @@ onBeforeUnmount(() => {
           resolved.system.isDemo ? undefined : resolved.system.star.profile.id
         "
         @back-to-planet="selectPlanet(resolved.system.id, resolved.planet.id)"
+        @expanded-change="(v) => (isDetailExpanded = v)"
       />
 
       <SkillInspector
@@ -446,6 +459,7 @@ onBeforeUnmount(() => {
           resolved.system.isDemo ? undefined : resolved.system.star.profile.id
         "
         @back-to-system="closeRadialPanel"
+        @expanded-change="(v) => (isDetailExpanded = v)"
       />
 
       <RuleInspector
@@ -461,6 +475,7 @@ onBeforeUnmount(() => {
           resolved.system.isDemo ? undefined : resolved.system.star.profile.id
         "
         @back-to-system="closeRadialPanel"
+        @expanded-change="(v) => (isDetailExpanded = v)"
       />
 
       <StarSystemWorkbench
@@ -479,6 +494,7 @@ onBeforeUnmount(() => {
         "
         @agent-cloned="(id) => selectSystem('live_' + id)"
         @agent-deleted="selectOverview"
+        @expanded-change="(v) => (isDetailExpanded = v)"
       />
     </aside>
 
@@ -547,10 +563,13 @@ onBeforeUnmount(() => {
   -webkit-backdrop-filter: none;
 }
 
-.galaxy-inspector-drawer.system-two-col-panel {
-  width: 560px;
-  max-width: 52vw;
+.galaxy-inspector-drawer.in-star-system {
   bottom: 248px;
+}
+
+.galaxy-inspector-drawer.detail-expanded {
+  width: 580px;
+  max-width: 54vw;
 }
 
 .new-star-system-fab {

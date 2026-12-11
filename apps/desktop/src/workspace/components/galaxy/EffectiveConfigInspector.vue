@@ -13,7 +13,12 @@ const props = defineProps<{
 }>();
 
 const store = useAppStore();
+const emit = defineEmits<{
+  (e: "expanded-change", expanded: boolean): void;
+}>();
+
 const loading = ref(false);
+const expanded = ref(false);
 const error = ref<string | null>(null);
 const config = ref<EffectiveAgentConfiguration | null>(null);
 const versions = ref<AgentConfigVersion[]>([]);
@@ -22,6 +27,14 @@ const showVersions = ref(false);
 const showAudit = ref(false);
 const snapshotLabel = ref("");
 const statusNotice = ref<string | null>(null);
+
+watch(
+  expanded,
+  (val) => {
+    emit("expanded-change", val);
+  },
+  { immediate: true },
+);
 
 const localFallbackConfig = computed<EffectiveAgentConfiguration>(() => {
   const agent = props.system.star.profile;
@@ -213,94 +226,54 @@ watch(
       {{ warnMsg }}
     </div>
 
-    <div class="effective-two-col">
-      <!-- Left Column: Provider, Tools, Skills/Rules & History -->
-      <div class="eff-col-left">
-        <!-- Provider & Model Readiness -->
+    <div class="effective-split" :class="{ expanded }">
+      <!-- Column 1 (Left, Expandable): Effective System Prompt Preview -->
+      <div v-if="expanded" class="eff-col-content">
+        <div class="summary-card full-height-card">
+          <div class="card-title">System Prompt Preview (Chat Runtime)</div>
+          <pre id="effective-prompt-preview" class="prompt-pre">{{
+            effective.systemPromptPreview
+          }}</pre>
+        </div>
+      </div>
+
+      <!-- Column 2 (Right, Always visible): Compact Runtime Summary & Controls -->
+      <div class="eff-col-controls">
         <div class="summary-card">
-          <div class="card-title">Provider &amp; Model</div>
+          <div class="card-title">Runtime Summary</div>
           <div class="kv-row">
-            <span
-              >{{ effective.provider }} /
-              <strong class="mono">{{ effective.model }}</strong></span
-            >
+            <span>
+              {{ effective.provider }} /
+              <strong class="mono">{{ effective.model }}</strong>
+            </span>
             <strong :class="effective.providerReady ? 'ok-text' : 'warn-text'">
-              {{
-                effective.providerReady
-                  ? "Ready"
-                  : effective.providerStatusMessage || "Offline"
-              }}
+              {{ effective.providerReady ? "Ready" : "Offline" }}
             </strong>
           </div>
           <div class="kv-row">
-            <span>Memory Policy</span>
-            <strong>
-              {{
-                effective.memoryPolicy.memoryContextEnabled
-                  ? "Context On"
-                  : "Context Off"
-              }}
-              ·
-              {{
-                effective.memoryPolicy.memoryLearningEnabled
-                  ? "Learning On"
-                  : "Learning Off"
-              }}
+            <span>Tools Ready / Excluded</span>
+            <strong class="mono">
+              {{ effective.allowedTools.length }} /
+              {{ effective.ineligibleTools.length }}
+            </strong>
+          </div>
+          <div class="kv-row">
+            <span>Active Skills / Rules</span>
+            <strong class="mono">
+              {{ effective.activeSkills.length }} /
+              {{ effective.effectiveRules.length }}
             </strong>
           </div>
         </div>
 
-        <!-- Eligible vs Ineligible Tools -->
-        <div class="summary-card">
-          <div class="card-title">
-            Tools ({{ effective.allowedTools.length }} Ready /
-            {{ effective.ineligibleTools.length }} Excluded)
-          </div>
-          <div v-if="effective.allowedTools.length === 0" class="empty-note">
-            No executable F08 tools active.
-          </div>
-          <div v-for="t in effective.allowedTools" :key="t.id" class="item-row">
-            <span class="mono">{{ t.name }}</span>
-            <span class="pill ready">
-              {{ t.requiresConfirmation ? "CONFIRM" : "READY" }}
-            </span>
-          </div>
-          <div
-            v-for="ex in effective.ineligibleTools"
-            :key="ex.tool.id"
-            class="item-row excluded"
-            :title="ex.reason"
-          >
-            <span>{{ ex.tool.name }}</span>
-            <span class="pill off">{{ ex.reasonCode }}</span>
-          </div>
-        </div>
-
-        <!-- Active Skills & Prioritized Rules Summary -->
-        <div class="summary-card">
-          <div class="card-title">
-            Skills ({{ effective.activeSkills.length }}) · Rules ({{
-              effective.effectiveRules.length
-            }})
-          </div>
-          <div v-for="s in effective.activeSkills" :key="s.id" class="item-row">
-            <span>{{ s.name }}</span>
-            <span class="pill">{{ s.category }}</span>
-          </div>
-          <div
-            v-for="r in effective.effectiveRules"
-            :key="r.id"
-            class="item-row"
-          >
-            <span>P{{ r.priority }} · {{ r.name }}</span>
-            <span
-              class="pill"
-              :class="r.scope === 'global' ? 'global' : 'agent'"
-            >
-              {{ r.scope.toUpperCase() }}
-            </span>
-          </div>
-        </div>
+        <button
+          id="effective-expand-btn"
+          type="button"
+          class="mini-btn primary expand-btn"
+          @click="expanded = !expanded"
+        >
+          {{ expanded ? "Hide Prompt ▶" : "◀ Expand Prompt" }}
+        </button>
 
         <!-- Versioning & Audit Toggles (Saved Agents Only) -->
         <div v-if="!system.isDemo" class="summary-card">
@@ -342,9 +315,9 @@ watch(
               </button>
             </div>
             <div v-for="v in versions" :key="v.id" class="item-row">
-              <span
-                ><strong>v{{ v.versionNumber }}</strong> · {{ v.label }}</span
-              >
+              <span>
+                <strong>v{{ v.versionNumber }}</strong> · {{ v.label }}
+              </span>
               <button
                 type="button"
                 class="mini-btn"
@@ -359,7 +332,7 @@ watch(
               No audit events recorded yet.
             </div>
             <div
-              v-for="ev in auditEvents.slice(0, 6)"
+              v-for="ev in auditEvents.slice(0, 5)"
               :key="ev.id"
               class="item-row"
             >
@@ -367,16 +340,6 @@ watch(
               <span class="pill">{{ ev.status }}</span>
             </div>
           </div>
-        </div>
-      </div>
-
-      <!-- Right Column Dedicated to Effective System Prompt Preview -->
-      <div class="eff-col-right">
-        <div class="summary-card full-height-card">
-          <div class="card-title">System Prompt Preview (Chat Runtime)</div>
-          <pre id="effective-prompt-preview" class="prompt-pre">{{
-            effective.systemPromptPreview
-          }}</pre>
         </div>
       </div>
     </div>
@@ -392,19 +355,28 @@ watch(
   gap: 8px;
 }
 
-.effective-two-col {
+.effective-split {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   align-items: start;
 }
 
-.eff-col-left,
-.eff-col-right {
+.effective-split.expanded {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr);
+}
+
+.eff-col-content,
+.eff-col-controls {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+}
+
+.expand-btn {
+  width: 100%;
+  padding: 6px 10px;
 }
 
 .full-height-card {

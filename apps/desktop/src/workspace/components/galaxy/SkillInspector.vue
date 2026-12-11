@@ -7,18 +7,29 @@ const props = defineProps<{
   asteroid: AsteroidDefinition;
   agentId?: string;
   hideBackLink?: boolean;
+  backLabel?: string;
 }>();
 
 const emit = defineEmits<{
   (e: "back-to-system"): void;
+  (e: "expanded-change", expanded: boolean): void;
 }>();
 
 const store = useAppStore();
+const expanded = ref(false);
 const busy = ref(false);
 const editingDef = ref(false);
 const confirmDeleteDef = ref(false);
 const error = ref<string | null>(null);
 const notice = ref<string | null>(null);
+
+watch(
+  expanded,
+  (val) => {
+    emit("expanded-change", val);
+  },
+  { immediate: true },
+);
 
 const bindingDraft = reactive({
   priority: 1,
@@ -155,197 +166,210 @@ async function handleDeleteDefinition() {
 
 <template>
   <div id="galaxy-skill-inspector" class="resource-inspector">
-    <div v-if="!hideBackLink" class="top-nav">
-      <button
-        type="button"
-        class="back-link-btn"
-        @click="emit('back-to-system')"
-      >
-        ← Back to Star System
-      </button>
-    </div>
-
-    <div class="header-block">
-      <div class="badges-row">
-        <span class="type-badge">INNER ASTEROID BELT · SKILL</span>
-        <span v-if="asteroid.isDemo" class="demo-badge">DEMO</span>
-        <span v-else class="live-badge">SAVED</span>
-      </div>
-      <h4>{{ asteroid.name }}</h4>
-      <p class="desc">{{ asteroid.description || "—" }}</p>
-    </div>
-
     <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
     <div v-if="notice" class="notice-banner">{{ notice }}</div>
 
-    <div class="kv-grid">
-      <div class="kv-item">
-        <span class="kv-label">Category</span>
-        <span class="kv-val">{{ asteroid.category || "General" }}</span>
-      </div>
-      <div class="kv-item">
-        <span class="kv-label">Agent Binding Status</span>
-        <span
-          class="kv-val"
-          :class="asteroid.enabled ? 'status-on' : 'status-off'"
-        >
-          {{ asteroid.enabled ? "Enabled for Agent" : "Disabled for Agent" }}
-        </span>
-      </div>
-      <div class="kv-item">
-        <span class="kv-label">Orbital Radius</span>
-        <span class="kv-val mono">{{ asteroid.orbitalRadius }} AU</span>
-      </div>
-      <div class="kv-item">
-        <span class="kv-label">Resource ID</span>
-        <span class="kv-val mono">{{ asteroid.resourceId }}</span>
-      </div>
-    </div>
-
-    <!-- Per-Agent Binding Controls (Saved Only) -->
-    <div v-if="!asteroid.isDemo && agentId" class="control-card">
-      <div class="field-label">Per-Agent Skill Controls</div>
-      <div class="ctrl-row">
-        <button
-          id="skill-toggle-agent-btn"
-          type="button"
-          class="ctrl-btn primary"
-          :disabled="busy"
-          @click="togglePerAgentEnabled"
-        >
-          {{
-            asteroid.enabled
-              ? "Disable for this Agent"
-              : "Enable for this Agent"
-          }}
-        </button>
-        <button
-          id="skill-unassign-agent-btn"
-          type="button"
-          class="ctrl-btn warn"
-          :disabled="busy"
-          @click="handleUnassign"
-        >
-          Unassign
-        </button>
-      </div>
-
-      <div class="override-grid">
-        <div class="field-group">
-          <label for="skill-binding-priority">Priority</label>
-          <input
-            id="skill-binding-priority"
-            v-model.number="bindingDraft.priority"
-            type="number"
-            min="1"
-            class="field-input"
-          />
+    <div class="split-panel" :class="{ expanded }">
+      <!-- Column 1 (Left, Expandable): Skill Content & Description -->
+      <div v-if="expanded" class="col-content">
+        <div v-if="!asteroid.isDemo && editingDef" class="control-card">
+          <div class="field-label">Edit Description &amp; Content</div>
+          <div class="field-group">
+            <label>Description</label>
+            <input
+              v-model="defDraft.description"
+              type="text"
+              class="field-input"
+            />
+          </div>
+          <div class="field-group">
+            <label>Content (Prompt Instructions)</label>
+            <textarea
+              v-model="defDraft.content"
+              rows="7"
+              class="field-textarea"
+            />
+          </div>
         </div>
-        <div class="field-group">
-          <label for="skill-binding-override"
-            >Agent Instruction Override (Optional)</label
+
+        <template v-else>
+          <div class="field-card">
+            <div class="field-label">Skill Content</div>
+            <div class="field-body">{{ asteroid.content }}</div>
+          </div>
+          <div v-if="asteroid.description" class="field-card">
+            <div class="field-label">Description</div>
+            <div class="field-body">{{ asteroid.description }}</div>
+          </div>
+        </template>
+      </div>
+
+      <!-- Column 2 (Right, Always Visible): Compact Summary + Action Controls -->
+      <div class="col-controls">
+        <div v-if="!hideBackLink" class="top-nav">
+          <button
+            type="button"
+            class="back-link-btn"
+            @click="emit('back-to-system')"
           >
-          <input
-            id="skill-binding-override"
-            v-model="bindingDraft.instructionOverride"
-            type="text"
-            class="field-input"
-            placeholder="Additional per-agent nuance..."
-          />
+            {{ backLabel || "← Back" }}
+          </button>
         </div>
-      </div>
-      <button
-        type="button"
-        class="ctrl-btn"
-        :disabled="busy"
-        @click="saveAgentBindingPrefs"
-      >
-        Save Agent Binding Options
-      </button>
-    </div>
 
-    <!-- Definition Display or Edit -->
-    <div v-if="!asteroid.isDemo && editingDef" class="control-card">
-      <div class="field-label">Edit Shared Skill Definition</div>
-      <div class="field-group">
-        <label>Name</label>
-        <input v-model="defDraft.name" type="text" class="field-input" />
-      </div>
-      <div class="field-group">
-        <label>Category</label>
-        <input v-model="defDraft.category" type="text" class="field-input" />
-      </div>
-      <div class="field-group">
-        <label>Description</label>
-        <input v-model="defDraft.description" type="text" class="field-input" />
-      </div>
-      <div class="field-group">
-        <label>Content (Prompt Instructions)</label>
-        <textarea v-model="defDraft.content" rows="4" class="field-textarea" />
-      </div>
-      <div class="ctrl-row">
+        <div class="header-block">
+          <div class="badges-row">
+            <span v-if="asteroid.isDemo" class="demo-badge">DEMO</span>
+            <span v-else class="live-badge">SAVED</span>
+            <span
+              class="live-badge"
+              :class="asteroid.enabled ? 'status-on' : 'status-off'"
+            >
+              {{ asteroid.enabled ? "Enabled" : "Disabled" }}
+            </span>
+          </div>
+          <h4>{{ asteroid.name }}</h4>
+          <p class="desc">{{ asteroid.category || "General" }}</p>
+        </div>
+
         <button
-          id="skill-save-def-btn"
+          id="skill-expand-btn"
           type="button"
-          class="ctrl-btn primary"
-          :disabled="busy"
-          @click="saveDefinitionEdit"
+          class="ctrl-btn expand-toggle-btn"
+          @click="expanded = !expanded"
         >
-          Save Definition
+          {{ expanded ? "Hide Content ▶" : "◀ Expand Content" }}
         </button>
-        <button type="button" class="ctrl-btn" @click="editingDef = false">
-          Cancel
-        </button>
-      </div>
-    </div>
 
-    <div v-else class="field-card">
-      <div class="field-label">Skill Content</div>
-      <div class="field-body">{{ asteroid.content }}</div>
-    </div>
+        <!-- Edit Fields (Name/Category) when editing -->
+        <div v-if="!asteroid.isDemo && editingDef" class="control-card">
+          <div class="field-group">
+            <label>Name</label>
+            <input v-model="defDraft.name" type="text" class="field-input" />
+          </div>
+          <div class="field-group">
+            <label>Category</label>
+            <input
+              v-model="defDraft.category"
+              type="text"
+              class="field-input"
+            />
+          </div>
+          <div class="ctrl-row">
+            <button
+              id="skill-save-def-btn"
+              type="button"
+              class="ctrl-btn primary"
+              :disabled="busy"
+              @click="saveDefinitionEdit"
+            >
+              Save
+            </button>
+            <button type="button" class="ctrl-btn" @click="editingDef = false">
+              Cancel
+            </button>
+          </div>
+        </div>
 
-    <div v-if="!asteroid.isDemo && !editingDef" class="def-footer">
-      <button
-        id="skill-edit-def-btn"
-        type="button"
-        class="ctrl-btn"
-        @click="editingDef = true"
-      >
-        Edit Skill Definition
-      </button>
-      <button
-        id="skill-delete-def-btn"
-        type="button"
-        class="ctrl-btn danger"
-        @click="confirmDeleteDef = true"
-      >
-        Delete Definition
-      </button>
-    </div>
+        <!-- Per-Agent Binding Controls (Saved Only) -->
+        <div v-else-if="!asteroid.isDemo && agentId" class="control-card">
+          <div class="ctrl-row">
+            <button
+              id="skill-toggle-agent-btn"
+              type="button"
+              class="ctrl-btn primary"
+              :disabled="busy"
+              @click="togglePerAgentEnabled"
+            >
+              {{ asteroid.enabled ? "Disable" : "Enable" }}
+            </button>
+            <button
+              id="skill-unassign-agent-btn"
+              type="button"
+              class="ctrl-btn warn"
+              :disabled="busy"
+              @click="handleUnassign"
+            >
+              Unassign
+            </button>
+          </div>
 
-    <div v-if="confirmDeleteDef" class="confirm-box" role="alertdialog">
-      <p>
-        Delete <strong>{{ asteroid.name }}</strong> permanently from the global
-        Skill catalog (removes from all agents)? Use Unassign instead to remove
-        only from this agent.
-      </p>
-      <div class="ctrl-row">
-        <button
-          id="skill-confirm-delete-btn"
-          type="button"
-          class="ctrl-btn danger"
-          :disabled="busy"
-          @click="handleDeleteDefinition"
-        >
-          Confirm Delete
-        </button>
-        <button
-          type="button"
-          class="ctrl-btn"
-          @click="confirmDeleteDef = false"
-        >
-          Cancel
-        </button>
+          <div class="override-grid">
+            <div class="field-group">
+              <label for="skill-binding-priority">Priority</label>
+              <input
+                id="skill-binding-priority"
+                v-model.number="bindingDraft.priority"
+                type="number"
+                min="1"
+                class="field-input"
+              />
+            </div>
+            <div class="field-group">
+              <label for="skill-binding-override">Agent Override</label>
+              <input
+                id="skill-binding-override"
+                v-model="bindingDraft.instructionOverride"
+                type="text"
+                class="field-input"
+                placeholder="Optional nuance..."
+              />
+            </div>
+          </div>
+          <button
+            type="button"
+            class="ctrl-btn"
+            :disabled="busy"
+            @click="saveAgentBindingPrefs"
+          >
+            Save Binding
+          </button>
+        </div>
+
+        <div v-if="!asteroid.isDemo && !editingDef" class="def-footer">
+          <button
+            id="skill-edit-def-btn"
+            type="button"
+            class="ctrl-btn"
+            @click="
+              editingDef = true;
+              expanded = true;
+            "
+          >
+            Edit
+          </button>
+          <button
+            id="skill-delete-def-btn"
+            type="button"
+            class="ctrl-btn danger"
+            @click="confirmDeleteDef = true"
+          >
+            Delete
+          </button>
+        </div>
+
+        <div v-if="confirmDeleteDef" class="confirm-box" role="alertdialog">
+          <p>
+            Delete <strong>{{ asteroid.name }}</strong> permanently?
+          </p>
+          <div class="ctrl-row">
+            <button
+              id="skill-confirm-delete-btn"
+              type="button"
+              class="ctrl-btn danger"
+              :disabled="busy"
+              @click="handleDeleteDefinition"
+            >
+              Confirm
+            </button>
+            <button
+              type="button"
+              class="ctrl-btn"
+              @click="confirmDeleteDef = false"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -355,7 +379,31 @@ async function handleDeleteDefinition() {
 .resource-inspector {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 8px;
+}
+
+.split-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.split-panel.expanded {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.95fr);
+}
+
+.col-content,
+.col-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.expand-toggle-btn {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
 }
 
 .back-link-btn {

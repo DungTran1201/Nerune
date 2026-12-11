@@ -8,11 +8,28 @@ const props = defineProps<{
   planetName: string;
   agentId?: string;
   hideBackLink?: boolean;
+  backLabel?: string;
 }>();
 
 const emit = defineEmits<{
   (e: "back-to-planet"): void;
+  (e: "expanded-change", expanded: boolean): void;
 }>();
+
+const expanded = ref(false);
+
+function toggleExpanded() {
+  expanded.value = !expanded.value;
+  emit("expanded-change", expanded.value);
+}
+
+watch(
+  () => props.satellite.id,
+  () => {
+    expanded.value = false;
+    emit("expanded-change", false);
+  },
+);
 
 const store = useAppStore();
 const busy = ref(false);
@@ -183,168 +200,184 @@ async function runAuthorizedTest() {
 </script>
 
 <template>
-  <div id="galaxy-tool-inspector" class="resource-inspector">
-    <div v-if="!hideBackLink" class="top-nav">
-      <button
-        type="button"
-        class="back-link-btn"
-        @click="emit('back-to-planet')"
-      >
-        ← Back to {{ planetName }}
-      </button>
-    </div>
+  <div
+    id="galaxy-tool-inspector"
+    class="resource-inspector"
+    :class="{ expanded }"
+  >
+    <div class="split-panel">
+      <!-- Column 1 (Left, Expanded): Description, Parameters & Test -->
+      <div v-if="expanded" class="content-col">
+        <div class="content-block">
+          <div class="section-title">Description</div>
+          <p class="desc">{{ satellite.tool.description }}</p>
+        </div>
 
-    <div class="header-block">
-      <div class="badges-row">
-        <span class="type-badge">MOON / SATELLITE · TOOL</span>
-        <span v-if="satellite.tool.isDemo" class="demo-badge">DEMO</span>
-        <span v-else-if="isNotExecutable" class="not-exec-badge"
-          >NOT_EXECUTABLE</span
-        >
-        <span v-else-if="satellite.tool.enabled" class="live-badge">READY</span>
-        <span v-else class="disabled-badge">DISABLED</span>
-      </div>
-      <h4>{{ satellite.tool.name }}</h4>
-      <p class="desc">{{ satellite.tool.description }}</p>
-    </div>
+        <div v-if="parameterEntries.length > 0" class="params-block">
+          <div class="section-title">Parameters</div>
+          <div
+            v-for="[key, schema] in parameterEntries"
+            :key="key"
+            class="param-row"
+          >
+            <div class="param-top">
+              <strong class="mono">{{ key }}</strong>
+              <span class="param-type">{{ schema.type }}</span>
+              <span v-if="schema.required" class="req-badge">required</span>
+            </div>
+            <div class="param-desc">{{ schema.description }}</div>
+            <input
+              v-if="canRunAuthorizedTest"
+              v-model="testArgs[key]"
+              type="text"
+              class="param-input"
+              :placeholder="`Test value for ${key}...`"
+            />
+          </div>
+        </div>
 
-    <div v-if="satellite.tool.isDemo" class="notice-banner">
-      Read-only inspection mode. Tool execution is disabled in Agent Galaxy
-      Demo.
-    </div>
-    <div v-else-if="isNotExecutable" class="warn-banner">
-      NOT_EXECUTABLE: Metadata-only or F13 isolated entry. No live F08 chat
-      handler is registered for this tool.
-    </div>
-    <div v-if="actionError" class="error-banner" role="alert">
-      {{ actionError }}
-    </div>
+        <!-- Authorized F08 Test Runner (Saved + Bound + Enabled + Executable F08 Only) -->
+        <div v-if="canRunAuthorizedTest" class="test-runner">
+          <div class="section-title">Authorized F08 Tool Test</div>
+          <label v-if="effectiveConfirmationRequired" class="confirm-check">
+            <input v-model="confirmedExecution" type="checkbox" />
+            <span
+              >I confirm executing this action under Agent {{ agentId }}</span
+            >
+          </label>
+          <button
+            id="tool-test-run-btn"
+            type="button"
+            class="run-btn"
+            :disabled="testRunning"
+            @click="runAuthorizedTest"
+          >
+            {{ testRunning ? "Executing..." : "Run Authorized F08 Test" }}
+          </button>
+          <pre v-if="testResult" class="result-pre">{{ testResult }}</pre>
+        </div>
+      </div>
 
-    <div class="kv-grid">
-      <div class="kv-item">
-        <span class="kv-label">Category</span>
-        <span class="kv-val">{{ satellite.tool.category }}</span>
-      </div>
-      <div class="kv-item">
-        <span class="kv-label">Permission Level</span>
-        <span class="kv-val">{{ satellite.tool.permissionLevel }}</span>
-      </div>
-      <div class="kv-item">
-        <span class="kv-label">Requires Confirmation</span>
-        <span class="kv-val">{{
-          effectiveConfirmationRequired ? "Yes" : "No"
-        }}</span>
-      </div>
-      <div class="kv-item">
-        <span class="kv-label">Execution Status</span>
-        <span class="kv-val">{{
-          isNotExecutable ? "NOT_EXECUTABLE" : satellite.tool.status
-        }}</span>
-      </div>
-      <div class="kv-item full">
-        <span class="kv-label">Origin / Adapter</span>
-        <span class="kv-val">{{ sourceLabel }}</span>
-      </div>
-      <div class="kv-item full">
-        <span class="kv-label">Agent Authorization</span>
-        <span class="kv-val">{{
-          satellite.tool.agentAuthorized
-            ? satellite.tool.enabled
-              ? "Bound & Enabled for Agent"
-              : "Bound (Disabled for Agent)"
-            : "Catalog Inspection Only (Not Bound)"
-        }}</span>
-      </div>
-    </div>
+      <!-- Column 2 (Right): Compact Summary & Action Controls -->
+      <div class="controls-col">
+        <div v-if="!hideBackLink" class="top-nav">
+          <button
+            type="button"
+            class="back-link-btn"
+            @click="emit('back-to-planet')"
+          >
+            {{ backLabel || `← Back to ${planetName}` }}
+          </button>
+        </div>
 
-    <!-- Per-Agent Binding Controls (Saved Agents Only) -->
-    <div
-      v-if="!satellite.tool.isDemo && agentId && satellite.tool.agentAuthorized"
-      class="binding-controls"
-    >
-      <div class="section-title">Agent Binding Controls</div>
-      <div class="ctrl-row">
+        <div class="header-block">
+          <div class="badges-row">
+            <span class="type-badge">TOOL</span>
+            <span v-if="satellite.tool.isDemo" class="demo-badge">DEMO</span>
+            <span v-else-if="isNotExecutable" class="not-exec-badge"
+              >NOT_EXECUTABLE</span
+            >
+            <span v-else-if="satellite.tool.enabled" class="live-badge"
+              >READY</span
+            >
+            <span v-else class="disabled-badge">DISABLED</span>
+          </div>
+          <h4>{{ satellite.tool.name }}</h4>
+          <div class="meta-line">
+            {{ satellite.tool.category }} ·
+            {{ satellite.tool.permissionLevel }} ·
+            {{
+              effectiveConfirmationRequired ? "Confirm required" : "Auto-run"
+            }}
+          </div>
+          <div class="meta-line">
+            {{
+              satellite.tool.agentAuthorized
+                ? satellite.tool.enabled
+                  ? "Bound & Enabled"
+                  : "Bound (Disabled)"
+                : "Catalog Only"
+            }}
+            · {{ sourceLabel }}
+          </div>
+        </div>
+
+        <div v-if="satellite.tool.isDemo" class="notice-banner">
+          Read-only Demo tool.
+        </div>
+        <div v-else-if="isNotExecutable" class="warn-banner">
+          NOT_EXECUTABLE: Metadata-only or isolated F13 tool.
+        </div>
+        <div v-if="actionError" class="error-banner" role="alert">
+          {{ actionError }}
+        </div>
+
         <button
-          id="tool-toggle-binding-btn"
+          id="tool-expand-btn"
           type="button"
-          class="ctrl-btn"
-          :disabled="busy"
-          @click="toggleBindingEnabled"
+          class="expand-btn"
+          @click="toggleExpanded"
         >
           {{
-            satellite.tool.enabled ? "Disable for Agent" : "Enable for Agent"
+            expanded
+              ? "Hide Details & Test"
+              : canRunAuthorizedTest
+                ? "Expand Details & Test"
+                : "Expand Description & Params"
           }}
         </button>
-        <button
-          id="tool-unassign-btn"
-          type="button"
-          class="ctrl-btn danger"
-          :disabled="busy"
-          @click="handleUnassign"
-        >
-          Unassign
-        </button>
-      </div>
-      <div class="policy-row">
-        <label for="tool-confirmation-policy">Confirmation Policy</label>
-        <select
-          id="tool-confirmation-policy"
-          :value="satellite.tool.confirmationPolicy || 'inherit'"
-          class="policy-select"
-          :disabled="busy"
-          @change="
-            updateConfirmationPolicy(
-              ($event.target as HTMLSelectElement).value as
-                'inherit' | 'always',
-            )
+
+        <!-- Per-Agent Binding Controls (Saved Agents Only) -->
+        <div
+          v-if="
+            !satellite.tool.isDemo && agentId && satellite.tool.agentAuthorized
           "
+          class="binding-controls"
         >
-          <option value="inherit">Inherit Tool Default</option>
-          <option value="always">Always Require Confirmation</option>
-        </select>
-      </div>
-    </div>
-
-    <div v-if="parameterEntries.length > 0" class="params-block">
-      <div class="section-title">Parameters</div>
-      <div
-        v-for="[key, schema] in parameterEntries"
-        :key="key"
-        class="param-row"
-      >
-        <div class="param-top">
-          <strong class="mono">{{ key }}</strong>
-          <span class="param-type">{{ schema.type }}</span>
-          <span v-if="schema.required" class="req-badge">required</span>
+          <div class="ctrl-row">
+            <button
+              id="tool-toggle-binding-btn"
+              type="button"
+              class="ctrl-btn"
+              :disabled="busy"
+              @click="toggleBindingEnabled"
+            >
+              {{
+                satellite.tool.enabled
+                  ? "Disable for Agent"
+                  : "Enable for Agent"
+              }}
+            </button>
+            <button
+              id="tool-unassign-btn"
+              type="button"
+              class="ctrl-btn danger"
+              :disabled="busy"
+              @click="handleUnassign"
+            >
+              Unassign
+            </button>
+          </div>
+          <div class="policy-row">
+            <label for="tool-confirmation-policy">Confirmation Policy</label>
+            <select
+              id="tool-confirmation-policy"
+              :value="satellite.tool.confirmationPolicy || 'inherit'"
+              class="policy-select"
+              :disabled="busy"
+              @change="
+                updateConfirmationPolicy(
+                  ($event.target as HTMLSelectElement).value as
+                    'inherit' | 'always',
+                )
+              "
+            >
+              <option value="inherit">Inherit Tool Default</option>
+              <option value="always">Always Require Confirmation</option>
+            </select>
+          </div>
         </div>
-        <div class="param-desc">{{ schema.description }}</div>
-        <input
-          v-if="canRunAuthorizedTest"
-          v-model="testArgs[key]"
-          type="text"
-          class="param-input"
-          :placeholder="`Test value for ${key}...`"
-        />
       </div>
-    </div>
-
-    <!-- Authorized F08 Test Runner (Saved + Bound + Enabled + Executable F08 Only) -->
-    <div v-if="canRunAuthorizedTest" class="test-runner">
-      <div class="section-title">Authorized F08 Tool Test</div>
-      <label v-if="effectiveConfirmationRequired" class="confirm-check">
-        <input v-model="confirmedExecution" type="checkbox" />
-        <span>I confirm executing this action under Agent {{ agentId }}</span>
-      </label>
-      <button
-        id="tool-test-run-btn"
-        type="button"
-        class="run-btn"
-        :disabled="testRunning"
-        @click="runAuthorizedTest"
-      >
-        {{ testRunning ? "Executing..." : "Run Authorized F08 Test" }}
-      </button>
-      <pre v-if="testResult" class="result-pre">{{ testResult }}</pre>
     </div>
   </div>
 </template>
@@ -353,7 +386,54 @@ async function runAuthorizedTest() {
 .resource-inspector {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+}
+
+.split-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.expanded .split-panel {
+  grid-template-columns: minmax(0, 1.25fr) minmax(240px, 0.9fr);
+  align-items: start;
+}
+
+.content-col,
+.controls-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.content-block {
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(2, 6, 23, 0.22);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.meta-line {
+  margin-top: 3px;
+  font-size: 0.68rem;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+.expand-btn {
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.1);
+  color: #bae6fd;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.expand-btn:hover {
+  background: rgba(56, 189, 248, 0.18);
 }
 
 .back-link-btn {

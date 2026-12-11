@@ -3690,9 +3690,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/AgentProfileInspector.vue": {
-    "mtime": 1797004166.7802308,
-    "seen": 1797004343.0374987,
-    "ast_hash": "739258d75dca3bd12a0fcb5e9af40b4b",
+    "mtime": 1797005266.650254,
+    "seen": 1797005378.311797,
+    "ast_hash": "e6cd54af805d02cf4eaa9397b3efb4f9",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/GalaxyCanvas.vue": {
@@ -3702,15 +3702,15 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/GalaxyHUD.vue": {
-    "mtime": 1797004167.1392536,
-    "seen": 1797004343.0374987,
-    "ast_hash": "201c1d77d9322cdb7d840a4965e3ada1",
+    "mtime": 1797005052.8293715,
+    "seen": 1797005378.311797,
+    "ast_hash": "5fee4fc4f762a25dded9faa94bf193d7",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/GalaxyNavigation.vue": {
-    "mtime": 1797004266.5841634,
-    "seen": 1797004343.0374987,
-    "ast_hash": "8fb34895ae8a00680e7ea70067e9bbb0",
+    "mtime": 1797005025.3112588,
+    "seen": 1797005378.311797,
+    "ast_hash": "7deb034e604b12278ac752c8ac0ac0ca",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/PlanetInspector.vue": {
@@ -3720,27 +3720,27 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/RuleInspector.vue": {
-    "mtime": 1797004221.3159256,
-    "seen": 1797004343.0374987,
-    "ast_hash": "8acaae2a7ba8a5078326ad3e7c48e892",
+    "mtime": 1797005164.2740502,
+    "seen": 1797005378.311797,
+    "ast_hash": "5372c274268ca6ccd11c73faa1c629fe",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/SkillInspector.vue": {
-    "mtime": 1797004221.1904683,
-    "seen": 1797004343.0374987,
-    "ast_hash": "cad41475ef5b66b78ecde84e69ac2efa",
+    "mtime": 1797005164.1628692,
+    "seen": 1797005378.311797,
+    "ast_hash": "605dbf3a45b633d3eaf0c2765cc67b23",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/StarSystemWorkbench.vue": {
-    "mtime": 1797004166.3961008,
-    "seen": 1797004343.0374987,
-    "ast_hash": "a124ec1c80db37354743c8e62ce90d28",
+    "mtime": 1797005267.0935724,
+    "seen": 1797005378.311797,
+    "ast_hash": "7e0c49a3e30ed6507aca395008b43e52",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/ToolInspector.vue": {
-    "mtime": 1797004221.0737548,
-    "seen": 1797004343.0374987,
-    "ast_hash": "ad4077baf20b7e0ae1af2ce49678e4e4",
+    "mtime": 1797005164.3926828,
+    "seen": 1797005378.311797,
+    "ast_hash": "9f1dfaf19898d2757a53cdb14f656d10",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/solaris/PlanetInformation.vue": {
@@ -3996,9 +3996,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/GalaxyView.vue": {
-    "mtime": 1797004268.9544585,
-    "seen": 1797004343.0374987,
-    "ast_hash": "d0ffe8a999a41c88934fd79cf417d477",
+    "mtime": 1797005136.953792,
+    "seen": 1797005378.311797,
+    "ast_hash": "adb3664a1cf93c013679ae96e2ac93c5",
     "semantic_hash": ""
   },
   "apps/desktop/tests/agent-vision.spec.ts": {
@@ -4026,9 +4026,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/galaxy-ui.spec.ts": {
-    "mtime": 1797004270.1721518,
-    "seen": 1797004343.0374987,
-    "ast_hash": "9a330ad2026bd3a9cf8a4d376a120554",
+    "mtime": 1797005270.1114376,
+    "seen": 1797005378.311797,
+    "ast_hash": "7dba63c2f3e09c5b7de06a68843bba63",
     "semantic_hash": ""
   },
   "apps/desktop/tests/model-usage-dashboard.spec.ts": {
@@ -4452,9 +4452,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/EffectiveConfigInspector.vue": {
-    "mtime": 1797004167.1003468,
-    "seen": 1797004343.0374987,
-    "ast_hash": "1a6402553210340f24d3e54d915eecfe",
+    "mtime": 1797005300.523671,
+    "seen": 1797005378.311797,
+    "ast_hash": "df702cedc25117b54e9daa321fd362ac",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/application/resource-import-parser.ts": {

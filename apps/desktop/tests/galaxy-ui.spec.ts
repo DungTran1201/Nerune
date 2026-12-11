@@ -46,6 +46,11 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     const wrapper = mount(GalaxyView);
     await flushPromises();
 
+    // Brand header renders "Galaxy" without SOLARIS or Galaxy Overview
+    expect(wrapper.find("#galaxy-crumb-overview").text()).toBe("Galaxy");
+    expect(wrapper.text()).not.toContain("SOLARIS");
+    expect(wrapper.text()).not.toContain("Galaxy Overview");
+
     // Minimal Overview panel exists without Demo, intro, metrics grid, or color legend
     expect(wrapper.find("#galaxy-overview-inspector").exists()).toBe(true);
     expect(wrapper.find("#galaxy-overview-search").exists()).toBe(true);
@@ -84,6 +89,9 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     await wrapper.find(`#galaxy-dir-${liveSysId}`).trigger("click");
     await flushPromises();
 
+    // Breadcrumb shows Galaxy > <AgentName> (without "System")
+    expect(wrapper.find("#galaxy-crumb-system").text()).toBe(liveAgent.name);
+
     // Legacy right sidebar must be gone when initially entering Star System
     expect(wrapper.find("#galaxy-inspector-panel").exists()).toBe(false);
     expect(wrapper.find("#galaxy-system-workbench").exists()).toBe(false);
@@ -104,10 +112,13 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     expect(wrapper.find("#radial-action-rules").text()).toContain("Rules");
     expect(wrapper.find("#radial-action-effective").text()).toContain("Config");
 
-    // Click Profile -> opens 2-column AgentProfileInspector (centered on star) positioned above radial fan
+    // Click Profile -> opens compact Column 2 right drawer, Expand opens Column 1 (Instructions & Personality)
     await wrapper.find("#radial-action-profile").trigger("click");
     expect(wrapper.find("#galaxy-inspector-panel").classes()).toContain(
-      "system-two-col-panel",
+      "in-star-system",
+    );
+    expect(wrapper.find("#galaxy-inspector-panel").classes()).not.toContain(
+      "detail-expanded",
     );
     expect(wrapper.find("#galaxy-profile-inspector").exists()).toBe(true);
     expect(wrapper.find("#galaxy-profile-inspector").text()).toContain(
@@ -119,21 +130,84 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     expect(wrapper.find("#galaxy-start-chat-btn").exists()).toBe(true);
     expect(wrapper.find("#galaxy-edit-profile-btn").exists()).toBe(true);
 
-    // Click Tools -> opens focused Tools panel without legacy 6-tab bar
+    await wrapper.find("#profile-expand-btn").trigger("click");
+    expect(wrapper.find("#galaxy-inspector-panel").classes()).toContain(
+      "detail-expanded",
+    );
+    expect(wrapper.find("#galaxy-profile-inspector").text()).toContain(
+      "System Instructions",
+    );
+
+    // Click Tools -> shows separated List View first without ToolInspector, then Detail View + Expand
     await wrapper.find("#radial-action-tools").trigger("click");
+    expect(wrapper.find("#galaxy-inspector-panel").classes()).not.toContain(
+      "detail-expanded",
+    );
     expect(wrapper.find("#galaxy-system-workbench").exists()).toBe(true);
     expect(wrapper.find("#workbench-tab-overview").exists()).toBe(false);
     expect(wrapper.find("#workbench-tools-search").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-tool-inspector").exists()).toBe(false);
 
-    // Click Skills, Rules, Config
+    const firstToolBtn = wrapper.find("[id^='workbench-sat-']");
+    if (firstToolBtn.exists()) {
+      await firstToolBtn.trigger("click");
+      expect(wrapper.find("#workbench-tools-search").exists()).toBe(false);
+      expect(wrapper.find("#galaxy-tool-inspector").exists()).toBe(true);
+      await wrapper.find("#tool-expand-btn").trigger("click");
+      expect(wrapper.find("#galaxy-inspector-panel").classes()).toContain(
+        "detail-expanded",
+      );
+    }
+
+    // Click Skills -> List View separated from Skill Detail View & Expand
     await wrapper.find("#radial-action-skills").trigger("click");
     expect(wrapper.find("#workbench-skills-search").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-skill-inspector").exists()).toBe(false);
+    const firstSkillBtn = wrapper.find("[id^='workbench-skill-']");
+    if (firstSkillBtn.exists()) {
+      await firstSkillBtn.trigger("click");
+      expect(wrapper.find("#workbench-skills-search").exists()).toBe(false);
+      expect(wrapper.find("#galaxy-skill-inspector").exists()).toBe(true);
+      await wrapper.find("#skill-expand-btn").trigger("click");
+      expect(wrapper.find("#galaxy-inspector-panel").classes()).toContain(
+        "detail-expanded",
+      );
+      expect(wrapper.find("#galaxy-skill-inspector").text()).toContain(
+        "Skill Content",
+      );
+    }
 
+    // Click Rules -> List View separated from Rule Detail View & Expand
     await wrapper.find("#radial-action-rules").trigger("click");
     expect(wrapper.find("#workbench-rules-search").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-rule-inspector").exists()).toBe(false);
+    const firstRuleBtn = wrapper.find("[id^='workbench-rule-']");
+    if (firstRuleBtn.exists()) {
+      await firstRuleBtn.trigger("click");
+      expect(wrapper.find("#workbench-rules-search").exists()).toBe(false);
+      expect(wrapper.find("#galaxy-rule-inspector").exists()).toBe(true);
+      await wrapper.find("#rule-expand-btn").trigger("click");
+      expect(wrapper.find("#galaxy-inspector-panel").classes()).toContain(
+        "detail-expanded",
+      );
+      expect(wrapper.find("#galaxy-rule-inspector").text()).toContain(
+        "Rule Statement",
+      );
+    }
 
+    // Click Config -> compact Column 2 initially, Expand opens Prompt Preview Column 1
     await wrapper.find("#radial-action-effective").trigger("click");
     expect(wrapper.find("#galaxy-effective-config").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-inspector-panel").classes()).not.toContain(
+      "detail-expanded",
+    );
+    await wrapper.find("#effective-expand-btn").trigger("click");
+    expect(wrapper.find("#galaxy-inspector-panel").classes()).toContain(
+      "detail-expanded",
+    );
+    expect(wrapper.find("#galaxy-effective-config").text()).toContain(
+      "System Prompt Preview",
+    );
 
     // Closing focused panel restores completely clean 3D view + quarter-circle trigger
     await wrapper.find("#workbench-close-panel-btn").trigger("click");
@@ -147,8 +221,10 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     await flushPromises();
 
     expect(wrapper.find("#galaxy-sim-controls").exists()).toBe(true);
-    expect(wrapper.find("#galaxy-fit-btn").exists()).toBe(true);
-    expect(wrapper.find("#galaxy-toggle-labels-btn").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-fit-btn").exists()).toBe(false);
+    expect(
+      wrapper.find("#galaxy-sim-controls #galaxy-toggle-labels-btn").exists(),
+    ).toBe(true);
     expect(
       wrapper.find("#galaxy-sim-controls #galaxy-quality-btn").exists(),
     ).toBe(true);
@@ -190,7 +266,7 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     expect(wrapper.find("#galaxy-toggle-belts-btn").exists()).toBe(true);
 
     await wrapper.find("#galaxy-return-btn").trigger("click");
-    expect(wrapper.find("#galaxy-fit-btn").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-return-btn").exists()).toBe(false);
 
     // Honest telemetry card checks
     await wrapper.find("#galaxy-perf-toggle-btn").trigger("click");
@@ -261,7 +337,9 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     // Radial menu -> Config opens Effective Config without mutating activeAgentId
     await wrapper.find("#galaxy-radial-trigger").trigger("click");
     await wrapper.find("#radial-action-effective").trigger("click");
+    expect(wrapper.find("#galaxy-crumb-system").text()).toBe("Vega Focused");
     expect(wrapper.find("#galaxy-effective-config").exists()).toBe(true);
+    await wrapper.find("#effective-expand-btn").trigger("click");
     expect(wrapper.find("#galaxy-effective-config").text()).toContain(
       "Vega Focused",
     );

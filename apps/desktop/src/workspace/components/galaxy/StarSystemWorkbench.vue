@@ -32,6 +32,7 @@ const emit = defineEmits<{
   ): void;
   (e: "agent-cloned", newAgentId: string): void;
   (e: "agent-deleted"): void;
+  (e: "expanded-change", expanded: boolean): void;
   (e: "close"): void;
 }>();
 
@@ -47,28 +48,31 @@ const skillSearch = ref("");
 const ruleSearch = ref("");
 const ruleScopeFilter = ref<"all" | "global" | "agent">("all");
 
-// 2-Column Content Selection State
+// Detail View Selection State (null = List View)
 const selectedSkillId = ref<string | null>(null);
 const selectedRuleId = ref<string | null>(null);
 const selectedToolId = ref<string | null>(null);
 
 const selectedSkillAsteroid = computed(() => {
-  const list = props.system.skillBelt.items;
-  if (!list.length) return null;
+  if (!selectedSkillId.value) return null;
   return (
-    list.find((s) => s.resourceId === selectedSkillId.value) ?? list[0] ?? null
+    props.system.skillBelt.items.find(
+      (s) => s.resourceId === selectedSkillId.value,
+    ) ?? null
   );
 });
 
 const selectedRuleAsteroid = computed(() => {
-  const list = props.system.ruleBelt.items;
-  if (!list.length) return null;
+  if (!selectedRuleId.value) return null;
   return (
-    list.find((r) => r.resourceId === selectedRuleId.value) ?? list[0] ?? null
+    props.system.ruleBelt.items.find(
+      (r) => r.resourceId === selectedRuleId.value,
+    ) ?? null
   );
 });
 
 const selectedToolEntry = computed(() => {
+  if (!selectedToolId.value) return null;
   for (const p of props.system.planets) {
     for (const sat of p.tools) {
       if (
@@ -79,9 +83,7 @@ const selectedToolEntry = computed(() => {
       }
     }
   }
-  const firstPlanet = props.system.planets.find((p) => p.tools.length > 0);
-  if (!firstPlanet || !firstPlanet.tools[0]) return null;
-  return { planet: firstPlanet, satellite: firstPlanet.tools[0] };
+  return null;
 });
 
 // Inline Create / Import Panels (Saved agents only)
@@ -108,10 +110,42 @@ watch(
   () => [props.system.id, props.initialTab] as const,
   ([, nextTab]) => {
     if (nextTab) activeTab.value = nextTab;
+    selectedSkillId.value = null;
+    selectedRuleId.value = null;
+    selectedToolId.value = null;
+    showCreateSkill.value = false;
+    showCreateRule.value = false;
     actionError.value = null;
     actionNotice.value = null;
+    emit("expanded-change", false);
   },
 );
+
+watch(activeTab, () => {
+  selectedSkillId.value = null;
+  selectedRuleId.value = null;
+  selectedToolId.value = null;
+  showCreateSkill.value = false;
+  showCreateRule.value = false;
+  emit("expanded-change", false);
+});
+
+function closeToolDetail() {
+  selectedToolId.value = null;
+  emit("expanded-change", false);
+}
+
+function closeSkillDetail() {
+  selectedSkillId.value = null;
+  showCreateSkill.value = false;
+  emit("expanded-change", false);
+}
+
+function closeRuleDetail() {
+  selectedRuleId.value = null;
+  showCreateRule.value = false;
+  emit("expanded-change", false);
+}
 
 const TABS: Array<{ id: SystemWorkbenchTab; label: string }> = [
   { id: "overview", label: "Overview" },
@@ -575,12 +609,23 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
         :role="system.role"
         @agent-cloned="(id) => emit('agent-cloned', id)"
         @agent-deleted="emit('agent-deleted')"
+        @expanded-change="(v) => emit('expanded-change', v)"
       />
     </div>
 
-    <!-- 3. Tools Tab (2-Column Layout) -->
-    <div v-else-if="activeTab === 'tools'" class="workbench-two-col">
-      <div class="wb-col-left">
+    <!-- 3. Tools Tab (Separate List View & Detail View) -->
+    <div v-else-if="activeTab === 'tools'" class="tab-body">
+      <ToolInspector
+        v-if="selectedToolEntry"
+        :satellite="selectedToolEntry.satellite"
+        :planet-name="selectedToolEntry.planet.name"
+        :agent-id="system.isDemo ? undefined : system.star.profile.id"
+        back-label="← Back to Tools"
+        @back-to-planet="closeToolDetail"
+        @expanded-change="(v) => emit('expanded-change', v)"
+      />
+
+      <template v-else>
         <input
           id="workbench-tools-search"
           v-model="toolSearch"
@@ -622,10 +667,10 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
                 :id="'workbench-sat-' + sat.id"
                 type="button"
                 class="resource-row-btn flex-grow"
-                :class="{
-                  selected: selectedToolEntry?.satellite.id === sat.id,
-                }"
-                @click="selectedToolId = sat.id"
+                @click="
+                  selectedToolId = sat.id;
+                  emit('expanded-change', false);
+                "
               >
                 <span class="res-title">{{ sat.name }}</span>
                 <span
@@ -701,27 +746,68 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
             </button>
           </div>
         </div>
-      </div>
-
-      <!-- Tools Right Column: Selected Tool Content & Execution -->
-      <div class="wb-col-right">
-        <ToolInspector
-          v-if="selectedToolEntry"
-          :satellite="selectedToolEntry.satellite"
-          :planet-name="selectedToolEntry.planet.name"
-          :agent-id="system.isDemo ? undefined : system.star.profile.id"
-          hide-back-link
-        />
-        <div v-else class="empty-right-card">
-          Select or assign a tool to inspect details, permissions, and F08 test
-          execution.
-        </div>
-      </div>
+      </template>
     </div>
 
-    <!-- 4. Skills Tab (2-Column Layout) -->
-    <div v-else-if="activeTab === 'skills'" class="workbench-two-col">
-      <div class="wb-col-left">
+    <!-- 4. Skills Tab (Separate List View & Detail View) -->
+    <div v-else-if="activeTab === 'skills'" class="tab-body">
+      <div v-if="showCreateSkill && !system.isDemo" class="create-card">
+        <div class="create-header-row">
+          <button type="button" class="back-link-btn" @click="closeSkillDetail">
+            ← Back to Skills
+          </button>
+          <span class="block-title">Create &amp; Bind Skill</span>
+        </div>
+        <div v-if="skillImportPreview" class="import-note">
+          {{ skillImportPreview }}
+        </div>
+        <input
+          id="new-skill-name"
+          v-model="newSkill.name"
+          type="text"
+          class="tab-search"
+          placeholder="Skill name *"
+        />
+        <input
+          v-model="newSkill.category"
+          type="text"
+          class="tab-search"
+          placeholder="Category (e.g. Engineering)"
+        />
+        <input
+          v-model="newSkill.description"
+          type="text"
+          class="tab-search"
+          placeholder="Short description"
+        />
+        <textarea
+          id="new-skill-content"
+          v-model="newSkill.content"
+          rows="6"
+          class="tab-textarea"
+          placeholder="Skill instructions content *"
+        />
+        <button
+          id="submit-new-skill-btn"
+          type="button"
+          class="cta-btn primary"
+          :disabled="busy"
+          @click="handleCreateAndBindSkill"
+        >
+          Save Skill &amp; Bind
+        </button>
+      </div>
+
+      <SkillInspector
+        v-else-if="selectedSkillAsteroid"
+        :asteroid="selectedSkillAsteroid"
+        :agent-id="system.isDemo ? undefined : system.star.profile.id"
+        back-label="← Back to Skills"
+        @back-to-system="closeSkillDetail"
+        @expanded-change="(v) => emit('expanded-change', v)"
+      />
+
+      <template v-else>
         <div v-if="!system.isDemo" class="tool-header-actions">
           <input
             id="workbench-skills-search"
@@ -736,9 +822,12 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
               id="workbench-new-skill-btn"
               type="button"
               class="inline-tiny-btn primary"
-              @click="showCreateSkill = !showCreateSkill"
+              @click="
+                showCreateSkill = true;
+                emit('expanded-change', false);
+              "
             >
-              {{ showCreateSkill ? "Cancel New" : "+ Create Skill" }}
+              + Create Skill
             </button>
             <label class="inline-tiny-btn file-import-label">
               Import .md/.txt
@@ -765,14 +854,10 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
             :id="'workbench-skill-' + ast.resourceId"
             type="button"
             class="resource-row-btn flex-grow"
-            :class="{
-              selected:
-                !showCreateSkill &&
-                selectedSkillAsteroid?.resourceId === ast.resourceId,
-            }"
             @click="
               showCreateSkill = false;
               selectedSkillId = ast.resourceId;
+              emit('expanded-change', false);
             "
           >
             <div class="res-col">
@@ -827,69 +912,75 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
             </button>
           </div>
         </div>
-      </div>
-
-      <!-- Skills Right Column: Dedicated to Skill Content or Creation -->
-      <div class="wb-col-right">
-        <div v-if="showCreateSkill && !system.isDemo" class="create-card">
-          <div class="block-title">Create &amp; Bind Skill</div>
-          <div v-if="skillImportPreview" class="import-note">
-            {{ skillImportPreview }}
-          </div>
-          <input
-            id="new-skill-name"
-            v-model="newSkill.name"
-            type="text"
-            class="tab-search"
-            placeholder="Skill name *"
-          />
-          <input
-            v-model="newSkill.category"
-            type="text"
-            class="tab-search"
-            placeholder="Category (e.g. Engineering)"
-          />
-          <input
-            v-model="newSkill.description"
-            type="text"
-            class="tab-search"
-            placeholder="Short description"
-          />
-          <textarea
-            id="new-skill-content"
-            v-model="newSkill.content"
-            rows="6"
-            class="tab-textarea"
-            placeholder="Skill instructions content *"
-          />
-          <button
-            id="submit-new-skill-btn"
-            type="button"
-            class="cta-btn primary"
-            :disabled="busy"
-            @click="handleCreateAndBindSkill"
-          >
-            Save Skill &amp; Bind
-          </button>
-        </div>
-
-        <SkillInspector
-          v-else-if="selectedSkillAsteroid"
-          :asteroid="selectedSkillAsteroid"
-          :agent-id="system.isDemo ? undefined : system.star.profile.id"
-          hide-back-link
-        />
-
-        <div v-else class="empty-right-card">
-          Select a bound skill or click "+ Create Skill" to view and edit Skill
-          Content.
-        </div>
-      </div>
+      </template>
     </div>
 
-    <!-- 5. Rules Tab (2-Column Layout) -->
-    <div v-else-if="activeTab === 'rules'" class="workbench-two-col">
-      <div class="wb-col-left">
+    <!-- 5. Rules Tab (Separate List View & Detail View) -->
+    <div v-else-if="activeTab === 'rules'" class="tab-body">
+      <div v-if="showCreateRule && !system.isDemo" class="create-card">
+        <div class="create-header-row">
+          <button type="button" class="back-link-btn" @click="closeRuleDetail">
+            ← Back to Rules
+          </button>
+          <span class="block-title">Create Rule</span>
+        </div>
+        <div v-if="ruleImportPreview" class="import-note">
+          {{ ruleImportPreview }}
+        </div>
+        <div v-if="duplicateRuleWarning" class="warn-inline-box">
+          {{ duplicateRuleWarning }}
+        </div>
+        <input
+          id="new-rule-name"
+          v-model="newRule.name"
+          type="text"
+          class="tab-search"
+          placeholder="Rule name *"
+        />
+        <div class="filter-row">
+          <select v-model="newRule.scope" class="scope-select">
+            <option value="agent">
+              Agent ({{ system.star.profile.name }})
+            </option>
+            <option value="global">Global (All Agents)</option>
+          </select>
+          <input
+            v-model.number="newRule.priority"
+            type="number"
+            min="1"
+            class="priority-input"
+            aria-label="Priority"
+          />
+        </div>
+        <textarea
+          id="new-rule-content"
+          v-model="newRule.content"
+          rows="6"
+          class="tab-textarea"
+          placeholder="Rule instruction for LLM *"
+        />
+        <button
+          id="submit-new-rule-btn"
+          type="button"
+          class="cta-btn primary"
+          :disabled="busy"
+          @click="handleCreateRule"
+        >
+          Save Rule
+        </button>
+      </div>
+
+      <RuleInspector
+        v-else-if="selectedRuleAsteroid"
+        :asteroid="selectedRuleAsteroid"
+        :agent-name="system.star.profile.name"
+        :agent-id="system.isDemo ? undefined : system.star.profile.id"
+        back-label="← Back to Rules"
+        @back-to-system="closeRuleDetail"
+        @expanded-change="(v) => emit('expanded-change', v)"
+      />
+
+      <template v-else>
         <div v-if="!system.isDemo" class="tool-header-actions">
           <div class="filter-row">
             <input
@@ -915,9 +1006,12 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
               id="workbench-new-rule-btn"
               type="button"
               class="inline-tiny-btn primary"
-              @click="showCreateRule = !showCreateRule"
+              @click="
+                showCreateRule = true;
+                emit('expanded-change', false);
+              "
             >
-              {{ showCreateRule ? "Cancel New" : "+ Create Rule" }}
+              + Create Rule
             </button>
             <label class="inline-tiny-btn file-import-label">
               Import .md/.txt
@@ -944,14 +1038,10 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
             :id="'workbench-rule-' + ast.resourceId"
             type="button"
             class="resource-row-btn flex-grow"
-            :class="{
-              selected:
-                !showCreateRule &&
-                selectedRuleAsteroid?.resourceId === ast.resourceId,
-            }"
             @click="
               showCreateRule = false;
               selectedRuleId = ast.resourceId;
+              emit('expanded-change', false);
             "
           >
             <div class="res-col">
@@ -979,76 +1069,15 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
             {{ ast.enabled ? "On" : "Off" }}
           </button>
         </div>
-      </div>
-
-      <!-- Rules Right Column: Dedicated to Rule Statement or Creation -->
-      <div class="wb-col-right">
-        <div v-if="showCreateRule && !system.isDemo" class="create-card">
-          <div class="block-title">Create Rule</div>
-          <div v-if="ruleImportPreview" class="import-note">
-            {{ ruleImportPreview }}
-          </div>
-          <div v-if="duplicateRuleWarning" class="warn-inline-box">
-            {{ duplicateRuleWarning }}
-          </div>
-          <input
-            id="new-rule-name"
-            v-model="newRule.name"
-            type="text"
-            class="tab-search"
-            placeholder="Rule name *"
-          />
-          <div class="filter-row">
-            <select v-model="newRule.scope" class="scope-select">
-              <option value="agent">
-                Agent ({{ system.star.profile.name }})
-              </option>
-              <option value="global">Global (All Agents)</option>
-            </select>
-            <input
-              v-model.number="newRule.priority"
-              type="number"
-              min="1"
-              class="priority-input"
-              aria-label="Priority"
-            />
-          </div>
-          <textarea
-            id="new-rule-content"
-            v-model="newRule.content"
-            rows="6"
-            class="tab-textarea"
-            placeholder="Rule instruction for LLM *"
-          />
-          <button
-            id="submit-new-rule-btn"
-            type="button"
-            class="cta-btn primary"
-            :disabled="busy"
-            @click="handleCreateRule"
-          >
-            Save Rule
-          </button>
-        </div>
-
-        <RuleInspector
-          v-else-if="selectedRuleAsteroid"
-          :asteroid="selectedRuleAsteroid"
-          :agent-name="system.star.profile.name"
-          :agent-id="system.isDemo ? undefined : system.star.profile.id"
-          hide-back-link
-        />
-
-        <div v-else class="empty-right-card">
-          Select a rule or click "+ Create Rule" to view and edit Rule
-          Statement.
-        </div>
-      </div>
+      </template>
     </div>
 
     <!-- 6. Effective Runtime Configuration Tab -->
     <div v-else-if="activeTab === 'effective'" class="tab-body">
-      <EffectiveConfigInspector :system="system" />
+      <EffectiveConfigInspector
+        :system="system"
+        @expanded-change="(v) => emit('expanded-change', v)"
+      />
     </div>
   </div>
 </template>
@@ -1535,36 +1564,19 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
   color: #fde68a;
 }
 
-.workbench-two-col {
-  display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
-  gap: 10px;
-  align-items: start;
-}
-
-.wb-col-left,
-.wb-col-right {
+.create-header-row {
   display: flex;
-  flex-direction: column;
-  gap: 7px;
-  min-width: 0;
-  max-height: 360px;
-  overflow-y: auto;
-  padding-right: 2px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.resource-row-btn.selected {
-  border-color: rgba(56, 189, 248, 0.8);
-  background: rgba(56, 189, 248, 0.12);
-}
-
-.empty-right-card {
-  padding: 14px 12px;
-  border-radius: 8px;
-  border: 1px dashed rgba(148, 163, 184, 0.25);
-  background: rgba(2, 6, 23, 0.16);
+.back-link-btn {
+  background: transparent;
+  border: none;
+  color: #7dd3fc;
   font-size: 0.72rem;
-  color: #94a3b8;
-  line-height: 1.45;
+  padding: 0;
+  cursor: pointer;
 }
 </style>

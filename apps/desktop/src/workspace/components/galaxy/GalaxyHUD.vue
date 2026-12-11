@@ -99,21 +99,17 @@ const hyperspacePercent = computed(() =>
         class="hud-glass-card breadcrumb-card"
         aria-label="Agent Galaxy Breadcrumb"
       >
-        <div class="brand-row">
-          <span class="brand-sigil" aria-hidden="true"></span>
-          <span class="brand-title">SOLARIS</span>
-        </div>
-
         <ol class="crumb-list">
-          <li>
+          <li class="crumb-item">
+            <span class="brand-sigil" aria-hidden="true"></span>
             <button
               id="galaxy-crumb-overview"
               type="button"
-              class="crumb-btn"
+              class="crumb-btn root-galaxy-btn"
               :class="{ current: selection.kind === 'overview' }"
               @click="emit('navigate-overview')"
             >
-              Galaxy Overview
+              Galaxy
             </button>
           </li>
 
@@ -131,7 +127,7 @@ const hyperspacePercent = computed(() =>
               }"
               @click="emit('navigate-system', selectedSystem.id)"
             >
-              {{ selectedSystem.name }}
+              {{ selectedSystem.star.profile.name }}
             </button>
           </li>
 
@@ -166,54 +162,15 @@ const hyperspacePercent = computed(() =>
         </ol>
       </nav>
 
-      <div
-        v-if="isLocalFocus || isGalaxyView"
-        class="hud-glass-card system-switcher-card"
-      >
+      <div v-if="isLocalFocus" class="hud-glass-card system-switcher-card">
         <button
-          v-if="isLocalFocus"
           id="galaxy-return-btn"
           type="button"
           class="hud-inline-btn active"
-          title="Return through Hyperspace to Andromeda Overview"
+          title="Return through Hyperspace to Galaxy"
           @click="emit('navigate-overview')"
         >
           Return to Galaxy
-        </button>
-
-        <button
-          v-if="isGalaxyView"
-          id="galaxy-fit-btn"
-          type="button"
-          class="hud-inline-btn"
-          title="Fit Entire Andromeda Galaxy"
-          @click="emit('fit-galaxy')"
-        >
-          Fit Galaxy
-        </button>
-
-        <button
-          v-if="isGalaxyView && selectedSystem"
-          id="galaxy-arm-view-btn"
-          type="button"
-          class="hud-inline-btn"
-          :class="{ active: selection.kind === 'arm' }"
-          title="Zoom to Galactic Arm View (LOD 1)"
-          @click="emit('navigate-arm', selectedSystem.id)"
-        >
-          Arm View
-        </button>
-
-        <button
-          v-if="isGalaxyView"
-          id="galaxy-toggle-labels-btn"
-          type="button"
-          class="hud-inline-btn"
-          :class="{ active: controls.showLabels }"
-          :aria-pressed="controls.showLabels"
-          @click="emit('toggle-labels')"
-        >
-          Labels
         </button>
       </div>
     </div>
@@ -467,6 +424,17 @@ const hyperspacePercent = computed(() =>
       </button>
 
       <button
+        id="galaxy-toggle-labels-btn"
+        type="button"
+        class="hud-ctrl-btn"
+        :class="{ active: controls.showLabels }"
+        :aria-pressed="controls.showLabels"
+        @click="emit('toggle-labels')"
+      >
+        Labels
+      </button>
+
+      <button
         id="galaxy-reset-camera-btn"
         type="button"
         class="hud-ctrl-btn"
@@ -594,6 +562,13 @@ const hyperspacePercent = computed(() =>
   font-weight: 600;
   font-size: 0.75rem;
   padding: 2px 5px;
+}
+
+.root-galaxy-btn {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  font-size: 0.78rem;
+  color: #e0f2fe;
 }
 
 .system-switcher-card {

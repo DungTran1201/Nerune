@@ -8,19 +8,30 @@ const props = defineProps<{
   agentName: string;
   agentId?: string;
   hideBackLink?: boolean;
+  backLabel?: string;
 }>();
 
 const emit = defineEmits<{
   (e: "back-to-system"): void;
+  (e: "expanded-change", expanded: boolean): void;
 }>();
 
 const store = useAppStore();
+const expanded = ref(false);
 const busy = ref(false);
 const editing = ref(false);
 const confirmDelete = ref(false);
 const confirmScopeChange = ref<"global" | "agent" | null>(null);
 const error = ref<string | null>(null);
 const notice = ref<string | null>(null);
+
+watch(
+  expanded,
+  (val) => {
+    emit("expanded-change", val);
+  },
+  { immediate: true },
+);
 
 const draft = reactive({
   name: "",
@@ -127,198 +138,202 @@ async function handleDelete() {
 
 <template>
   <div id="galaxy-rule-inspector" class="resource-inspector">
-    <div v-if="!hideBackLink" class="top-nav">
-      <button
-        type="button"
-        class="back-link-btn"
-        @click="emit('back-to-system')"
-      >
-        ← Back to Star System
-      </button>
-    </div>
-
-    <div class="header-block">
-      <div class="badges-row">
-        <span class="type-badge">OUTER ASTEROID BELT · RULE</span>
-        <span
-          class="scope-badge"
-          :class="asteroid.scope === 'global' ? 'global' : 'agent'"
-        >
-          {{ asteroid.scope === "global" ? "GLOBAL RULE" : "AGENT RULE" }}
-        </span>
-        <span v-if="asteroid.isDemo" class="demo-badge">DEMO</span>
-        <span v-else class="live-badge">SAVED</span>
-      </div>
-      <h4>{{ asteroid.name }}</h4>
-    </div>
-
     <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
     <div v-if="notice" class="notice-banner">{{ notice }}</div>
 
-    <div class="kv-grid">
-      <div class="kv-item">
-        <span class="kv-label">Scope</span>
-        <span class="kv-val">{{
-          asteroid.scope === "global" ? "Global (Shared ID)" : "Agent-Specific"
-        }}</span>
+    <div class="split-panel" :class="{ expanded }">
+      <!-- Column 1 (Left, Expandable): Rule Statement -->
+      <div v-if="expanded" class="col-content">
+        <div v-if="!asteroid.isDemo && editing" class="control-card">
+          <div class="field-group">
+            <label>Statement (LLM Operational Instruction)</label>
+            <textarea v-model="draft.content" rows="7" class="field-textarea" />
+          </div>
+        </div>
+        <div v-else class="field-card">
+          <div class="field-label">Rule Statement</div>
+          <div class="field-body">{{ asteroid.content }}</div>
+        </div>
       </div>
-      <div class="kv-item">
-        <span class="kv-label">Priority</span>
-        <span class="kv-val mono">P{{ asteroid.priority ?? 1 }}</span>
-      </div>
-      <div class="kv-item">
-        <span class="kv-label">Applicable Agent</span>
-        <span class="kv-val">{{
-          asteroid.scope === "global"
-            ? "All Galaxy Agents"
-            : agentName || asteroid.applicableAgentId
-        }}</span>
-      </div>
-      <div class="kv-item">
-        <span class="kv-label">Enabled Status</span>
-        <span
-          class="kv-val"
-          :class="asteroid.enabled ? 'status-on' : 'status-off'"
-        >
-          {{ asteroid.enabled ? "Enabled" : "Disabled" }}
-        </span>
-      </div>
-    </div>
 
-    <!-- Saved Rule Controls -->
-    <div v-if="!asteroid.isDemo" class="control-card">
-      <div class="ctrl-row">
-        <button
-          id="rule-toggle-btn"
-          type="button"
-          class="ctrl-btn primary"
-          :disabled="busy"
-          @click="toggleEnabled"
-        >
-          {{ asteroid.enabled ? "Disable Rule" : "Enable Rule" }}
-        </button>
-        <button
-          id="rule-edit-btn"
-          type="button"
-          class="ctrl-btn"
-          @click="editing = !editing"
-        >
-          {{ editing ? "Close Editor" : "Edit Rule" }}
-        </button>
-      </div>
-      <div class="ctrl-row">
-        <button
-          v-if="asteroid.scope === 'global' && agentId"
-          id="rule-scope-agent-btn"
-          type="button"
-          class="ctrl-btn warn"
-          @click="confirmScopeChange = 'agent'"
-        >
-          Restrict to {{ agentName }}
-        </button>
-        <button
-          v-else-if="asteroid.scope !== 'global'"
-          id="rule-scope-global-btn"
-          type="button"
-          class="ctrl-btn warn"
-          @click="confirmScopeChange = 'global'"
-        >
-          Promote to Global
-        </button>
-        <button
-          id="rule-delete-btn"
-          type="button"
-          class="ctrl-btn danger"
-          @click="confirmDelete = true"
-        >
-          Delete Rule
-        </button>
-      </div>
-    </div>
+      <!-- Column 2 (Right, Always Visible): Compact Summary + Action Controls -->
+      <div class="col-controls">
+        <div v-if="!hideBackLink" class="top-nav">
+          <button
+            type="button"
+            class="back-link-btn"
+            @click="emit('back-to-system')"
+          >
+            {{ backLabel || "← Back" }}
+          </button>
+        </div>
 
-    <div v-if="confirmScopeChange" class="confirm-box warn" role="alertdialog">
-      <p v-if="confirmScopeChange === 'agent'">
-        Convert <strong>{{ asteroid.name }}</strong> from a Global Rule to an
-        Agent-specific Rule for <strong>{{ agentName }}</strong
-        >? Other agents will stop inheriting it immediately.
-      </p>
-      <p v-else>
-        Promote <strong>{{ asteroid.name }}</strong> to a Global Rule? It will
-        reference this shared rule across all saved agents.
-      </p>
-      <div class="ctrl-row">
-        <button
-          id="rule-confirm-scope-btn"
-          type="button"
-          class="ctrl-btn primary"
-          :disabled="busy"
-          @click="applyConfirmedScopeChange"
-        >
-          Confirm Scope Change
-        </button>
-        <button
-          type="button"
-          class="ctrl-btn"
-          @click="confirmScopeChange = null"
-        >
-          Cancel
-        </button>
-      </div>
-    </div>
+        <div class="header-block">
+          <div class="badges-row">
+            <span
+              class="scope-badge"
+              :class="asteroid.scope === 'global' ? 'global' : 'agent'"
+            >
+              {{ asteroid.scope === "global" ? "GLOBAL" : "AGENT" }}
+            </span>
+            <span class="scope-badge">P{{ asteroid.priority ?? 1 }}</span>
+            <span
+              class="live-badge"
+              :class="asteroid.enabled ? 'status-on' : 'status-off'"
+            >
+              {{ asteroid.enabled ? "Enabled" : "Disabled" }}
+            </span>
+          </div>
+          <h4>{{ asteroid.name }}</h4>
+        </div>
 
-    <div v-if="confirmDelete" class="confirm-box" role="alertdialog">
-      <p>
-        Permanently delete rule <strong>{{ asteroid.name }}</strong
-        >?
-      </p>
-      <div class="ctrl-row">
         <button
-          id="rule-confirm-delete-btn"
+          id="rule-expand-btn"
           type="button"
-          class="ctrl-btn danger"
-          :disabled="busy"
-          @click="handleDelete"
+          class="ctrl-btn expand-toggle-btn"
+          @click="expanded = !expanded"
         >
-          Confirm Delete
+          {{ expanded ? "Hide Content ▶" : "◀ Expand Content" }}
         </button>
-        <button type="button" class="ctrl-btn" @click="confirmDelete = false">
-          Cancel
-        </button>
-      </div>
-    </div>
 
-    <div v-if="!asteroid.isDemo && editing" class="control-card">
-      <div class="field-group">
-        <label>Rule Name</label>
-        <input v-model="draft.name" type="text" class="field-input" />
-      </div>
-      <div class="field-group">
-        <label>Priority (1 = highest)</label>
-        <input
-          v-model.number="draft.priority"
-          type="number"
-          min="1"
-          class="field-input"
-        />
-      </div>
-      <div class="field-group">
-        <label>Statement (LLM Operational Instruction)</label>
-        <textarea v-model="draft.content" rows="4" class="field-textarea" />
-      </div>
-      <button
-        id="rule-save-btn"
-        type="button"
-        class="ctrl-btn primary"
-        :disabled="busy"
-        @click="saveEdit"
-      >
-        Save Rule Changes
-      </button>
-    </div>
+        <div v-if="!asteroid.isDemo && editing" class="control-card">
+          <div class="field-group">
+            <label>Rule Name</label>
+            <input v-model="draft.name" type="text" class="field-input" />
+          </div>
+          <div class="field-group">
+            <label>Priority (1 = highest)</label>
+            <input
+              v-model.number="draft.priority"
+              type="number"
+              min="1"
+              class="field-input"
+            />
+          </div>
+          <div class="ctrl-row">
+            <button
+              id="rule-save-btn"
+              type="button"
+              class="ctrl-btn primary"
+              :disabled="busy"
+              @click="saveEdit"
+            >
+              Save
+            </button>
+            <button type="button" class="ctrl-btn" @click="editing = false">
+              Cancel
+            </button>
+          </div>
+        </div>
 
-    <div v-else class="field-card">
-      <div class="field-label">Rule Statement</div>
-      <div class="field-body">{{ asteroid.content }}</div>
+        <div v-else-if="!asteroid.isDemo" class="control-card">
+          <div class="ctrl-row">
+            <button
+              id="rule-toggle-btn"
+              type="button"
+              class="ctrl-btn primary"
+              :disabled="busy"
+              @click="toggleEnabled"
+            >
+              {{ asteroid.enabled ? "Disable" : "Enable" }}
+            </button>
+            <button
+              id="rule-edit-btn"
+              type="button"
+              class="ctrl-btn"
+              @click="
+                editing = true;
+                expanded = true;
+              "
+            >
+              Edit
+            </button>
+          </div>
+          <div class="ctrl-row">
+            <button
+              v-if="asteroid.scope === 'global' && agentId"
+              id="rule-scope-agent-btn"
+              type="button"
+              class="ctrl-btn warn"
+              @click="confirmScopeChange = 'agent'"
+            >
+              Restrict
+            </button>
+            <button
+              v-else-if="asteroid.scope !== 'global'"
+              id="rule-scope-global-btn"
+              type="button"
+              class="ctrl-btn warn"
+              @click="confirmScopeChange = 'global'"
+            >
+              Global
+            </button>
+            <button
+              id="rule-delete-btn"
+              type="button"
+              class="ctrl-btn danger"
+              @click="confirmDelete = true"
+            >
+              Delete
+            </button>
+          </div>
+        </div>
+
+        <div
+          v-if="confirmScopeChange"
+          class="confirm-box warn"
+          role="alertdialog"
+        >
+          <p v-if="confirmScopeChange === 'agent'">
+            Restrict to <strong>{{ agentName }}</strong
+            >?
+          </p>
+          <p v-else>Promote to Global scope?</p>
+          <div class="ctrl-row">
+            <button
+              id="rule-confirm-scope-btn"
+              type="button"
+              class="ctrl-btn primary"
+              :disabled="busy"
+              @click="applyConfirmedScopeChange"
+            >
+              Confirm
+            </button>
+            <button
+              type="button"
+              class="ctrl-btn"
+              @click="confirmScopeChange = null"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+
+        <div v-if="confirmDelete" class="confirm-box" role="alertdialog">
+          <p>
+            Delete rule <strong>{{ asteroid.name }}</strong
+            >?
+          </p>
+          <div class="ctrl-row">
+            <button
+              id="rule-confirm-delete-btn"
+              type="button"
+              class="ctrl-btn danger"
+              :disabled="busy"
+              @click="handleDelete"
+            >
+              Confirm
+            </button>
+            <button
+              type="button"
+              class="ctrl-btn"
+              @click="confirmDelete = false"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -327,7 +342,31 @@ async function handleDelete() {
 .resource-inspector {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 8px;
+}
+
+.split-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.split-panel.expanded {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.95fr);
+}
+
+.col-content,
+.col-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.expand-toggle-btn {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
 }
 
 .back-link-btn {
