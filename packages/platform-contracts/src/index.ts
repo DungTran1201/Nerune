@@ -591,7 +591,8 @@ export interface ModelManagerPreferences {
   resourceSaver: ResourceSaverConfig;
 }
 
-export type LocalModelId = "qwen3-0.6b" | "qwen3-1.7b";
+export type LocalModelId =
+  "qwen3-0.6b" | "qwen3-1.7b" | "qwen3-4b-instruct-2507";
 
 export type LocalModelStatus =
   | "not_downloaded"
@@ -660,7 +661,7 @@ export interface LocalModelItem {
   provider: "local";
   displayName: string;
   family: "qwen3";
-  parameterSize: "0.6B" | "1.7B";
+  parameterSize: "0.6B" | "1.7B" | "4B";
   quantization: string;
   fileName: string;
   downloadUrl: string;

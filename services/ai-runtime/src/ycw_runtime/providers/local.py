@@ -101,7 +101,7 @@ def _validate_gguf_file(model_path: str) -> Path:
 
 class LocalProviderAdapter(ProviderAdapter):
     """
-    Offline local inference adapter for downloaded GGUF models (Qwen3-0.6B / Qwen3-1.7B).
+    Offline local inference adapter for downloaded GGUF models (Qwen3-0.6B / Qwen3-1.7B / Qwen3-4B-Instruct-2507).
     Supports:
       1. OpenAI-compatible local server (`base_url` / `YCW_LOCAL_LLM_URL`)
       2. In-process `llama-cpp-python` (`llama_cpp`) GGUF inference when installed
@@ -213,7 +213,11 @@ class LocalProviderAdapter(ProviderAdapter):
                 if res.is_success:
                     return {
                         "success": True,
-                        "availableModels": ["qwen3-0.6b", "qwen3-1.7b"],
+                        "availableModels": [
+                            "qwen3-0.6b",
+                            "qwen3-1.7b",
+                            "qwen3-4b-instruct-2507",
+                        ],
                     }
                 return {
                     "success": False,
@@ -234,7 +238,11 @@ class LocalProviderAdapter(ProviderAdapter):
 
         return {
             "success": True,
-            "availableModels": ["qwen3-0.6b", "qwen3-1.7b"],
+            "availableModels": [
+                "qwen3-0.6b",
+                "qwen3-1.7b",
+                "qwen3-4b-instruct-2507",
+            ],
         }
 
     def _get_or_load_llama(

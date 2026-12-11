@@ -326,15 +326,27 @@ export function evaluateHardwareAgainstCatalog(
         ? "recommended"
         : "compatible";
 
-    const baseCpuTps =
-      model.id === "qwen3-0.6b"
-        ? Math.min(45, Math.max(8, probe.logicalCores * 3.5))
-        : Math.min(24, Math.max(4, probe.logicalCores * 1.6));
+    const throughputProfiles: Record<
+      LocalModelId,
+      { cpuSlope: number; cpuMin: number; cpuMax: number; gpuTps: number }
+    > = {
+      "qwen3-0.6b": { cpuSlope: 3.5, cpuMin: 8, cpuMax: 45, gpuTps: 65 },
+      "qwen3-1.7b": { cpuSlope: 1.6, cpuMin: 4, cpuMax: 24, gpuTps: 40 },
+      "qwen3-4b-instruct-2507": {
+        cpuSlope: 0.9,
+        cpuMin: 2,
+        cpuMax: 14,
+        gpuTps: 28,
+      },
+    };
+    const profile = throughputProfiles[model.id];
+    const baseCpuTps = Math.min(
+      profile.cpuMax,
+      Math.max(profile.cpuMin, probe.logicalCores * profile.cpuSlope),
+    );
     const gpuBoost =
       probe.gpu.detected && probe.gpu.vramGb >= req.recommendedVramGb
-        ? model.id === "qwen3-0.6b"
-          ? 65
-          : 40
+        ? profile.gpuTps
         : 0;
     const estimatedTokensPerSec = eligible
       ? Math.round(Math.max(baseCpuTps, gpuBoost))
@@ -352,7 +364,10 @@ export function evaluateHardwareAgainstCatalog(
   }
 
   let overallTier: HardwareTier = "insufficient";
-  if (eligibilityMap["qwen3-1.7b"].tier === "recommended") {
+  if (
+    eligibilityMap["qwen3-4b-instruct-2507"].tier === "recommended" ||
+    eligibilityMap["qwen3-1.7b"].tier === "recommended"
+  ) {
     overallTier = "high";
   } else if (eligibilityMap["qwen3-1.7b"].eligible) {
     overallTier = "standard";

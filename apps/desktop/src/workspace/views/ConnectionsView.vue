@@ -966,8 +966,8 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
                 </option>
               </select>
               <span v-if="readyLocalModels.length === 0" class="hint-muted">
-                Download Qwen3-0.6B or Qwen3-1.7B below to activate offline
-                fallback.
+                Download Qwen3-0.6B, Qwen3-1.7B, or Qwen3-4B-Instruct-2507 below
+                to activate offline fallback.
               </span>
             </div>
           </section>
