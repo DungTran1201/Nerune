@@ -243,9 +243,41 @@ export interface StageStatus {
   blinkDiagnostic?: BlinkDiagnostic;
 }
 
+export interface AgentGalaxyLayoutMetadata {
+  spectralType?: "O" | "B" | "A" | "F" | "G" | "K" | "M";
+  layoutType?: string;
+  seed?: number;
+  armIndex?: number;
+  slotOffset?: number;
+}
+
+export interface AgentToolBinding {
+  id: string;
+  agentId: string;
+  toolId: string;
+  enabled: boolean;
+  priority: number;
+  confirmationPolicy: "inherit" | "always";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentSkillBinding {
+  id: string;
+  agentId: string;
+  skillId: string;
+  enabled: boolean;
+  priority: number;
+  position: number;
+  instructionOverride?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AgentProfile {
   id: string;
   name: string;
+  role?: string;
   description: string;
   personality: string;
   conversationalStyle: string;
@@ -255,11 +287,19 @@ export interface AgentProfile {
   associatedSkillIds: string[];
   associatedRuleIds: string[];
   associatedToolIds: string[];
+  skillBindings?: AgentSkillBinding[];
+  toolBindings?: AgentToolBinding[];
   behaviorPreferences: {
     proactiveEngagement: boolean;
     memoryRetention: boolean;
     expressiveness: "subtle" | "standard" | "expressive";
   };
+  status?: "active" | "archived";
+  isActive?: boolean;
+  galaxyLayout?: AgentGalaxyLayoutMetadata;
+  createdAt?: string;
+  updatedAt?: string;
+  archivedAt?: string | null;
 }
 
 export interface SkillItem {
@@ -269,6 +309,11 @@ export interface SkillItem {
   category: string;
   content: string;
   enabled: boolean;
+  source?: "user" | "builtin" | "imported" | "template";
+  version?: string;
+  globalLibraryStatus?: "active" | "archived";
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface RuleItem {
@@ -279,7 +324,15 @@ export interface RuleItem {
   applicableAgentId?: string;
   priority: number;
   enabled: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
+
+export type ToolExecutionSource =
+  "f08-companion" | "f13-solaris" | "plugin-mcp" | "metadata-only";
+
+export type ToolRuntimeStatus =
+  "ready" | "needs-config" | "disabled" | "not_executable" | "restricted";
 
 export interface ToolItem {
   id: string;
@@ -289,8 +342,13 @@ export interface ToolItem {
   permissionLevel: "read-only" | "user-action" | "system";
   requiresConfirmation: boolean;
   enabled: boolean;
-  status: "ready" | "needs-config" | "disabled";
+  status: ToolRuntimeStatus;
+  executionSource?: ToolExecutionSource;
+  handlerAvailable?: boolean;
+  sourceType?: "builtin" | "user-custom" | "solaris-catalog" | "plugin";
   parameters?: Record<string, ToolParameterSchema>;
+  createdAt?: string;
+  updatedAt?: string;
 }
 export interface ToolParameterSchema {
   type: "string" | "number" | "boolean" | "object" | "array";
@@ -313,6 +371,10 @@ export interface ToolDefinition {
 export type ToolErrorCode =
   | "unknown_tool"
   | "tool_disabled"
+  | "tool_not_bound"
+  | "not_executable"
+  | "agent_inactive"
+  | "agent_not_found"
   | "permission_denied"
   | "confirmation_required"
   | "invalid_arguments"
@@ -321,6 +383,8 @@ export type ToolErrorCode =
 
 export interface ToolExecutionRequest {
   toolId: string;
+  agentId?: string;
+  conversationId?: string;
   args?: Record<string, unknown>;
   confirmed?: boolean;
 }
@@ -334,6 +398,89 @@ export interface ToolExecutionResponse {
     message: string;
   };
   executionTimeMs: number;
+}
+
+export interface IneligibleBoundTool {
+  tool: ToolItem;
+  binding: AgentToolBinding;
+  reasonCode:
+    | "binding_disabled"
+    | "tool_disabled"
+    | "not_executable"
+    | "needs_config"
+    | "restricted";
+  reason: string;
+}
+
+export interface EffectiveAgentConfiguration {
+  agent: AgentProfile;
+  provider: AIProviderId;
+  model: string;
+  providerReady: boolean;
+  providerStatusMessage?: string;
+  activeSkills: SkillItem[];
+  inactiveBoundSkills: Array<{
+    skill: SkillItem;
+    binding: AgentSkillBinding;
+    reason: string;
+  }>;
+  effectiveRules: RuleItem[];
+  allowedTools: ToolDefinition[];
+  boundExecutableTools: Array<{
+    tool: ToolItem;
+    binding: AgentToolBinding;
+    definition: ToolDefinition;
+  }>;
+  ineligibleTools: IneligibleBoundTool[];
+  memoryPolicy: {
+    memoryContextEnabled: boolean;
+    memoryLearningEnabled: boolean;
+    retentionPreference: boolean;
+  };
+  systemPromptPreview: string;
+  configurationVersion: string;
+  validationErrors: string[];
+  warnings: string[];
+  computedAt: string;
+}
+
+export interface AgentConfigVersion {
+  id: string;
+  agentId: string;
+  versionNumber: number;
+  label: string;
+  snapshotJson: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AgentTemplate {
+  id: string;
+  name: string;
+  role: string;
+  description: string;
+  personality: string;
+  conversationalStyle: string;
+  systemInstructions: string;
+  preferredProvider: AIProviderId;
+  preferredModel: string;
+  behaviorPreferences: AgentProfile["behaviorPreferences"];
+  skillIds: string[];
+  toolIds: string[];
+  ruleIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentAuditEvent {
+  id: string;
+  userId: string | null;
+  agentId?: string | null;
+  eventType: string;
+  status: "success" | "failure" | "warning";
+  summary: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
 }
 
 export interface ModelConnection {
@@ -661,6 +808,7 @@ export interface ChatMessage {
   conversationId?: string;
   status?: "sending" | "streaming" | "complete" | "error";
   attachments?: ChatAttachment[];
+  toolExecutions?: ToolExecutionSummary[];
 }
 
 export type CodePreviewLanguage = "html" | "htm" | "svg" | "javascript" | "js";

@@ -693,6 +693,198 @@ export function initSchema(
   if (!appliedVersions.has(13)) {
     runMigration013(db);
   }
+
+  // Migration 014: Agent Galaxy Production (agent roles/status/layout, per-agent skill/tool bindings, versioning & templates)
+  if (!appliedVersions.has(14)) {
+    runMigration014(db);
+  }
+}
+
+function runMigration014(db: DatabaseSync): void {
+  const ensureColumn = (table: string, column: string, ddl: string) => {
+    const exists = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(table);
+    if (!exists) return;
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{
+      name: string;
+    }>;
+    if (!cols.some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl};`);
+    }
+  };
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    // 1. Agents: role, lifecycle status, archived_at, galaxy layout metadata
+    ensureColumn(
+      "agents",
+      "role",
+      "role TEXT NOT NULL DEFAULT 'Personal Companion'",
+    );
+    ensureColumn("agents", "status", "status TEXT NOT NULL DEFAULT 'active'");
+    ensureColumn("agents", "archived_at", "archived_at TEXT");
+    ensureColumn("agents", "galaxy_layout_json", "galaxy_layout_json TEXT");
+
+    // 2. Skills: source, version, global library status
+    ensureColumn("skills", "source", "source TEXT NOT NULL DEFAULT 'user'");
+    ensureColumn("skills", "version", "version TEXT NOT NULL DEFAULT '1.0.0'");
+    ensureColumn(
+      "skills",
+      "global_status",
+      "global_status TEXT NOT NULL DEFAULT 'active'",
+    );
+
+    // 3. Tools: execution_source, source_type
+    ensureColumn(
+      "tools",
+      "execution_source",
+      "execution_source TEXT NOT NULL DEFAULT 'f08-companion'",
+    );
+    ensureColumn(
+      "tools",
+      "source_type",
+      "source_type TEXT NOT NULL DEFAULT 'builtin'",
+    );
+
+    // 4. agent_skills: per-agent activation, priority, position, override, binding id
+    ensureColumn("agent_skills", "id", "id TEXT");
+    ensureColumn(
+      "agent_skills",
+      "enabled",
+      "enabled INTEGER NOT NULL DEFAULT 1",
+    );
+    ensureColumn(
+      "agent_skills",
+      "priority",
+      "priority INTEGER NOT NULL DEFAULT 1",
+    );
+    ensureColumn(
+      "agent_skills",
+      "position",
+      "position INTEGER NOT NULL DEFAULT 0",
+    );
+    ensureColumn(
+      "agent_skills",
+      "instruction_override",
+      "instruction_override TEXT",
+    );
+    ensureColumn("agent_skills", "updated_at", "updated_at TEXT");
+
+    // Backfill ids and updated_at on existing agent_skills rows
+    const existingSkillBindings = db
+      .prepare(
+        "SELECT agent_id, skill_id, created_at FROM agent_skills WHERE id IS NULL OR updated_at IS NULL",
+      )
+      .all() as Array<{
+      agent_id: string;
+      skill_id: string;
+      created_at: string;
+    }>;
+    const updateSkillBindingStmt = db.prepare(
+      "UPDATE agent_skills SET id = COALESCE(id, ?), updated_at = COALESCE(updated_at, ?) WHERE agent_id = ? AND skill_id = ?",
+    );
+    for (let i = 0; i < existingSkillBindings.length; i++) {
+      const row = existingSkillBindings[i]!;
+      updateSkillBindingStmt.run(
+        `asb_${crypto.randomUUID()}`,
+        row.created_at || new Date().toISOString(),
+        row.agent_id,
+        row.skill_id,
+      );
+    }
+
+    // 5. agent_tools: binding id, per-agent enabled, priority, confirmation_policy, updated_at
+    ensureColumn("agent_tools", "id", "id TEXT");
+    ensureColumn(
+      "agent_tools",
+      "enabled",
+      "enabled INTEGER NOT NULL DEFAULT 1",
+    );
+    ensureColumn(
+      "agent_tools",
+      "priority",
+      "priority INTEGER NOT NULL DEFAULT 1",
+    );
+    ensureColumn(
+      "agent_tools",
+      "confirmation_policy",
+      "confirmation_policy TEXT NOT NULL DEFAULT 'inherit'",
+    );
+    ensureColumn("agent_tools", "updated_at", "updated_at TEXT");
+
+    const existingToolBindings = db
+      .prepare(
+        "SELECT agent_id, tool_id, created_at FROM agent_tools WHERE id IS NULL OR updated_at IS NULL",
+      )
+      .all() as Array<{
+      agent_id: string;
+      tool_id: string;
+      created_at: string;
+    }>;
+    const updateToolBindingStmt = db.prepare(
+      "UPDATE agent_tools SET id = COALESCE(id, ?), updated_at = COALESCE(updated_at, ?) WHERE agent_id = ? AND tool_id = ?",
+    );
+    for (const row of existingToolBindings) {
+      updateToolBindingStmt.run(
+        `atb_${crypto.randomUUID()}`,
+        row.created_at || new Date().toISOString(),
+        row.agent_id,
+        row.tool_id,
+      );
+    }
+
+    // 6. Agent Configuration Versions & Templates
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS agent_config_versions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        version_number INTEGER NOT NULL,
+        label TEXT NOT NULL DEFAULT 'Snapshot',
+        snapshot_json TEXT NOT NULL,
+        created_by TEXT NOT NULL DEFAULT 'user',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY(agent_id) REFERENCES agents(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_agent_versions_agent
+        ON agent_config_versions(user_id, agent_id, version_number DESC);
+
+      CREATE TABLE IF NOT EXISTS agent_templates (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'Personal Companion',
+        description TEXT NOT NULL DEFAULT '',
+        personality TEXT NOT NULL DEFAULT '',
+        conversational_style TEXT NOT NULL DEFAULT '',
+        system_instructions TEXT NOT NULL DEFAULT '',
+        preferred_provider TEXT NOT NULL DEFAULT 'gemini',
+        preferred_model TEXT NOT NULL DEFAULT 'gemini-2.5-flash',
+        behavior_preferences TEXT NOT NULL DEFAULT '{}',
+        skill_ids_json TEXT NOT NULL DEFAULT '[]',
+        tool_ids_json TEXT NOT NULL DEFAULT '[]',
+        rule_ids_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_agent_templates_user
+        ON agent_templates(user_id, updated_at DESC);
+    `);
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(14, "014_agent_galaxy_production", new Date().toISOString());
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 function runMigration013(db: DatabaseSync): void {

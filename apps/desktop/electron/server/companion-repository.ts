@@ -1,7 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 import crypto from "node:crypto";
 import type {
+  AgentAuditEvent,
+  AgentConfigVersion,
+  AgentGalaxyLayoutMetadata,
   AgentProfile,
+  AgentSkillBinding,
+  AgentTemplate,
+  AgentToolBinding,
   AIProviderId,
   SkillItem,
   RuleItem,
@@ -59,25 +65,63 @@ export class CompanionRepository {
   // AGENTS
   // ==========================================
 
-  public listAgents(userId: string): AgentProfile[] {
-    const rows = this.db
-      .prepare(
-        `SELECT id, name, description, personality, conversational_style, 
-                system_instructions, preferred_provider, preferred_model, 
-                behavior_preferences, is_active
-         FROM agents WHERE user_id = ? ORDER BY created_at ASC`,
-      )
-      .all(userId) as any[];
+  private assertOwnedSkillIds(
+    userId: string,
+    skillIds: readonly string[],
+  ): void {
+    if (skillIds.length === 0) return;
+    const check = this.db.prepare(
+      "SELECT id FROM skills WHERE user_id = ? AND id = ?",
+    );
+    for (const skillId of skillIds) {
+      const row = check.get(userId, skillId);
+      if (!row) {
+        throw new Error(`Skill not found or unauthorized: ${skillId}`);
+      }
+    }
+  }
 
+  private assertOwnedToolIds(userId: string, toolIds: readonly string[]): void {
+    if (toolIds.length === 0) return;
+    const check = this.db.prepare(
+      "SELECT id FROM tools WHERE user_id = ? AND id = ?",
+    );
+    for (const toolId of toolIds) {
+      const row = check.get(userId, toolId);
+      if (!row) {
+        throw new Error(`Tool not found or unauthorized: ${toolId}`);
+      }
+    }
+  }
+
+  public listAgents(
+    userId: string,
+    options?: { includeArchived?: boolean },
+  ): AgentProfile[] {
+    const includeArchived = Boolean(options?.includeArchived);
+    const sql = includeArchived
+      ? `SELECT id, name, role, description, personality, conversational_style,
+                system_instructions, preferred_provider, preferred_model,
+                behavior_preferences, is_active, status, archived_at,
+                galaxy_layout_json, created_at, updated_at
+         FROM agents WHERE user_id = ? ORDER BY created_at ASC`
+      : `SELECT id, name, role, description, personality, conversational_style,
+                system_instructions, preferred_provider, preferred_model,
+                behavior_preferences, is_active, status, archived_at,
+                galaxy_layout_json, created_at, updated_at
+         FROM agents WHERE user_id = ? AND COALESCE(status, 'active') != 'archived'
+         ORDER BY created_at ASC`;
+    const rows = this.db.prepare(sql).all(userId) as any[];
     return rows.map((r) => this.mapAgentRow(userId, r));
   }
 
   public getAgentById(userId: string, id: string): AgentProfile | null {
     const row = this.db
       .prepare(
-        `SELECT id, name, description, personality, conversational_style, 
-                system_instructions, preferred_provider, preferred_model, 
-                behavior_preferences, is_active
+        `SELECT id, name, role, description, personality, conversational_style,
+                system_instructions, preferred_provider, preferred_model,
+                behavior_preferences, is_active, status, archived_at,
+                galaxy_layout_json, created_at, updated_at
          FROM agents WHERE user_id = ? AND id = ?`,
       )
       .get(userId, id) as any;
@@ -89,21 +133,26 @@ export class CompanionRepository {
   public getActiveAgent(userId: string): AgentProfile | null {
     const row = this.db
       .prepare(
-        `SELECT id, name, description, personality, conversational_style, 
-                system_instructions, preferred_provider, preferred_model, 
-                behavior_preferences, is_active
-         FROM agents WHERE user_id = ? AND is_active = 1 LIMIT 1`,
+        `SELECT id, name, role, description, personality, conversational_style,
+                system_instructions, preferred_provider, preferred_model,
+                behavior_preferences, is_active, status, archived_at,
+                galaxy_layout_json, created_at, updated_at
+         FROM agents
+         WHERE user_id = ? AND is_active = 1 AND COALESCE(status, 'active') != 'archived'
+         LIMIT 1`,
       )
       .get(userId) as any;
 
     if (!row) {
-      // Fallback to first agent if none marked active
       const first = this.db
         .prepare(
-          `SELECT id, name, description, personality, conversational_style, 
-                  system_instructions, preferred_provider, preferred_model, 
-                  behavior_preferences, is_active
-           FROM agents WHERE user_id = ? ORDER BY created_at ASC LIMIT 1`,
+          `SELECT id, name, role, description, personality, conversational_style,
+                  system_instructions, preferred_provider, preferred_model,
+                  behavior_preferences, is_active, status, archived_at,
+                  galaxy_layout_json, created_at, updated_at
+           FROM agents
+           WHERE user_id = ? AND COALESCE(status, 'active') != 'archived'
+           ORDER BY created_at ASC LIMIT 1`,
         )
         .get(userId) as any;
       if (!first) return null;
@@ -119,12 +168,17 @@ export class CompanionRepository {
     const id = data.id || `agent_${crypto.randomUUID()}`;
     const now = new Date().toISOString();
     const name = data.name?.trim() || "New Companion";
+    const role = data.role?.trim() || "Personal Companion";
     const description = data.description || "";
     const personality = data.personality || "";
     const conversationalStyle = data.conversationalStyle || "";
     const systemInstructions = data.systemInstructions || "";
     const preferredProvider = data.preferredProvider || "gemini";
     const preferredModel = data.preferredModel || "gemini-2.5-flash";
+    const status = data.status === "archived" ? "archived" : "active";
+    const galaxyLayoutJson = data.galaxyLayout
+      ? JSON.stringify(data.galaxyLayout)
+      : null;
     const behaviorPreferences = JSON.stringify(
       data.behaviorPreferences || {
         proactiveEngagement: true,
@@ -133,26 +187,44 @@ export class CompanionRepository {
       },
     );
 
+    const skillIdsToBind = Array.from(
+      new Set([
+        ...(data.associatedSkillIds || []),
+        ...(data.skillBindings?.map((b) => b.skillId) || []),
+      ]),
+    );
+    const toolIdsToBind = Array.from(
+      new Set([
+        ...(data.associatedToolIds || []),
+        ...(data.toolBindings?.map((b) => b.toolId) || []),
+      ]),
+    );
+
+    this.assertOwnedSkillIds(userId, skillIdsToBind);
+    this.assertOwnedToolIds(userId, toolIdsToBind);
+
     this.db.exec("BEGIN TRANSACTION;");
     try {
-      // Check if this is the first agent for this user
       const countRow = this.db
-        .prepare("SELECT COUNT(*) as count FROM agents WHERE user_id = ?")
+        .prepare(
+          "SELECT COUNT(*) as count FROM agents WHERE user_id = ? AND COALESCE(status, 'active') != 'archived'",
+        )
         .get(userId) as { count: number };
-      const isActive = countRow.count === 0 ? 1 : 0;
+      const isActive = countRow.count === 0 && status === "active" ? 1 : 0;
 
       this.db
         .prepare(
           `INSERT INTO agents (
-            id, user_id, name, description, personality, conversational_style,
+            id, user_id, name, role, description, personality, conversational_style,
             system_instructions, preferred_provider, preferred_model,
-            behavior_preferences, is_active, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            behavior_preferences, is_active, status, galaxy_layout_json, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
           userId,
           name,
+          role,
           description,
           personality,
           conversationalStyle,
@@ -161,28 +233,59 @@ export class CompanionRepository {
           preferredModel,
           behaviorPreferences,
           isActive,
+          status,
+          galaxyLayoutJson,
           now,
           now,
         );
 
-      // Associated skills
-      if (data.associatedSkillIds && data.associatedSkillIds.length > 0) {
-        const stmt = this.db.prepare(
-          "INSERT OR IGNORE INTO agent_skills (agent_id, skill_id, created_at) VALUES (?, ?, ?)",
+      if (skillIdsToBind.length > 0) {
+        const bindingBySkill = new Map(
+          (data.skillBindings || []).map((b) => [b.skillId, b]),
         );
-        for (const skillId of data.associatedSkillIds) {
-          stmt.run(id, skillId, now);
-        }
+        const stmt = this.db.prepare(
+          `INSERT OR IGNORE INTO agent_skills
+           (id, agent_id, skill_id, enabled, priority, position, instruction_override, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        skillIdsToBind.forEach((skillId, idx) => {
+          const spec = bindingBySkill.get(skillId);
+          stmt.run(
+            `asb_${crypto.randomUUID()}`,
+            id,
+            skillId,
+            spec?.enabled === false ? 0 : 1,
+            spec?.priority ?? idx + 1,
+            spec?.position ?? idx,
+            spec?.instructionOverride ?? null,
+            now,
+            now,
+          );
+        });
       }
 
-      // Associated tools
-      if (data.associatedToolIds && data.associatedToolIds.length > 0) {
-        const stmt = this.db.prepare(
-          "INSERT OR IGNORE INTO agent_tools (agent_id, tool_id, created_at) VALUES (?, ?, ?)",
+      if (toolIdsToBind.length > 0) {
+        const bindingByTool = new Map(
+          (data.toolBindings || []).map((b) => [b.toolId, b]),
         );
-        for (const toolId of data.associatedToolIds) {
-          stmt.run(id, toolId, now);
-        }
+        const stmt = this.db.prepare(
+          `INSERT OR IGNORE INTO agent_tools
+           (id, agent_id, tool_id, enabled, priority, confirmation_policy, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        toolIdsToBind.forEach((toolId, idx) => {
+          const spec = bindingByTool.get(toolId);
+          stmt.run(
+            `atb_${crypto.randomUUID()}`,
+            id,
+            toolId,
+            spec?.enabled === false ? 0 : 1,
+            spec?.priority ?? idx + 1,
+            spec?.confirmationPolicy === "always" ? "always" : "inherit",
+            now,
+            now,
+          );
+        });
       }
 
       this.db.exec("COMMIT;");
@@ -202,6 +305,15 @@ export class CompanionRepository {
       });
     }
 
+    this.recordAgentAuditEvent(
+      userId,
+      id,
+      "agent_created",
+      "success",
+      `Created agent "${name}" (${role})`,
+      { name, role, preferredProvider, preferredModel },
+    );
+
     return this.getAgentById(userId, id)!;
   }
 
@@ -218,6 +330,13 @@ export class CompanionRepository {
     const now = new Date().toISOString();
     const name =
       partial.name !== undefined ? partial.name.trim() : existing.name;
+    if (!name) {
+      throw new Error("Agent name cannot be empty");
+    }
+    const role =
+      partial.role !== undefined
+        ? partial.role.trim() || "Personal Companion"
+        : existing.role || "Personal Companion";
     const description =
       partial.description !== undefined
         ? partial.description
@@ -242,24 +361,42 @@ export class CompanionRepository {
       partial.preferredModel !== undefined
         ? partial.preferredModel
         : existing.preferredModel;
+    const nextStatus =
+      partial.status !== undefined
+        ? partial.status
+        : existing.status || "active";
+    const nextGalaxyLayout =
+      partial.galaxyLayout !== undefined
+        ? JSON.stringify(partial.galaxyLayout)
+        : existing.galaxyLayout
+          ? JSON.stringify(existing.galaxyLayout)
+          : null;
     const behaviorPreferences = JSON.stringify(
       partial.behaviorPreferences !== undefined
         ? partial.behaviorPreferences
         : existing.behaviorPreferences,
     );
 
+    if (partial.associatedSkillIds !== undefined) {
+      this.assertOwnedSkillIds(userId, partial.associatedSkillIds);
+    }
+    if (partial.associatedToolIds !== undefined) {
+      this.assertOwnedToolIds(userId, partial.associatedToolIds);
+    }
+
     this.db.exec("BEGIN TRANSACTION;");
     try {
       this.db
         .prepare(
           `UPDATE agents SET
-            name = ?, description = ?, personality = ?, conversational_style = ?,
+            name = ?, role = ?, description = ?, personality = ?, conversational_style = ?,
             system_instructions = ?, preferred_provider = ?, preferred_model = ?,
-            behavior_preferences = ?, updated_at = ?
+            behavior_preferences = ?, status = ?, galaxy_layout_json = ?, updated_at = ?
            WHERE user_id = ? AND id = ?`,
         )
         .run(
           name,
+          role,
           description,
           personality,
           conversationalStyle,
@@ -267,29 +404,62 @@ export class CompanionRepository {
           preferredProvider,
           preferredModel,
           behaviorPreferences,
+          nextStatus,
+          nextGalaxyLayout,
           now,
           userId,
           id,
         );
 
       if (partial.associatedSkillIds !== undefined) {
+        const existingBindings = new Map(
+          (existing.skillBindings || []).map((b) => [b.skillId, b]),
+        );
         this.db.prepare("DELETE FROM agent_skills WHERE agent_id = ?").run(id);
         const stmt = this.db.prepare(
-          "INSERT OR IGNORE INTO agent_skills (agent_id, skill_id, created_at) VALUES (?, ?, ?)",
+          `INSERT OR IGNORE INTO agent_skills
+           (id, agent_id, skill_id, enabled, priority, position, instruction_override, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         );
-        for (const skillId of partial.associatedSkillIds) {
-          stmt.run(id, skillId, now);
-        }
+        partial.associatedSkillIds.forEach((skillId, idx) => {
+          const prev = existingBindings.get(skillId);
+          stmt.run(
+            prev?.id || `asb_${crypto.randomUUID()}`,
+            id,
+            skillId,
+            prev ? (prev.enabled ? 1 : 0) : 1,
+            prev?.priority ?? idx + 1,
+            prev?.position ?? idx,
+            prev?.instructionOverride ?? null,
+            prev?.createdAt || now,
+            now,
+          );
+        });
       }
 
       if (partial.associatedToolIds !== undefined) {
+        const existingBindings = new Map(
+          (existing.toolBindings || []).map((b) => [b.toolId, b]),
+        );
         this.db.prepare("DELETE FROM agent_tools WHERE agent_id = ?").run(id);
         const stmt = this.db.prepare(
-          "INSERT OR IGNORE INTO agent_tools (agent_id, tool_id, created_at) VALUES (?, ?, ?)",
+          `INSERT OR IGNORE INTO agent_tools
+           (id, agent_id, tool_id, enabled, priority, confirmation_policy, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         );
-        for (const toolId of partial.associatedToolIds) {
-          stmt.run(id, toolId, now);
-        }
+        partial.associatedToolIds.forEach((toolId, idx) => {
+          const prev = existingBindings.get(toolId);
+          stmt.run(
+            prev?.id || `atb_${crypto.randomUUID()}`,
+            id,
+            toolId,
+            prev ? (prev.enabled ? 1 : 0) : 1,
+            prev?.priority ?? idx + 1,
+            prev?.confirmationPolicy ?? "inherit",
+            prev?.createdAt || now,
+            now,
+          );
+        });
       }
 
       this.db.exec("COMMIT;");
@@ -309,6 +479,15 @@ export class CompanionRepository {
       });
     }
 
+    this.recordAgentAuditEvent(
+      userId,
+      id,
+      "agent_config_updated",
+      "success",
+      `Updated agent "${name}"`,
+      { name, role, preferredProvider, preferredModel },
+    );
+
     return this.getAgentById(userId, id)!;
   }
 
@@ -318,16 +497,27 @@ export class CompanionRepository {
       throw new Error(`Agent not found: ${id}`);
     }
 
+    const activeCountRow = this.db
+      .prepare(
+        "SELECT COUNT(*) as cnt FROM agents WHERE user_id = ? AND COALESCE(status, 'active') != 'archived'",
+      )
+      .get(userId) as { cnt: number };
+    if (
+      (existing.status ?? "active") !== "archived" &&
+      Number(activeCountRow?.cnt || 0) <= 1
+    ) {
+      throw new Error("Cannot delete the last active Agent.");
+    }
+
     this.db.exec("BEGIN TRANSACTION;");
     try {
       this.db
         .prepare("DELETE FROM agents WHERE user_id = ? AND id = ?")
         .run(userId, id);
 
-      // If active agent was deleted, set next available agent as active
       const remaining = this.db
         .prepare(
-          "SELECT id FROM agents WHERE user_id = ? ORDER BY created_at ASC LIMIT 1",
+          "SELECT id FROM agents WHERE user_id = ? AND COALESCE(status, 'active') != 'archived' ORDER BY created_at ASC LIMIT 1",
         )
         .get(userId) as { id: string } | undefined;
       if (remaining) {
@@ -343,12 +533,100 @@ export class CompanionRepository {
       this.db.exec("ROLLBACK;");
       throw err;
     }
+
+    this.recordAgentAuditEvent(
+      userId,
+      id,
+      "agent_deleted",
+      "success",
+      `Deleted agent "${existing.name}"`,
+      { name: existing.name },
+    );
+  }
+
+  public archiveAgent(userId: string, id: string): AgentProfile {
+    const existing = this.getAgentById(userId, id);
+    if (!existing) {
+      throw new Error(`Agent not found: ${id}`);
+    }
+    const activeCountRow = this.db
+      .prepare(
+        "SELECT COUNT(*) as cnt FROM agents WHERE user_id = ? AND COALESCE(status, 'active') != 'archived'",
+      )
+      .get(userId) as { cnt: number };
+    if (
+      (existing.status ?? "active") !== "archived" &&
+      Number(activeCountRow?.cnt || 0) <= 1
+    ) {
+      throw new Error("Cannot archive the last active Agent.");
+    }
+    const now = new Date().toISOString();
+    this.db.exec("BEGIN TRANSACTION;");
+    try {
+      this.db
+        .prepare(
+          "UPDATE agents SET status = 'archived', is_active = 0, archived_at = ?, updated_at = ? WHERE user_id = ? AND id = ?",
+        )
+        .run(now, now, userId, id);
+
+      const remaining = this.db
+        .prepare(
+          "SELECT id FROM agents WHERE user_id = ? AND COALESCE(status, 'active') != 'archived' ORDER BY created_at ASC LIMIT 1",
+        )
+        .get(userId) as { id: string } | undefined;
+      if (remaining) {
+        this.db
+          .prepare(
+            "UPDATE agents SET is_active = 1 WHERE user_id = ? AND id = ?",
+          )
+          .run(userId, remaining.id);
+      }
+      this.db.exec("COMMIT;");
+    } catch (err) {
+      this.db.exec("ROLLBACK;");
+      throw err;
+    }
+
+    this.recordAgentAuditEvent(
+      userId,
+      id,
+      "agent_archived",
+      "success",
+      `Archived agent "${existing.name}"`,
+      { name: existing.name },
+    );
+    return this.getAgentById(userId, id)!;
+  }
+
+  public restoreAgent(userId: string, id: string): AgentProfile {
+    const existing = this.getAgentById(userId, id);
+    if (!existing) {
+      throw new Error(`Agent not found: ${id}`);
+    }
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        "UPDATE agents SET status = 'active', archived_at = NULL, updated_at = ? WHERE user_id = ? AND id = ?",
+      )
+      .run(now, userId, id);
+    this.recordAgentAuditEvent(
+      userId,
+      id,
+      "agent_restored",
+      "success",
+      `Restored agent "${existing.name}"`,
+      { name: existing.name },
+    );
+    return this.getAgentById(userId, id)!;
   }
 
   public setActiveAgent(userId: string, id: string): void {
     const existing = this.getAgentById(userId, id);
     if (!existing) {
       throw new Error(`Agent not found: ${id}`);
+    }
+    if (existing.status === "archived") {
+      throw new Error(`Cannot activate archived agent: ${id}`);
     }
 
     this.db.exec("BEGIN TRANSACTION;");
@@ -364,47 +642,512 @@ export class CompanionRepository {
       this.db.exec("ROLLBACK;");
       throw err;
     }
+
+    this.recordAgentAuditEvent(
+      userId,
+      id,
+      "active_agent_changed",
+      "success",
+      `Set active default agent to "${existing.name}"`,
+      { name: existing.name },
+    );
+  }
+
+  public cloneAgent(
+    userId: string,
+    sourceAgentId: string,
+    options?: { name?: string },
+  ): AgentProfile {
+    const source = this.getAgentById(userId, sourceAgentId);
+    if (!source) {
+      throw new Error(`Agent not found: ${sourceAgentId}`);
+    }
+
+    const clonedName = options?.name?.trim() || `${source.name} (Copy)`;
+    const cloned = this.createAgent(userId, {
+      name: clonedName,
+      role: source.role,
+      description: source.description,
+      personality: source.personality,
+      conversationalStyle: source.conversationalStyle,
+      systemInstructions: source.systemInstructions,
+      preferredProvider: source.preferredProvider,
+      preferredModel: source.preferredModel,
+      behaviorPreferences: { ...source.behaviorPreferences },
+      associatedSkillIds: source.associatedSkillIds,
+      associatedToolIds: source.associatedToolIds,
+      skillBindings: source.skillBindings,
+      toolBindings: source.toolBindings,
+    });
+
+    // Clone agent-specific rules only (never duplicate global rules)
+    const sourceRules = this.listRules(userId, sourceAgentId).filter(
+      (r) => r.scope === "agent" && r.applicableAgentId === sourceAgentId,
+    );
+    for (const rule of sourceRules) {
+      this.createRule(userId, {
+        name: rule.name,
+        content: rule.content,
+        scope: "agent",
+        applicableAgentId: cloned.id,
+        priority: rule.priority,
+        enabled: rule.enabled,
+      });
+    }
+
+    return this.getAgentById(userId, cloned.id)!;
+  }
+
+  // ==========================================
+  // AGENT RESOURCE BINDINGS (TOOLS & SKILLS)
+  // ==========================================
+
+  public listAgentSkillBindings(
+    userId: string,
+    agentId: string,
+  ): AgentSkillBinding[] {
+    const agent = this.db
+      .prepare("SELECT id FROM agents WHERE user_id = ? AND id = ?")
+      .get(userId, agentId);
+    if (!agent) {
+      throw new Error(`Agent not found: ${agentId}`);
+    }
+    const rows = this.db
+      .prepare(
+        `SELECT s.id AS binding_id, s.agent_id, s.skill_id, s.enabled, s.priority,
+                s.position, s.instruction_override, s.created_at, s.updated_at
+         FROM agent_skills s
+         INNER JOIN skills sk ON sk.id = s.skill_id AND sk.user_id = ?
+         WHERE s.agent_id = ?
+         ORDER BY s.priority ASC, s.position ASC, s.created_at ASC`,
+      )
+      .all(userId, agentId) as any[];
+    return rows.map((r) => ({
+      id: r.binding_id || `asb_${agentId}_${r.skill_id}`,
+      agentId: r.agent_id,
+      skillId: r.skill_id,
+      enabled: r.enabled === undefined ? true : Boolean(r.enabled),
+      priority: Number(r.priority ?? 1),
+      position: Number(r.position ?? 0),
+      instructionOverride: r.instruction_override || undefined,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at || r.created_at,
+    }));
+  }
+
+  public bindSkillToAgent(
+    userId: string,
+    agentId: string,
+    input: {
+      skillId: string;
+      enabled?: boolean;
+      priority?: number;
+      position?: number;
+      instructionOverride?: string;
+    },
+  ): AgentSkillBinding {
+    const agent = this.getAgentById(userId, agentId);
+    if (!agent) throw new Error(`Agent not found: ${agentId}`);
+    const skill = this.getSkillById(userId, input.skillId);
+    if (!skill) throw new Error(`Skill not found: ${input.skillId}`);
+
+    const now = new Date().toISOString();
+    const existing = this.db
+      .prepare(
+        "SELECT id, created_at FROM agent_skills WHERE agent_id = ? AND skill_id = ?",
+      )
+      .get(agentId, input.skillId) as
+      { id?: string; created_at?: string } | undefined;
+
+    const bindingId = existing?.id || `asb_${crypto.randomUUID()}`;
+    const enabled = input.enabled === false ? 0 : 1;
+    const priority = Number.isFinite(input.priority)
+      ? Math.max(1, Math.floor(input.priority!))
+      : 1;
+    const position = Number.isFinite(input.position)
+      ? Math.max(0, Math.floor(input.position!))
+      : 0;
+    const override = input.instructionOverride?.trim() || null;
+
+    if (existing) {
+      this.db
+        .prepare(
+          `UPDATE agent_skills
+           SET id = COALESCE(id, ?), enabled = ?, priority = ?, position = ?,
+               instruction_override = ?, updated_at = ?
+           WHERE agent_id = ? AND skill_id = ?`,
+        )
+        .run(
+          bindingId,
+          enabled,
+          priority,
+          position,
+          override,
+          now,
+          agentId,
+          input.skillId,
+        );
+    } else {
+      this.db
+        .prepare(
+          `INSERT INTO agent_skills
+           (id, agent_id, skill_id, enabled, priority, position, instruction_override, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          bindingId,
+          agentId,
+          input.skillId,
+          enabled,
+          priority,
+          position,
+          override,
+          now,
+          now,
+        );
+    }
+
+    this.recordAgentAuditEvent(
+      userId,
+      agentId,
+      "skill_assigned",
+      "success",
+      `Assigned skill "${skill.name}" to "${agent.name}"`,
+      { skillId: skill.id, skillName: skill.name, enabled: Boolean(enabled) },
+    );
+
+    return this.listAgentSkillBindings(userId, agentId).find(
+      (b) => b.skillId === input.skillId,
+    )!;
+  }
+
+  public updateAgentSkillBinding(
+    userId: string,
+    agentId: string,
+    skillId: string,
+    patch: {
+      enabled?: boolean;
+      priority?: number;
+      position?: number;
+      instructionOverride?: string | null;
+    },
+  ): AgentSkillBinding {
+    const bindings = this.listAgentSkillBindings(userId, agentId);
+    const existing = bindings.find((b) => b.skillId === skillId);
+    if (!existing) {
+      throw new Error(`Skill binding not found: ${agentId} -> ${skillId}`);
+    }
+
+    const now = new Date().toISOString();
+    const enabled =
+      patch.enabled !== undefined
+        ? patch.enabled
+          ? 1
+          : 0
+        : existing.enabled
+          ? 1
+          : 0;
+    const priority =
+      patch.priority !== undefined ? patch.priority : existing.priority;
+    const position =
+      patch.position !== undefined ? patch.position : existing.position;
+    const instructionOverride =
+      patch.instructionOverride !== undefined
+        ? patch.instructionOverride?.trim() || null
+        : (existing.instructionOverride ?? null);
+
+    this.db
+      .prepare(
+        `UPDATE agent_skills
+         SET enabled = ?, priority = ?, position = ?, instruction_override = ?, updated_at = ?
+         WHERE agent_id = ? AND skill_id = ?`,
+      )
+      .run(
+        enabled,
+        priority,
+        position,
+        instructionOverride,
+        now,
+        agentId,
+        skillId,
+      );
+
+    this.recordAgentAuditEvent(
+      userId,
+      agentId,
+      "skill_binding_updated",
+      "success",
+      `Updated skill binding ${skillId} (enabled=${Boolean(enabled)})`,
+      { skillId, enabled: Boolean(enabled), priority, position },
+    );
+
+    return this.listAgentSkillBindings(userId, agentId).find(
+      (b) => b.skillId === skillId,
+    )!;
+  }
+
+  public unbindSkillFromAgent(
+    userId: string,
+    agentId: string,
+    skillId: string,
+  ): boolean {
+    const agent = this.getAgentById(userId, agentId);
+    if (!agent) throw new Error(`Agent not found: ${agentId}`);
+    const res = this.db
+      .prepare("DELETE FROM agent_skills WHERE agent_id = ? AND skill_id = ?")
+      .run(agentId, skillId);
+    const removed = Number(res.changes || 0) > 0;
+    if (removed) {
+      this.recordAgentAuditEvent(
+        userId,
+        agentId,
+        "skill_unassigned",
+        "success",
+        `Unassigned skill ${skillId} from "${agent.name}"`,
+        { skillId },
+      );
+    }
+    return removed;
+  }
+
+  public listAgentToolBindings(
+    userId: string,
+    agentId: string,
+  ): AgentToolBinding[] {
+    const agent = this.db
+      .prepare("SELECT id FROM agents WHERE user_id = ? AND id = ?")
+      .get(userId, agentId);
+    if (!agent) {
+      throw new Error(`Agent not found: ${agentId}`);
+    }
+    const rows = this.db
+      .prepare(
+        `SELECT t.id AS binding_id, t.agent_id, t.tool_id, t.enabled, t.priority,
+                t.confirmation_policy, t.created_at, t.updated_at
+         FROM agent_tools t
+         INNER JOIN tools tl ON tl.id = t.tool_id AND tl.user_id = ?
+         WHERE t.agent_id = ?
+         ORDER BY t.priority ASC, t.created_at ASC`,
+      )
+      .all(userId, agentId) as any[];
+    return rows.map((r) => ({
+      id: r.binding_id || `atb_${agentId}_${r.tool_id}`,
+      agentId: r.agent_id,
+      toolId: r.tool_id,
+      enabled: r.enabled === undefined ? true : Boolean(r.enabled),
+      priority: Number(r.priority ?? 1),
+      confirmationPolicy:
+        r.confirmation_policy === "always" ? "always" : "inherit",
+      createdAt: r.created_at,
+      updatedAt: r.updated_at || r.created_at,
+    }));
+  }
+
+  public bindToolToAgent(
+    userId: string,
+    agentId: string,
+    input: {
+      toolId: string;
+      enabled?: boolean;
+      priority?: number;
+      confirmationPolicy?: "inherit" | "always";
+    },
+  ): AgentToolBinding {
+    const agent = this.getAgentById(userId, agentId);
+    if (!agent) throw new Error(`Agent not found: ${agentId}`);
+    const tool = this.getToolById(userId, input.toolId);
+    if (!tool) throw new Error(`Tool not found: ${input.toolId}`);
+
+    const now = new Date().toISOString();
+    const existing = this.db
+      .prepare(
+        "SELECT id, created_at FROM agent_tools WHERE agent_id = ? AND tool_id = ?",
+      )
+      .get(agentId, input.toolId) as
+      { id?: string; created_at?: string } | undefined;
+
+    const bindingId = existing?.id || `atb_${crypto.randomUUID()}`;
+    const enabled = input.enabled === false ? 0 : 1;
+    const priority = Number.isFinite(input.priority)
+      ? Math.max(1, Math.floor(input.priority!))
+      : 1;
+    const policy = input.confirmationPolicy === "always" ? "always" : "inherit";
+
+    if (existing) {
+      this.db
+        .prepare(
+          `UPDATE agent_tools
+           SET id = COALESCE(id, ?), enabled = ?, priority = ?, confirmation_policy = ?, updated_at = ?
+           WHERE agent_id = ? AND tool_id = ?`,
+        )
+        .run(bindingId, enabled, priority, policy, now, agentId, input.toolId);
+    } else {
+      this.db
+        .prepare(
+          `INSERT INTO agent_tools
+           (id, agent_id, tool_id, enabled, priority, confirmation_policy, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          bindingId,
+          agentId,
+          input.toolId,
+          enabled,
+          priority,
+          policy,
+          now,
+          now,
+        );
+    }
+
+    this.recordAgentAuditEvent(
+      userId,
+      agentId,
+      "tool_assigned",
+      "success",
+      `Assigned tool "${tool.name}" to "${agent.name}"`,
+      { toolId: tool.id, toolName: tool.name, enabled: Boolean(enabled) },
+    );
+
+    return this.listAgentToolBindings(userId, agentId).find(
+      (b) => b.toolId === input.toolId,
+    )!;
+  }
+
+  public updateAgentToolBinding(
+    userId: string,
+    agentId: string,
+    toolId: string,
+    patch: {
+      enabled?: boolean;
+      priority?: number;
+      confirmationPolicy?: "inherit" | "always";
+    },
+  ): AgentToolBinding {
+    const bindings = this.listAgentToolBindings(userId, agentId);
+    const existing = bindings.find((b) => b.toolId === toolId);
+    if (!existing) {
+      throw new Error(`Tool binding not found: ${agentId} -> ${toolId}`);
+    }
+
+    const now = new Date().toISOString();
+    const enabled =
+      patch.enabled !== undefined
+        ? patch.enabled
+          ? 1
+          : 0
+        : existing.enabled
+          ? 1
+          : 0;
+    const priority =
+      patch.priority !== undefined ? patch.priority : existing.priority;
+    const policy =
+      patch.confirmationPolicy !== undefined
+        ? patch.confirmationPolicy
+        : existing.confirmationPolicy;
+
+    this.db
+      .prepare(
+        `UPDATE agent_tools
+         SET enabled = ?, priority = ?, confirmation_policy = ?, updated_at = ?
+         WHERE agent_id = ? AND tool_id = ?`,
+      )
+      .run(enabled, priority, policy, now, agentId, toolId);
+
+    this.recordAgentAuditEvent(
+      userId,
+      agentId,
+      enabled ? "tool_enabled" : "tool_disabled",
+      "success",
+      `Updated tool binding ${toolId} (enabled=${Boolean(enabled)})`,
+      { toolId, enabled: Boolean(enabled), confirmationPolicy: policy },
+    );
+
+    return this.listAgentToolBindings(userId, agentId).find(
+      (b) => b.toolId === toolId,
+    )!;
+  }
+
+  public unbindToolFromAgent(
+    userId: string,
+    agentId: string,
+    toolId: string,
+  ): boolean {
+    const agent = this.getAgentById(userId, agentId);
+    if (!agent) throw new Error(`Agent not found: ${agentId}`);
+    const res = this.db
+      .prepare("DELETE FROM agent_tools WHERE agent_id = ? AND tool_id = ?")
+      .run(agentId, toolId);
+    const removed = Number(res.changes || 0) > 0;
+    if (removed) {
+      this.recordAgentAuditEvent(
+        userId,
+        agentId,
+        "tool_unassigned",
+        "success",
+        `Unassigned tool ${toolId} from "${agent.name}"`,
+        { toolId },
+      );
+    }
+    return removed;
   }
 
   private mapAgentRow(userId: string, row: any): AgentProfile {
-    const skillRows = this.db
-      .prepare("SELECT skill_id FROM agent_skills WHERE agent_id = ?")
-      .all(row.id) as { skill_id: string }[];
-    const toolRows = this.db
-      .prepare("SELECT tool_id FROM agent_tools WHERE agent_id = ?")
-      .all(row.id) as { tool_id: string }[];
+    const skillBindings = this.listAgentSkillBindings(userId, row.id);
+    const toolBindings = this.listAgentToolBindings(userId, row.id);
     const ruleRows = this.db
       .prepare(
-        "SELECT id FROM rules WHERE user_id = ? AND applicable_agent_id = ?",
+        "SELECT id FROM rules WHERE user_id = ? AND applicable_agent_id = ? AND scope = 'agent'",
       )
       .all(userId, row.id) as { id: string }[];
 
-    let behaviorPreferences: any = {
+    let behaviorPreferences: AgentProfile["behaviorPreferences"] = {
       proactiveEngagement: true,
       memoryRetention: true,
       expressiveness: "standard",
     };
     try {
       if (row.behavior_preferences) {
-        behaviorPreferences = JSON.parse(row.behavior_preferences);
+        behaviorPreferences = {
+          ...behaviorPreferences,
+          ...JSON.parse(row.behavior_preferences),
+        };
       }
     } catch {
       // fallback
     }
 
+    let galaxyLayout: AgentGalaxyLayoutMetadata | undefined;
+    try {
+      if (row.galaxy_layout_json) {
+        galaxyLayout = JSON.parse(row.galaxy_layout_json);
+      }
+    } catch {
+      // ignore malformed layout
+    }
+
     return {
       id: row.id,
       name: row.name,
+      role: row.role || "Personal Companion",
       description: row.description,
       personality: row.personality,
       conversationalStyle: row.conversational_style,
       systemInstructions: row.system_instructions,
       preferredProvider: row.preferred_provider,
       preferredModel: row.preferred_model,
-      associatedSkillIds: skillRows.map((s) => s.skill_id),
+      associatedSkillIds: skillBindings.map((s) => s.skillId),
       associatedRuleIds: ruleRows.map((r) => r.id),
-      associatedToolIds: toolRows.map((t) => t.tool_id),
+      associatedToolIds: toolBindings.map((t) => t.toolId),
+      skillBindings,
+      toolBindings,
       behaviorPreferences,
+      status: row.status === "archived" ? "archived" : "active",
+      isActive: Boolean(row.is_active),
+      archivedAt: row.archived_at ?? null,
+      ...(galaxyLayout ? { galaxyLayout } : {}),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
     };
   }
 
@@ -415,7 +1158,9 @@ export class CompanionRepository {
   public listSkills(userId: string): SkillItem[] {
     const rows = this.db
       .prepare(
-        "SELECT id, name, description, category, content, enabled FROM skills WHERE user_id = ? ORDER BY created_at ASC",
+        `SELECT id, name, description, category, content, enabled,
+                source, version, global_status, created_at, updated_at
+         FROM skills WHERE user_id = ? ORDER BY created_at ASC`,
       )
       .all(userId) as any[];
 
@@ -426,13 +1171,21 @@ export class CompanionRepository {
       category: r.category,
       content: r.content,
       enabled: Boolean(r.enabled),
+      source: (r.source || "user") as SkillItem["source"],
+      version: r.version || "1.0.0",
+      globalLibraryStatus:
+        r.global_status === "archived" ? "archived" : "active",
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
     }));
   }
 
   public getSkillById(userId: string, id: string): SkillItem | null {
     const r = this.db
       .prepare(
-        "SELECT id, name, description, category, content, enabled FROM skills WHERE user_id = ? AND id = ?",
+        `SELECT id, name, description, category, content, enabled,
+                source, version, global_status, created_at, updated_at
+         FROM skills WHERE user_id = ? AND id = ?`,
       )
       .get(userId, id) as any;
 
@@ -444,6 +1197,12 @@ export class CompanionRepository {
       category: r.category,
       content: r.content,
       enabled: Boolean(r.enabled),
+      source: (r.source || "user") as SkillItem["source"],
+      version: r.version || "1.0.0",
+      globalLibraryStatus:
+        r.global_status === "archived" ? "archived" : "active",
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
     };
   }
 
@@ -459,8 +1218,8 @@ export class CompanionRepository {
 
     this.db
       .prepare(
-        `INSERT INTO skills (id, user_id, name, description, category, content, enabled, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO skills (id, user_id, name, description, category, content, enabled, source, version, global_status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -469,7 +1228,10 @@ export class CompanionRepository {
         data.description || "",
         data.category || "General",
         data.content,
-        data.enabled ? 1 : 0,
+        data.enabled !== false ? 1 : 0,
+        data.source || "user",
+        data.version || "1.0.0",
+        data.globalLibraryStatus || "active",
         now,
         now,
       );
@@ -488,6 +1250,7 @@ export class CompanionRepository {
     const now = new Date().toISOString();
     const name =
       partial.name !== undefined ? partial.name.trim() : existing.name;
+    if (!name) throw new Error("Skill name cannot be empty");
     const description =
       partial.description !== undefined
         ? partial.description
@@ -496,6 +1259,7 @@ export class CompanionRepository {
       partial.category !== undefined ? partial.category : existing.category;
     const content =
       partial.content !== undefined ? partial.content : existing.content;
+    if (!content) throw new Error("Skill content cannot be empty");
     const enabled =
       partial.enabled !== undefined
         ? partial.enabled
@@ -504,13 +1268,31 @@ export class CompanionRepository {
         : existing.enabled
           ? 1
           : 0;
+    const source = partial.source ?? existing.source ?? "user";
+    const version = partial.version ?? existing.version ?? "1.0.0";
+    const globalStatus =
+      partial.globalLibraryStatus ?? existing.globalLibraryStatus ?? "active";
 
     this.db
       .prepare(
-        `UPDATE skills SET name = ?, description = ?, category = ?, content = ?, enabled = ?, updated_at = ?
+        `UPDATE skills
+         SET name = ?, description = ?, category = ?, content = ?, enabled = ?,
+             source = ?, version = ?, global_status = ?, updated_at = ?
          WHERE user_id = ? AND id = ?`,
       )
-      .run(name, description, category, content, enabled, now, userId, id);
+      .run(
+        name,
+        description,
+        category,
+        content,
+        enabled,
+        source,
+        version,
+        globalStatus,
+        now,
+        userId,
+        id,
+      );
 
     return this.getSkillById(userId, id)!;
   }
@@ -530,14 +1312,15 @@ export class CompanionRepository {
 
   public listRules(userId: string, agentId?: string): RuleItem[] {
     let query =
-      "SELECT id, name, content, scope, applicable_agent_id, priority, enabled FROM rules WHERE user_id = ?";
+      "SELECT id, name, content, scope, applicable_agent_id, priority, enabled, created_at, updated_at FROM rules WHERE user_id = ?";
     const params: any[] = [userId];
 
     if (agentId) {
       query += " AND (scope = 'global' OR applicable_agent_id = ?)";
       params.push(agentId);
     }
-    query += " ORDER BY priority ASC, created_at ASC";
+    query +=
+      " ORDER BY priority ASC, CASE WHEN scope = 'global' THEN 0 ELSE 1 END ASC, created_at ASC, id ASC";
 
     const rows = this.db.prepare(query).all(...params) as any[];
     return rows.map((r) => ({
@@ -548,13 +1331,15 @@ export class CompanionRepository {
       applicableAgentId: r.applicable_agent_id || undefined,
       priority: r.priority,
       enabled: Boolean(r.enabled),
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
     }));
   }
 
   public getRuleById(userId: string, id: string): RuleItem | null {
     const r = this.db
       .prepare(
-        "SELECT id, name, content, scope, applicable_agent_id, priority, enabled FROM rules WHERE user_id = ? AND id = ?",
+        "SELECT id, name, content, scope, applicable_agent_id, priority, enabled, created_at, updated_at FROM rules WHERE user_id = ? AND id = ?",
       )
       .get(userId, id) as any;
 
@@ -567,6 +1352,8 @@ export class CompanionRepository {
       applicableAgentId: r.applicable_agent_id || undefined,
       priority: r.priority,
       enabled: Boolean(r.enabled),
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
     };
   }
 
@@ -580,6 +1367,20 @@ export class CompanionRepository {
     if (!name) throw new Error("Rule name cannot be empty");
     if (!data.content) throw new Error("Rule content cannot be empty");
 
+    const scope = data.scope === "agent" ? "agent" : "global";
+    const applicableAgentId =
+      scope === "agent" ? data.applicableAgentId || null : null;
+    if (scope === "agent" && applicableAgentId) {
+      const owner = this.db
+        .prepare("SELECT id FROM agents WHERE user_id = ? AND id = ?")
+        .get(userId, applicableAgentId);
+      if (!owner) {
+        throw new Error(
+          `Applicable agent not found or unauthorized: ${applicableAgentId}`,
+        );
+      }
+    }
+
     this.db
       .prepare(
         `INSERT INTO rules (id, user_id, name, content, scope, applicable_agent_id, priority, enabled, created_at, updated_at)
@@ -590,13 +1391,22 @@ export class CompanionRepository {
         userId,
         name,
         data.content,
-        data.scope || "global",
-        data.applicableAgentId || null,
+        scope,
+        applicableAgentId,
         data.priority || 1,
-        data.enabled ? 1 : 0,
+        data.enabled !== false ? 1 : 0,
         now,
         now,
       );
+
+    this.recordAgentAuditEvent(
+      userId,
+      applicableAgentId,
+      "rule_created",
+      "success",
+      `Created ${scope} rule "${name}"`,
+      { ruleId: id, scope, priority: data.priority || 1 },
+    );
 
     return this.getRuleById(userId, id)!;
   }
@@ -612,13 +1422,28 @@ export class CompanionRepository {
     const now = new Date().toISOString();
     const name =
       partial.name !== undefined ? partial.name.trim() : existing.name;
+    if (!name) throw new Error("Rule name cannot be empty");
     const content =
       partial.content !== undefined ? partial.content : existing.content;
+    if (!content) throw new Error("Rule content cannot be empty");
     const scope = partial.scope !== undefined ? partial.scope : existing.scope;
-    const applicableAgentId =
+    const rawApplicableAgentId =
       partial.applicableAgentId !== undefined
         ? partial.applicableAgentId || null
         : existing.applicableAgentId || null;
+    const applicableAgentId = scope === "global" ? null : rawApplicableAgentId;
+
+    if (scope === "agent" && applicableAgentId) {
+      const owner = this.db
+        .prepare("SELECT id FROM agents WHERE user_id = ? AND id = ?")
+        .get(userId, applicableAgentId);
+      if (!owner) {
+        throw new Error(
+          `Applicable agent not found or unauthorized: ${applicableAgentId}`,
+        );
+      }
+    }
+
     const priority =
       partial.priority !== undefined ? partial.priority : existing.priority;
     const enabled =
@@ -647,6 +1472,15 @@ export class CompanionRepository {
         id,
       );
 
+    this.recordAgentAuditEvent(
+      userId,
+      applicableAgentId,
+      "rule_updated",
+      "success",
+      `Updated ${scope} rule "${name}"`,
+      { ruleId: id, scope, priority, enabled: Boolean(enabled) },
+    );
+
     return this.getRuleById(userId, id)!;
   }
 
@@ -657,6 +1491,15 @@ export class CompanionRepository {
     this.db
       .prepare("DELETE FROM rules WHERE user_id = ? AND id = ?")
       .run(userId, id);
+
+    this.recordAgentAuditEvent(
+      userId,
+      existing.applicableAgentId ?? null,
+      "rule_deleted",
+      "success",
+      `Deleted rule "${existing.name}"`,
+      { ruleId: id, scope: existing.scope },
+    );
   }
 
   // ==========================================
@@ -666,7 +1509,9 @@ export class CompanionRepository {
   public listTools(userId: string): ToolItem[] {
     const rows = this.db
       .prepare(
-        "SELECT id, name, description, category, permission_level, requires_confirmation, enabled, status FROM tools WHERE user_id = ? ORDER BY created_at ASC",
+        `SELECT id, name, description, category, permission_level, requires_confirmation,
+                enabled, status, execution_source, source_type, created_at, updated_at
+         FROM tools WHERE user_id = ? ORDER BY created_at ASC`,
       )
       .all(userId) as any[];
 
@@ -679,13 +1524,19 @@ export class CompanionRepository {
       requiresConfirmation: Boolean(r.requires_confirmation),
       enabled: Boolean(r.enabled),
       status: r.status,
+      executionSource: r.execution_source || "f08-companion",
+      sourceType: r.source_type || "builtin",
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
     }));
   }
 
   public getToolById(userId: string, id: string): ToolItem | null {
     const r = this.db
       .prepare(
-        "SELECT id, name, description, category, permission_level, requires_confirmation, enabled, status FROM tools WHERE user_id = ? AND id = ?",
+        `SELECT id, name, description, category, permission_level, requires_confirmation,
+                enabled, status, execution_source, source_type, created_at, updated_at
+         FROM tools WHERE user_id = ? AND id = ?`,
       )
       .get(userId, id) as any;
 
@@ -699,6 +1550,10 @@ export class CompanionRepository {
       requiresConfirmation: Boolean(r.requires_confirmation),
       enabled: Boolean(r.enabled),
       status: r.status,
+      executionSource: r.execution_source || "f08-companion",
+      sourceType: r.source_type || "builtin",
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
     };
   }
 
@@ -713,8 +1568,8 @@ export class CompanionRepository {
 
     this.db
       .prepare(
-        `INSERT INTO tools (id, user_id, name, description, category, permission_level, requires_confirmation, enabled, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tools (id, user_id, name, description, category, permission_level, requires_confirmation, enabled, status, execution_source, source_type, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -724,8 +1579,10 @@ export class CompanionRepository {
         data.category || "General",
         data.permissionLevel || "read-only",
         data.requiresConfirmation ? 1 : 0,
-        data.enabled ? 1 : 0,
+        data.enabled !== false ? 1 : 0,
         data.status || "ready",
+        data.executionSource || "f08-companion",
+        data.sourceType || "builtin",
         now,
         now,
       );
@@ -801,6 +1658,322 @@ export class CompanionRepository {
     this.db
       .prepare("DELETE FROM tools WHERE user_id = ? AND id = ?")
       .run(userId, id);
+  }
+
+  // ==========================================
+  // AGENT VERSIONING, TEMPLATES & AUDIT
+  // ==========================================
+
+  public listAgentConfigVersions(
+    userId: string,
+    agentId: string,
+  ): AgentConfigVersion[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, agent_id, version_number, label, snapshot_json, created_by, created_at
+         FROM agent_config_versions
+         WHERE user_id = ? AND agent_id = ?
+         ORDER BY version_number DESC`,
+      )
+      .all(userId, agentId) as any[];
+    return rows.map((r) => ({
+      id: r.id,
+      agentId: r.agent_id,
+      versionNumber: Number(r.version_number),
+      label: r.label,
+      snapshotJson: r.snapshot_json,
+      createdBy: r.created_by,
+      createdAt: r.created_at,
+    }));
+  }
+
+  public saveAgentConfigVersion(
+    userId: string,
+    agentId: string,
+    label = "Manual Snapshot",
+    createdBy = "user",
+  ): AgentConfigVersion {
+    const agent = this.getAgentById(userId, agentId);
+    if (!agent) throw new Error(`Agent not found: ${agentId}`);
+    const rules = this.listRules(userId, agentId).filter(
+      (r) => r.scope === "agent" && r.applicableAgentId === agentId,
+    );
+    const maxRow = this.db
+      .prepare(
+        "SELECT COALESCE(MAX(version_number), 0) AS max_ver FROM agent_config_versions WHERE user_id = ? AND agent_id = ?",
+      )
+      .get(userId, agentId) as { max_ver: number };
+    const versionNumber = Number(maxRow?.max_ver || 0) + 1;
+    const id = `acv_${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+    const snapshot = {
+      agent: {
+        name: agent.name,
+        role: agent.role || "Personal Companion",
+        description: agent.description,
+        personality: agent.personality,
+        conversationalStyle: agent.conversationalStyle,
+        systemInstructions: agent.systemInstructions,
+        preferredProvider: agent.preferredProvider,
+        preferredModel: agent.preferredModel,
+        behaviorPreferences: agent.behaviorPreferences,
+      },
+      skillBindings: agent.skillBindings || [],
+      toolBindings: agent.toolBindings || [],
+      agentRuleIds: rules.map((r) => r.id),
+    };
+
+    this.db
+      .prepare(
+        `INSERT INTO agent_config_versions (id, user_id, agent_id, version_number, label, snapshot_json, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        userId,
+        agentId,
+        versionNumber,
+        label.trim() || `v${versionNumber}`,
+        JSON.stringify(snapshot),
+        createdBy,
+        now,
+      );
+
+    return {
+      id,
+      agentId,
+      versionNumber,
+      label: label.trim() || `v${versionNumber}`,
+      snapshotJson: JSON.stringify(snapshot),
+      createdBy,
+      createdAt: now,
+    };
+  }
+
+  public restoreAgentConfigVersion(
+    userId: string,
+    agentId: string,
+    versionId: string,
+  ): AgentProfile {
+    const row = this.db
+      .prepare(
+        "SELECT snapshot_json, version_number FROM agent_config_versions WHERE user_id = ? AND agent_id = ? AND id = ?",
+      )
+      .get(userId, agentId, versionId) as
+      { snapshot_json: string; version_number: number } | undefined;
+    if (!row) throw new Error(`Configuration version not found: ${versionId}`);
+
+    const parsed = JSON.parse(row.snapshot_json) as {
+      agent: Partial<AgentProfile>;
+      skillBindings?: AgentSkillBinding[];
+      toolBindings?: AgentToolBinding[];
+    };
+
+    const existingSkillIds = new Set(this.listSkills(userId).map((s) => s.id));
+    const existingToolIds = new Set(this.listTools(userId).map((t) => t.id));
+
+    const validSkills = (parsed.skillBindings || []).filter((b) =>
+      existingSkillIds.has(b.skillId),
+    );
+    const validTools = (parsed.toolBindings || []).filter((b) =>
+      existingToolIds.has(b.toolId),
+    );
+
+    this.saveAgentConfigVersion(
+      userId,
+      agentId,
+      `Pre-restore backup (before v${row.version_number})`,
+      "system",
+    );
+
+    const updated = this.updateAgent(userId, agentId, {
+      ...parsed.agent,
+      associatedSkillIds: validSkills.map((b) => b.skillId),
+      associatedToolIds: validTools.map((b) => b.toolId),
+    });
+
+    for (const sb of validSkills) {
+      this.updateAgentSkillBinding(userId, agentId, sb.skillId, {
+        enabled: sb.enabled,
+        priority: sb.priority,
+        position: sb.position,
+        instructionOverride: sb.instructionOverride ?? null,
+      });
+    }
+    for (const tb of validTools) {
+      this.updateAgentToolBinding(userId, agentId, tb.toolId, {
+        enabled: tb.enabled,
+        priority: tb.priority,
+        confirmationPolicy: tb.confirmationPolicy,
+      });
+    }
+
+    this.recordAgentAuditEvent(
+      userId,
+      agentId,
+      "agent_version_restored",
+      "success",
+      `Restored agent configuration to v${row.version_number}`,
+      { versionId, versionNumber: row.version_number },
+    );
+
+    return this.getAgentById(userId, updated.id)!;
+  }
+
+  public listAgentTemplates(userId: string): AgentTemplate[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, name, role, description, personality, conversational_style,
+                system_instructions, preferred_provider, preferred_model,
+                behavior_preferences, skill_ids_json, tool_ids_json, rule_ids_json,
+                created_at, updated_at
+         FROM agent_templates WHERE user_id = ? ORDER BY updated_at DESC`,
+      )
+      .all(userId) as any[];
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      role: r.role,
+      description: r.description,
+      personality: r.personality,
+      conversationalStyle: r.conversational_style,
+      systemInstructions: r.system_instructions,
+      preferredProvider: r.preferred_provider,
+      preferredModel: r.preferred_model,
+      behaviorPreferences: JSON.parse(r.behavior_preferences || "{}"),
+      skillIds: JSON.parse(r.skill_ids_json || "[]"),
+      toolIds: JSON.parse(r.tool_ids_json || "[]"),
+      ruleIds: JSON.parse(r.rule_ids_json || "[]"),
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    }));
+  }
+
+  public createAgentTemplate(
+    userId: string,
+    input: Omit<AgentTemplate, "id" | "createdAt" | "updatedAt">,
+  ): AgentTemplate {
+    const id = `tpl_${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+    const name = input.name.trim();
+    if (!name) throw new Error("Template name cannot be empty");
+
+    this.db
+      .prepare(
+        `INSERT INTO agent_templates (
+          id, user_id, name, role, description, personality, conversational_style,
+          system_instructions, preferred_provider, preferred_model, behavior_preferences,
+          skill_ids_json, tool_ids_json, rule_ids_json, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        userId,
+        name,
+        input.role?.trim() || "Personal Companion",
+        input.description || "",
+        input.personality || "",
+        input.conversationalStyle || "",
+        input.systemInstructions || "",
+        input.preferredProvider || "gemini",
+        input.preferredModel || "gemini-2.5-flash",
+        JSON.stringify(
+          input.behaviorPreferences || {
+            proactiveEngagement: true,
+            memoryRetention: true,
+            expressiveness: "standard",
+          },
+        ),
+        JSON.stringify(input.skillIds || []),
+        JSON.stringify(input.toolIds || []),
+        JSON.stringify(input.ruleIds || []),
+        now,
+        now,
+      );
+
+    return this.listAgentTemplates(userId).find((t) => t.id === id)!;
+  }
+
+  public deleteAgentTemplate(userId: string, templateId: string): boolean {
+    const res = this.db
+      .prepare("DELETE FROM agent_templates WHERE user_id = ? AND id = ?")
+      .run(userId, templateId);
+    return Number(res.changes || 0) > 0;
+  }
+
+  public recordAgentAuditEvent(
+    userId: string | null,
+    agentId: string | null | undefined,
+    eventType: string,
+    status: "success" | "failure" | "warning",
+    summary: string,
+    metadata: Record<string, unknown> = {},
+  ): void {
+    try {
+      const safeMeta = {
+        ...metadata,
+        ...(agentId ? { agentId } : {}),
+        summary,
+      };
+      this.db
+        .prepare(
+          `INSERT INTO audit_logs (id, user_id, event_type, status, ip_subnet, user_agent_summary, metadata, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          `aud_${crypto.randomUUID()}`,
+          userId,
+          eventType,
+          status,
+          "127.0.0.1/32",
+          "agent-galaxy-control-plane",
+          JSON.stringify(safeMeta),
+          new Date().toISOString(),
+        );
+    } catch {
+      // Do not fail primary persistence if audit_logs is absent in stripped test DBs
+    }
+  }
+
+  public listAgentAuditEvents(
+    userId: string,
+    agentId?: string,
+    limit = 40,
+  ): AgentAuditEvent[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, user_id, event_type, status, metadata, created_at
+         FROM audit_logs
+         WHERE user_id = ?
+         ORDER BY created_at DESC
+         LIMIT ?`,
+      )
+      .all(userId, Math.max(1, Math.min(200, limit * 3))) as any[];
+
+    const mapped: AgentAuditEvent[] = [];
+    for (const r of rows) {
+      let meta: Record<string, unknown> = {};
+      try {
+        meta = JSON.parse(r.metadata || "{}");
+      } catch {
+        meta = {};
+      }
+      const evAgentId =
+        typeof meta.agentId === "string" ? meta.agentId : undefined;
+      if (agentId && evAgentId !== agentId) continue;
+      mapped.push({
+        id: r.id,
+        userId: r.user_id,
+        agentId: evAgentId ?? null,
+        eventType: r.event_type,
+        status: r.status,
+        summary: typeof meta.summary === "string" ? meta.summary : r.event_type,
+        metadata: meta,
+        createdAt: r.created_at,
+      });
+      if (mapped.length >= limit) break;
+    }
+    return mapped;
   }
 
   // ==========================================
@@ -1380,11 +2553,19 @@ export class CompanionRepository {
     userId: string,
     agentId?: string,
   ): { conversationId: string } {
-    const row = this.db
-      .prepare(
-        "SELECT id FROM conversations WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1",
-      )
-      .get(userId) as { id: string } | undefined;
+    const row = (
+      agentId
+        ? this.db
+            .prepare(
+              "SELECT id FROM conversations WHERE user_id = ? AND agent_id = ? ORDER BY updated_at DESC LIMIT 1",
+            )
+            .get(userId, agentId)
+        : this.db
+            .prepare(
+              "SELECT id FROM conversations WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1",
+            )
+            .get(userId)
+    ) as { id: string } | undefined;
 
     if (row) {
       return { conversationId: row.id };
@@ -2044,6 +3225,7 @@ export class CompanionRepository {
     // 4. Default Agent: Aiko
     const aiko = this.createAgent(userId, {
       name: "Aiko",
+      role: "Personal Companion",
       description:
         "Personal desktop AI companion and attentive daily assistant",
       personality: "Warm, perceptive, supportive, and subtly playful",
