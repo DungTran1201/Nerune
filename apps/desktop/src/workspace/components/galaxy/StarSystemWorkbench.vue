@@ -89,6 +89,7 @@ const selectedToolEntry = computed(() => {
 // Inline Create / Import Panels (Saved agents only)
 const showCreateSkill = ref(false);
 const showCreateRule = ref(false);
+const pendingGlobalRuleDeleteId = ref<string | null>(null);
 const skillImportPreview = ref<string | null>(null);
 const ruleImportPreview = ref<string | null>(null);
 
@@ -115,6 +116,7 @@ watch(
     selectedToolId.value = null;
     showCreateSkill.value = false;
     showCreateRule.value = false;
+    pendingGlobalRuleDeleteId.value = null;
     actionError.value = null;
     actionNotice.value = null;
     emit("expanded-change", false);
@@ -127,6 +129,7 @@ watch(activeTab, () => {
   selectedToolId.value = null;
   showCreateSkill.value = false;
   showCreateRule.value = false;
+  pendingGlobalRuleDeleteId.value = null;
   emit("expanded-change", false);
 });
 
@@ -451,6 +454,25 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
     busy.value = false;
   }
 }
+
+async function handleDeleteRule(ruleId: string, scope?: string) {
+  if (props.system.isDemo) return;
+  actionError.value = null;
+  if (scope === "global" && pendingGlobalRuleDeleteId.value !== ruleId) {
+    pendingGlobalRuleDeleteId.value = ruleId;
+    actionNotice.value =
+      "Global rules apply to all agents. Click Del? again inside the card to delete.";
+    return;
+  }
+  busy.value = true;
+  try {
+    await store.deleteRule(ruleId);
+    pendingGlobalRuleDeleteId.value = null;
+    actionNotice.value = "Deleted rule from SQLite.";
+  } finally {
+    busy.value = false;
+  }
+}
 </script>
 
 <template>
@@ -661,59 +683,62 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
             <div
               v-for="sat in planet.tools"
               :key="sat.id"
-              class="bound-item-row"
+              class="resource-card-row"
+              :class="{ disabled: !sat.tool.enabled }"
             >
               <button
                 :id="'workbench-sat-' + sat.id"
                 type="button"
-                class="resource-row-btn flex-grow"
+                class="resource-card-main"
                 @click="
                   selectedToolId = sat.id;
                   emit('expanded-change', false);
                 "
               >
-                <span class="res-title">{{ sat.name }}</span>
-                <span
-                  class="mini-pill"
-                  :class="
-                    sat.tool.status === 'not_executable'
-                      ? 'warn'
-                      : sat.tool.enabled
-                        ? 'on'
-                        : 'off'
+                <div class="res-col">
+                  <span class="res-title">{{ sat.name }}</span>
+                  <div class="res-meta-inline">
+                    <span
+                      v-if="sat.tool.status === 'not_executable'"
+                      class="mini-pill warn"
+                    >
+                      NOT EXEC
+                    </span>
+                    <span v-else class="res-sub">{{
+                      sat.tool.permissionLevel
+                    }}</span>
+                  </div>
+                </div>
+              </button>
+              <div v-if="!system.isDemo" class="resource-card-actions">
+                <button
+                  :id="'workbench-tool-switch-' + sat.tool.id"
+                  type="button"
+                  role="switch"
+                  :aria-checked="sat.tool.enabled"
+                  :aria-label="'Toggle ' + sat.name"
+                  class="card-switch"
+                  :class="{ checked: sat.tool.enabled }"
+                  :disabled="busy"
+                  :title="
+                    sat.tool.enabled ? 'Disable for agent' : 'Enable for agent'
                   "
+                  @click.stop="handleToggleTool(sat.tool.id, sat.tool.enabled)"
                 >
-                  {{
-                    sat.tool.status === "not_executable"
-                      ? "NOT EXEC"
-                      : sat.tool.enabled
-                        ? sat.tool.permissionLevel
-                        : "OFF"
-                  }}
-                </span>
-              </button>
-              <button
-                v-if="!system.isDemo"
-                type="button"
-                class="inline-tiny-btn"
-                :disabled="busy"
-                :title="
-                  sat.tool.enabled ? 'Disable for agent' : 'Enable for agent'
-                "
-                @click="handleToggleTool(sat.tool.id, sat.tool.enabled)"
-              >
-                {{ sat.tool.enabled ? "On" : "Off" }}
-              </button>
-              <button
-                v-if="!system.isDemo"
-                type="button"
-                class="inline-tiny-btn danger"
-                :disabled="busy"
-                title="Unassign tool"
-                @click="handleUnassignTool(sat.tool.id)"
-              >
-                ✕
-              </button>
+                  <span class="card-switch-thumb" />
+                </button>
+                <button
+                  :id="'workbench-tool-remove-' + sat.tool.id"
+                  type="button"
+                  class="card-remove-btn"
+                  :disabled="busy"
+                  title="Unassign tool"
+                  :aria-label="'Unassign ' + sat.name"
+                  @click.stop="handleUnassignTool(sat.tool.id)"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -848,12 +873,13 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
         <div
           v-for="ast in filteredSkillItems"
           :key="ast.id"
-          class="bound-item-row"
+          class="resource-card-row"
+          :class="{ disabled: !ast.enabled }"
         >
           <button
             :id="'workbench-skill-' + ast.resourceId"
             type="button"
-            class="resource-row-btn flex-grow"
+            class="resource-card-main"
             @click="
               showCreateSkill = false;
               selectedSkillId = ast.resourceId;
@@ -864,31 +890,34 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
               <span class="res-title">{{ ast.name }}</span>
               <span class="res-sub">{{ ast.category || "General" }}</span>
             </div>
-            <span class="mini-pill" :class="ast.enabled ? 'on' : 'off'">
-              {{ ast.enabled ? "On" : "Off" }}
-            </span>
           </button>
-          <button
-            v-if="!system.isDemo"
-            :id="'workbench-skill-toggle-' + ast.resourceId"
-            type="button"
-            class="inline-tiny-btn"
-            :disabled="busy"
-            @click="handleToggleSkill(ast.resourceId, ast.enabled)"
-          >
-            {{ ast.enabled ? "Off" : "On" }}
-          </button>
-          <button
-            v-if="!system.isDemo"
-            :id="'workbench-skill-unassign-' + ast.resourceId"
-            type="button"
-            class="inline-tiny-btn danger"
-            :disabled="busy"
-            title="Unassign from this agent"
-            @click="handleUnassignSkill(ast.resourceId)"
-          >
-            ✕
-          </button>
+          <div v-if="!system.isDemo" class="resource-card-actions">
+            <button
+              :id="'workbench-skill-switch-' + ast.resourceId"
+              type="button"
+              role="switch"
+              :aria-checked="ast.enabled"
+              :aria-label="'Toggle ' + ast.name"
+              class="card-switch"
+              :class="{ checked: ast.enabled }"
+              :disabled="busy"
+              :title="ast.enabled ? 'Disable for agent' : 'Enable for agent'"
+              @click.stop="handleToggleSkill(ast.resourceId, ast.enabled)"
+            >
+              <span class="card-switch-thumb" />
+            </button>
+            <button
+              :id="'workbench-skill-remove-' + ast.resourceId"
+              type="button"
+              class="card-remove-btn"
+              :disabled="busy"
+              title="Unassign from this agent"
+              :aria-label="'Unassign ' + ast.name"
+              @click.stop="handleUnassignSkill(ast.resourceId)"
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         <div v-if="!system.isDemo" class="catalog-box">
@@ -1032,12 +1061,13 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
         <div
           v-for="ast in filteredRuleItems"
           :key="ast.id"
-          class="bound-item-row"
+          class="resource-card-row"
+          :class="{ disabled: !ast.enabled }"
         >
           <button
             :id="'workbench-rule-' + ast.resourceId"
             type="button"
-            class="resource-row-btn flex-grow"
+            class="resource-card-main"
             @click="
               showCreateRule = false;
               selectedRuleId = ast.resourceId;
@@ -1046,28 +1076,53 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
           >
             <div class="res-col">
               <span class="res-title">{{ ast.name }}</span>
-              <span class="res-sub">
-                {{ ast.scope === "global" ? "Global" : "Agent" }} · P{{
-                  ast.priority ?? 1
-                }}
-              </span>
+              <div class="res-meta-inline">
+                <span
+                  class="mini-pill"
+                  :class="ast.scope === 'global' ? 'global' : 'agent'"
+                >
+                  {{ ast.scope === "global" ? "GLOBAL" : "AGENT" }}
+                </span>
+                <span class="res-sub">P{{ ast.priority ?? 1 }}</span>
+              </div>
             </div>
-            <span
-              class="mini-pill"
-              :class="ast.scope === 'global' ? 'global' : 'agent'"
+          </button>
+          <div v-if="!system.isDemo" class="resource-card-actions">
+            <button
+              :id="'workbench-rule-switch-' + ast.resourceId"
+              type="button"
+              role="switch"
+              :aria-checked="ast.enabled"
+              :aria-label="'Toggle ' + ast.name"
+              class="card-switch"
+              :class="{ checked: ast.enabled }"
+              :disabled="busy"
+              :title="ast.enabled ? 'Disable rule' : 'Enable rule'"
+              @click.stop="handleToggleRule(ast.resourceId, ast.enabled)"
             >
-              {{ ast.scope === "global" ? "GLOBAL" : "AGENT" }}
-            </span>
-          </button>
-          <button
-            v-if="!system.isDemo"
-            type="button"
-            class="inline-tiny-btn"
-            :disabled="busy"
-            @click="handleToggleRule(ast.resourceId, ast.enabled)"
-          >
-            {{ ast.enabled ? "On" : "Off" }}
-          </button>
+              <span class="card-switch-thumb" />
+            </button>
+            <button
+              :id="'workbench-rule-remove-' + ast.resourceId"
+              type="button"
+              class="card-remove-btn"
+              :class="{
+                confirming: pendingGlobalRuleDeleteId === ast.resourceId,
+              }"
+              :disabled="busy"
+              :title="
+                pendingGlobalRuleDeleteId === ast.resourceId
+                  ? 'Click again to delete global rule'
+                  : ast.scope === 'global'
+                    ? 'Delete global rule'
+                    : 'Delete rule'
+              "
+              :aria-label="'Delete ' + ast.name"
+              @click.stop="handleDeleteRule(ast.resourceId, ast.scope)"
+            >
+              {{ pendingGlobalRuleDeleteId === ast.resourceId ? "Del?" : "✕" }}
+            </button>
+          </div>
         </div>
       </template>
     </div>
@@ -1439,15 +1494,139 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
   gap: 6px;
 }
 
-.bound-item-row {
+.resource-card-row {
   display: flex;
   align-items: center;
-  gap: 5px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  backdrop-filter: blur(4px);
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    opacity 0.16s ease;
 }
 
-.flex-grow {
+.resource-card-row:hover {
+  border-color: rgba(56, 189, 248, 0.48);
+  background: rgba(15, 23, 42, 0.72);
+}
+
+.resource-card-row.disabled {
+  opacity: 0.65;
+}
+
+.resource-card-main {
   flex: 1;
   min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #e2e8f0;
+  font-size: 0.73rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.res-meta-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.resource-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.card-switch {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.6);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.card-switch.checked {
+  background: rgba(16, 185, 129, 0.28);
+  border-color: rgba(52, 211, 153, 0.75);
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.28);
+}
+
+.card-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.card-switch-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #94a3b8;
+  transform: translateX(2px);
+  transition:
+    transform 0.18s ease,
+    background 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.card-switch.checked .card-switch-thumb {
+  background: #6ee7b7;
+  box-shadow: 0 0 6px rgba(110, 231, 183, 0.75);
+  transform: translateX(16px);
+}
+
+.card-remove-btn {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  background: rgba(239, 68, 68, 0.08);
+  color: #fca5a5;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.card-remove-btn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.7);
+  color: #fee2e2;
+}
+
+.card-remove-btn.confirming {
+  background: rgba(239, 68, 68, 0.28);
+  border-color: rgba(248, 113, 113, 0.85);
+  color: #fef2f2;
+  font-size: 0.62rem;
+}
+
+.card-remove-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .inline-tiny-btn {

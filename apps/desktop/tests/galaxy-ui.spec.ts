@@ -150,6 +150,18 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
 
     const firstToolBtn = wrapper.find("[id^='workbench-sat-']");
     if (firstToolBtn.exists()) {
+      expect(
+        wrapper
+          .find(
+            ".resource-card-row [id^='workbench-tool-switch-'][role='switch']",
+          )
+          .exists(),
+      ).toBe(true);
+      expect(
+        wrapper
+          .find(".resource-card-row [id^='workbench-tool-remove-']")
+          .exists(),
+      ).toBe(true);
       await firstToolBtn.trigger("click");
       expect(wrapper.find("#workbench-tools-search").exists()).toBe(false);
       expect(wrapper.find("#galaxy-tool-inspector").exists()).toBe(true);
@@ -165,6 +177,18 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     expect(wrapper.find("#galaxy-skill-inspector").exists()).toBe(false);
     const firstSkillBtn = wrapper.find("[id^='workbench-skill-']");
     if (firstSkillBtn.exists()) {
+      expect(
+        wrapper
+          .find(
+            ".resource-card-row [id^='workbench-skill-switch-'][role='switch']",
+          )
+          .exists(),
+      ).toBe(true);
+      expect(
+        wrapper
+          .find(".resource-card-row [id^='workbench-skill-remove-']")
+          .exists(),
+      ).toBe(true);
       await firstSkillBtn.trigger("click");
       expect(wrapper.find("#workbench-skills-search").exists()).toBe(false);
       expect(wrapper.find("#galaxy-skill-inspector").exists()).toBe(true);
@@ -183,6 +207,18 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     expect(wrapper.find("#galaxy-rule-inspector").exists()).toBe(false);
     const firstRuleBtn = wrapper.find("[id^='workbench-rule-']");
     if (firstRuleBtn.exists()) {
+      expect(
+        wrapper
+          .find(
+            ".resource-card-row [id^='workbench-rule-switch-'][role='switch']",
+          )
+          .exists(),
+      ).toBe(true);
+      expect(
+        wrapper
+          .find(".resource-card-row [id^='workbench-rule-remove-']")
+          .exists(),
+      ).toBe(true);
       await firstRuleBtn.trigger("click");
       expect(wrapper.find("#workbench-rules-search").exists()).toBe(false);
       expect(wrapper.find("#galaxy-rule-inspector").exists()).toBe(true);
