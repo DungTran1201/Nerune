@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { SOLARIS_ALL_TOOL_DEFINITIONS } from "@vrm/shared";
 import type {
+  AgentSolarisToolBinding,
+  SolarisPermissionScope,
   SolarisToolConfiguration,
   SolarisToolTestRun,
 } from "@vrm/platform-contracts";
@@ -232,6 +235,166 @@ export class ToolLibraryRepository {
       executedAt: row.executed_at,
     }));
   }
+
+  public listAgentSolarisBindings(
+    userId: string,
+    agentId?: string,
+  ): AgentSolarisToolBinding[] {
+    const rows = agentId
+      ? (this.db
+          .prepare(
+            `SELECT * FROM agent_solaris_tool_bindings
+             WHERE user_id = ? AND agent_id = ?
+             ORDER BY priority DESC, created_at ASC`,
+          )
+          .all(userId, agentId) as any[])
+      : (this.db
+          .prepare(
+            `SELECT * FROM agent_solaris_tool_bindings
+             WHERE user_id = ?
+             ORDER BY agent_id ASC, priority DESC, created_at ASC`,
+          )
+          .all(userId) as any[]);
+    return rows.map(mapAgentSolarisBindingRow);
+  }
+
+  public getAgentSolarisBinding(
+    userId: string,
+    agentId: string,
+    toolId: string,
+  ): AgentSolarisToolBinding | null {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM agent_solaris_tool_bindings
+         WHERE user_id = ? AND agent_id = ? AND tool_id = ?`,
+      )
+      .get(userId, agentId, toolId) as any;
+    return row ? mapAgentSolarisBindingRow(row) : null;
+  }
+
+  public upsertAgentSolarisBinding(input: {
+    userId: string;
+    agentId: string;
+    toolId: string;
+    enabled?: boolean;
+    priority?: number;
+    confirmationPolicy?: "inherit" | "always";
+  }): AgentSolarisToolBinding {
+    const now = new Date().toISOString();
+    const existing = this.getAgentSolarisBinding(
+      input.userId,
+      input.agentId,
+      input.toolId,
+    );
+    const enabled = input.enabled ?? existing?.enabled ?? true;
+    const priority = Math.round(input.priority ?? existing?.priority ?? 0);
+    const confirmationPolicy =
+      input.confirmationPolicy === "always"
+        ? "always"
+        : input.confirmationPolicy === "inherit"
+          ? "inherit"
+          : (existing?.confirmationPolicy ?? "inherit");
+
+    if (existing) {
+      this.db
+        .prepare(
+          `UPDATE agent_solaris_tool_bindings
+           SET enabled = ?, priority = ?, confirmation_policy = ?, updated_at = ?
+           WHERE id = ? AND user_id = ?`,
+        )
+        .run(
+          enabled ? 1 : 0,
+          priority,
+          confirmationPolicy,
+          now,
+          existing.id,
+          input.userId,
+        );
+    } else {
+      const id = `asb_${crypto.randomUUID()}`;
+      this.db
+        .prepare(
+          `INSERT INTO agent_solaris_tool_bindings (
+            id, user_id, agent_id, tool_id, enabled, priority, confirmation_policy, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          input.userId,
+          input.agentId,
+          input.toolId,
+          enabled ? 1 : 0,
+          priority,
+          confirmationPolicy,
+          now,
+          now,
+        );
+    }
+
+    return this.getAgentSolarisBinding(
+      input.userId,
+      input.agentId,
+      input.toolId,
+    )!;
+  }
+
+  public updateAgentSolarisBinding(
+    userId: string,
+    agentId: string,
+    toolId: string,
+    patch: Partial<{
+      enabled: boolean;
+      priority: number;
+      confirmationPolicy: "inherit" | "always";
+    }>,
+  ): AgentSolarisToolBinding | null {
+    const existing = this.getAgentSolarisBinding(userId, agentId, toolId);
+    if (!existing) return null;
+    return this.upsertAgentSolarisBinding({
+      userId,
+      agentId,
+      toolId,
+      enabled: patch.enabled ?? existing.enabled,
+      priority: patch.priority ?? existing.priority,
+      confirmationPolicy:
+        patch.confirmationPolicy ?? existing.confirmationPolicy,
+    });
+  }
+
+  public deleteAgentSolarisBinding(
+    userId: string,
+    agentId: string,
+    toolId: string,
+  ): boolean {
+    const info = this.db
+      .prepare(
+        `DELETE FROM agent_solaris_tool_bindings
+         WHERE user_id = ? AND agent_id = ? AND tool_id = ?`,
+      )
+      .run(userId, agentId, toolId);
+    return Number(info.changes || 0) > 0;
+  }
+}
+
+const SOLARIS_SCOPE_BY_ID = new Map<string, SolarisPermissionScope>(
+  SOLARIS_ALL_TOOL_DEFINITIONS.map((t) => [t.id, t.permissionScope]),
+);
+
+function mapAgentSolarisBindingRow(row: any): AgentSolarisToolBinding {
+  const solarisToolId = String(row.tool_id);
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    agentId: String(row.agent_id),
+    solarisToolId,
+    enabled: Boolean(row.enabled),
+    permissionScope: SOLARIS_SCOPE_BY_ID.get(solarisToolId) ?? "read-only",
+    priority: Number(row.priority ?? 0),
+    confirmationPolicy:
+      row.confirmation_policy === "always" ? "always" : "inherit",
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
 }
 
 function safeJsonObject(raw: string): Record<string, unknown> {

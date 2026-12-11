@@ -26,5 +26,5 @@ Before any F08 tool handler runs under an agent or chat request (`requireAgentBi
 12. Parameter schema type/required validation enforced in `ToolExecutor`.
 13. Execution timeout (`DEFAULT_TIMEOUT_MS`) and output size cap (`MAX_RESULT_BYTES`) enforced; structured `AgentAuditEvent` logged without secrets or tokens.
 
-## ADR-0020 Preservation
-F13 `services/tool-library` (`tool-library.routes.ts`) remains strictly isolated from `ToolExecutor` and never exposes unapproved filesystem handlers to LLM tool definitions.
+## ADR-0020 & ADR-0021 Preservation & Agent-F13 Bridge
+F13 `tool-library/` remains strictly isolated from `ToolExecutor` (`tool-executor.ts`) and F08 `agent_tools`. Per-agent access to F13 **System**, **Filesystem**, and **Memory & Knowledge** tools is governed separately via `agent_solaris_tool_bindings` (`Migration 016`) and `AgentSolarisBridgeService`, which validates user ownership, `conversation.agentId` anti-spoofing, binding enablement, `DirectoryGrant` / `IngestGrant` / `MemoryPolicy` checks, mutation confirmation gates (`confirmation_required`), and redacted audit logging.

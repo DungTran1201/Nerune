@@ -238,13 +238,41 @@ const unassignedTools = computed(() => {
   if (props.system.isDemo) return [];
   const boundIds = new Set(props.system.resources.tools.map((t) => t.id));
   const q = toolSearch.value.trim().toLowerCase();
-  return store.state.tools.filter((t) => {
+
+  const f08Items = store.state.tools.map((t) => ({
+    id: t.id,
+    name: t.name,
+    category: String(t.category),
+    description: t.description,
+    handlerAvailable: t.handlerAvailable,
+    permissionLevel: t.permissionLevel,
+    sourceBadge: "F08",
+  }));
+
+  const solarisItems = store.state.solarisTools.map((s) => ({
+    id: s.id,
+    name: s.name,
+    category:
+      s.categoryId === "filesystem"
+        ? "Filesystem"
+        : s.categoryId === "memory"
+          ? "Memory & Knowledge"
+          : "System",
+    description: s.shortDescription,
+    handlerAvailable: s.availability === "available",
+    permissionLevel:
+      s.permissionScope === "scoped-action" ? "user-action" : "read-only",
+    sourceBadge: "SOLARIS F13",
+  }));
+
+  return [...f08Items, ...solarisItems].filter((t) => {
     if (boundIds.has(t.id)) return false;
     if (!q) return true;
     return (
       t.name.toLowerCase().includes(q) ||
       t.category.toLowerCase().includes(q) ||
-      t.description.toLowerCase().includes(q)
+      t.description.toLowerCase().includes(q) ||
+      t.sourceBadge.toLowerCase().includes(q)
     );
   });
 });
@@ -318,20 +346,33 @@ async function handleSetActiveDefault() {
   actionNotice.value = `${props.system.star.profile.name} set as Active Default Agent.`;
 }
 
+function isSolarisToolId(toolId: string): boolean {
+  return store.state.solarisTools.some((s) => s.id === toolId);
+}
+
 async function handleAssignTool(toolId: string) {
   if (props.system.isDemo) return;
   busy.value = true;
   actionError.value = null;
   try {
-    const ok = await store.assignToolToAgent(
-      props.system.star.profile.id,
-      toolId,
-      { enabled: true },
-    );
+    const ok = isSolarisToolId(toolId)
+      ? await store.assignSolarisToolToAgent(
+          props.system.star.profile.id,
+          toolId,
+          { enabled: true },
+        )
+      : await store.assignToolToAgent(props.system.star.profile.id, toolId, {
+          enabled: true,
+        });
     if (!ok) {
       actionError.value =
         store.state.errorMessage || "Failed to assign tool to agent.";
     }
+  } catch (err) {
+    actionError.value =
+      err instanceof Error
+        ? err.message
+        : store.state.errorMessage || "Failed to assign tool to agent.";
   } finally {
     busy.value = false;
   }
@@ -342,9 +383,22 @@ async function handleToggleTool(toolId: string, currentlyEnabled: boolean) {
   busy.value = true;
   actionError.value = null;
   try {
-    await store.updateAgentToolBinding(props.system.star.profile.id, toolId, {
-      enabled: !currentlyEnabled,
-    });
+    if (isSolarisToolId(toolId)) {
+      await store.updateAgentSolarisToolBinding(
+        props.system.star.profile.id,
+        toolId,
+        { enabled: !currentlyEnabled },
+      );
+    } else {
+      await store.updateAgentToolBinding(props.system.star.profile.id, toolId, {
+        enabled: !currentlyEnabled,
+      });
+    }
+  } catch (err) {
+    actionError.value =
+      err instanceof Error
+        ? err.message
+        : store.state.errorMessage || "Failed to update tool binding.";
   } finally {
     busy.value = false;
   }
@@ -355,7 +409,19 @@ async function handleUnassignTool(toolId: string) {
   busy.value = true;
   actionError.value = null;
   try {
-    await store.unassignToolFromAgent(props.system.star.profile.id, toolId);
+    if (isSolarisToolId(toolId)) {
+      await store.unassignSolarisToolFromAgent(
+        props.system.star.profile.id,
+        toolId,
+      );
+    } else {
+      await store.unassignToolFromAgent(props.system.star.profile.id, toolId);
+    }
+  } catch (err) {
+    actionError.value =
+      err instanceof Error
+        ? err.message
+        : store.state.errorMessage || "Failed to unassign tool.";
   } finally {
     busy.value = false;
   }
@@ -1004,7 +1070,7 @@ async function handleDeleteRule(ruleId: string, scope?: string) {
             <div class="res-col">
               <span class="res-title">{{ t.name }}</span>
               <span class="res-sub">
-                {{ t.category }} ·
+                {{ t.category }} · {{ t.sourceBadge }} ·
                 {{
                   t.handlerAvailable === false
                     ? "NOT EXECUTABLE"

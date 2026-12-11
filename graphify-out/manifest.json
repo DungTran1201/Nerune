@@ -120,9 +120,9 @@
     "semantic_hash": "fa5ca20dd2edef17141b1259c63b233d"
   },
   "apps/desktop/electron/server/database.ts": {
-    "mtime": 1797007880.7497845,
-    "seen": 1797008349.2418044,
-    "ast_hash": "e2a72b560d6b74a80294097bac20d676",
+    "mtime": 1797009789.4233813,
+    "seen": 1797010651.4398317,
+    "ast_hash": "542019f2e2ed053942d877cc72c03901",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/http/http-helpers.ts": {
@@ -342,9 +342,9 @@
     "semantic_hash": "efaf5f54b6a52e589b7017c165f3730f"
   },
   "apps/desktop/electron/server/routes/chat.routes.ts": {
-    "mtime": 1796998350.0052946,
-    "seen": 1796999454.2108185,
-    "ast_hash": "b21cb2df126ec8af7ea95aeba6b818ed",
+    "mtime": 1797009919.8494349,
+    "seen": 1797010651.4408298,
+    "ast_hash": "3580f3735cbeb692df86dd9bbcdf9033",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/routes/companion.routes.ts": {
@@ -438,15 +438,15 @@
     "semantic_hash": "98ef70559ae4d190df276787cfe85688"
   },
   "apps/desktop/electron/server/server.ts": {
-    "mtime": 1796998356.039504,
-    "seen": 1796999454.2108185,
-    "ast_hash": "66f6d0f6fa732c7c99bf3722e424c7b0",
+    "mtime": 1797009940.3323638,
+    "seen": 1797010651.4408298,
+    "ast_hash": "716d6048ea57d9db21ba42d99af8adc1",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/context-composer.service.ts": {
-    "mtime": 1796999245.5361013,
-    "seen": 1796999454.2108185,
-    "ast_hash": "adc4d2bf3af909c68761acacb81975db",
+    "mtime": 1797009919.6257575,
+    "seen": 1797010651.4408298,
+    "ast_hash": "cdb18fe8c825f1943c960581ff708fc3",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/conversation.service.ts": {
@@ -684,9 +684,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/stores/store.ts": {
-    "mtime": 1797008133.2708201,
-    "seen": 1797008349.2418044,
-    "ast_hash": "f5f5dcd3e5f5c9b2a6b9909532fbc84d",
+    "mtime": 1797010184.8930094,
+    "seen": 1797010651.4408298,
+    "ast_hash": "75007d6187aaff97194f33676cad122a",
     "semantic_hash": ""
   },
   "apps/desktop/src/vrm/index.ts": {
@@ -954,9 +954,9 @@
     "semantic_hash": "ac3bed377e75dbf68ad7169f49f840f9"
   },
   "apps/desktop/tests/autonomous-memory-migration.spec.ts": {
-    "mtime": 1796999124.953384,
-    "seen": 1796999454.2108185,
-    "ast_hash": "97d9d2929a9637b81e9a65b731272606",
+    "mtime": 1797010531.7221467,
+    "seen": 1797010651.4408298,
+    "ast_hash": "45911269a5363f977896ef710d2fc04c",
     "semantic_hash": ""
   },
   "apps/desktop/tests/autonomous-memory-retrieval-cutover.spec.ts": {
@@ -990,9 +990,9 @@
     "semantic_hash": "761ed060f9f01eddb0a67a76dc556f5b"
   },
   "apps/desktop/tests/companion-storage.spec.ts": {
-    "mtime": 1797008263.5778604,
-    "seen": 1797008349.242804,
-    "ast_hash": "11b4fe9c619ea0a2ae15d80a5861b8da",
+    "mtime": 1797010383.1681192,
+    "seen": 1797010651.4408298,
+    "ast_hash": "b4d408b51ce58ba22d194861ead14d15",
     "semantic_hash": ""
   },
   "apps/desktop/tests/companion-ui.spec.ts": {
@@ -1074,9 +1074,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/migration-006.spec.ts": {
-    "mtime": 1796999125.057519,
-    "seen": 1796999454.2113228,
-    "ast_hash": "419a5776dd2143d71a7e57d628fec028",
+    "mtime": 1797010531.7680287,
+    "seen": 1797010651.4408298,
+    "ast_hash": "0bac8ab08529ef68672af2aec2b937a2",
     "semantic_hash": ""
   },
   "apps/desktop/tests/model-manager.spec.ts": {
@@ -1260,9 +1260,9 @@
     "semantic_hash": "b79d905a84342f5bc7bd920155ebfa88"
   },
   "packages/platform-contracts/src/index.ts": {
-    "mtime": 1797008139.4155607,
-    "seen": 1797008349.242804,
-    "ast_hash": "e297fde7564ac70d3ff5953c2a1f992c",
+    "mtime": 1797009548.8129811,
+    "seen": 1797010651.4408298,
+    "ast_hash": "de1d18f115f9733675170ecfda7a057f",
     "semantic_hash": ""
   },
   "packages/platform-contracts/src/neural-memory.ts": {
@@ -2592,9 +2592,9 @@
     "semantic_hash": "4dfc51efb725f09301bacfc091a2f559"
   },
   "docs/architecture/decisions/README.md": {
-    "mtime": 1796906837.131183,
-    "seen": 1796910068.4669993,
-    "ast_hash": "a37d9eb5015fa238db9e1234235eb38e",
+    "mtime": 1797010274.465796,
+    "seen": 1797010651.4408298,
+    "ast_hash": "27267ae3debeaabb610b9ee1385235ca",
     "semantic_hash": ""
   },
   "docs/architecture/domains/COMPANION-DOMAIN-ARCHITECTURE.md": {
@@ -3612,9 +3612,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/tool-library/application/tool-test.service.ts": {
-    "mtime": 1796906837.1101828,
-    "seen": 1796910068.4669993,
-    "ast_hash": "57cd02ae5acc9ad5b02f3989537c8091",
+    "mtime": 1797009767.1237023,
+    "seen": 1797010651.4408298,
+    "ast_hash": "b273bba4d15d2a2cf3d5b7299f2d4bd6",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/tool-library/catalog/categories.ts": {
@@ -3636,21 +3636,21 @@
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/tool-library/infrastructure/tool-definition-registry.ts": {
-    "mtime": 1796906837.1121824,
-    "seen": 1796910068.4669993,
-    "ast_hash": "2cde2cf65974cd06c7e761712fe556a6",
+    "mtime": 1797009767.0205748,
+    "seen": 1797010651.4408298,
+    "ast_hash": "af12f667f5ab5307f4a77e96183a38e3",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/tool-library/infrastructure/tool-library-repository.ts": {
-    "mtime": 1796906837.1121824,
-    "seen": 1796910068.4669993,
-    "ast_hash": "d84ef4d33c5a3b0a1d4050e52389829b",
+    "mtime": 1797010184.423478,
+    "seen": 1797010651.4408298,
+    "ast_hash": "d944d9af5800f7f44810b16667e5f2db",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/tool-library/routes/tool-library.routes.ts": {
-    "mtime": 1796906837.1131823,
-    "seen": 1796910068.4669993,
-    "ast_hash": "973b51711dedb1a3c1fbb7dfc76e7d85",
+    "mtime": 1797010534.6180182,
+    "seen": 1797010651.4408298,
+    "ast_hash": "136c62583826108b3465d07d34756eb1",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/tool-library/security/directory-grant-service.ts": {
@@ -3714,9 +3714,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/PlanetInspector.vue": {
-    "mtime": 1797004220.965455,
-    "seen": 1797004343.0374987,
-    "ast_hash": "7ea889b1da2a3f36d7606b4470479397",
+    "mtime": 1797010222.6905484,
+    "seen": 1797010651.4408298,
+    "ast_hash": "571748aa1f774a95e734585f31baa144",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/RuleInspector.vue": {
@@ -3732,15 +3732,15 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/StarSystemWorkbench.vue": {
-    "mtime": 1797008565.6400795,
-    "seen": 1797008778.9696167,
-    "ast_hash": "a8b1966360d2f4a68f507360448a5bfb",
+    "mtime": 1797010536.262482,
+    "seen": 1797010651.4408298,
+    "ast_hash": "dbba935e8983dd049150a3ce18205239",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/ToolInspector.vue": {
-    "mtime": 1797006619.6063807,
-    "seen": 1797006797.4391842,
-    "ast_hash": "23c9cafa899f927f3d2f1c53a36b8851",
+    "mtime": 1797010536.3179529,
+    "seen": 1797010651.4408298,
+    "ast_hash": "26b57f928ef6ae4d22995870ba9fac45",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/solaris/PlanetInformation.vue": {
@@ -3798,15 +3798,15 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/application/agent-resource-mapper.ts": {
-    "mtime": 1796999248.570962,
-    "seen": 1796999454.2108185,
-    "ast_hash": "32a1b5de8b9710cdde86bb178174964b",
+    "mtime": 1797010536.9853306,
+    "seen": 1797010651.4408298,
+    "ast_hash": "9ac6f41020379cd8da89db91fc798a03",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/application/galaxy-fixture-loader.ts": {
-    "mtime": 1796999248.5805452,
-    "seen": 1796999454.2108185,
-    "ast_hash": "43e2b25cadac8da5fa434ba2dcab10ef",
+    "mtime": 1797010222.8460128,
+    "seen": 1797010651.4408298,
+    "ast_hash": "ef6db6507c8771018449fd38b26f92a3",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/application/galaxy-scene-sync.ts": {
@@ -3972,9 +3972,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/solaris/engine/solar-system-scene.ts": {
-    "mtime": 1796906837.1201828,
-    "seen": 1796910068.4669993,
-    "ast_hash": "ee716b33cd2e270a032f5336563db042",
+    "mtime": 1797009583.1297665,
+    "seen": 1797010651.4408298,
+    "ast_hash": "5f36f4bb242c1b84f81524ca72dc756a",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/solaris/engine/types.ts": {
@@ -3996,9 +3996,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/GalaxyView.vue": {
-    "mtime": 1797008605.4504979,
-    "seen": 1797008778.9696167,
-    "ast_hash": "e2c0691d93f4f8c88c8dfea2f655fa04",
+    "mtime": 1797010066.4156623,
+    "seen": 1797010651.4408298,
+    "ast_hash": "99af7dea7fe7ce11c0c5a3dc997b2778",
     "semantic_hash": ""
   },
   "apps/desktop/tests/agent-vision.spec.ts": {
@@ -4050,9 +4050,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/solaris-tool-domain.spec.ts": {
-    "mtime": 1796906837.1241825,
-    "seen": 1796910068.4669993,
-    "ast_hash": "3d7bc5842d5609bc571d639e18f28ef6",
+    "mtime": 1797010275.11194,
+    "seen": 1797010651.4408298,
+    "ast_hash": "cc13c951ac013ef90275c1bbf172b5f9",
     "semantic_hash": ""
   },
   "apps/desktop/tests/solaris-ui.spec.ts": {
@@ -4068,9 +4068,9 @@
     "semantic_hash": ""
   },
   "packages/platform-contracts/src/solaris.ts": {
-    "mtime": 1796906837.1381824,
-    "seen": 1796910068.4669993,
-    "ast_hash": "0b05c59ebff2466421b0820956e66c35",
+    "mtime": 1797009548.6205702,
+    "seen": 1797010651.4408298,
+    "ast_hash": "011bc9679485b9ce3d932bc5d7d387f7",
     "semantic_hash": ""
   },
   "packages/shared/src/agent-vision.ts": {
@@ -4086,9 +4086,9 @@
     "semantic_hash": ""
   },
   "packages/shared/src/solaris-catalog.ts": {
-    "mtime": 1796906837.1381824,
-    "seen": 1796910068.4669993,
-    "ast_hash": "1ea223d864d3e213fc28c875c95f7885",
+    "mtime": 1797010539.7898238,
+    "seen": 1797010651.4408298,
+    "ast_hash": "0b6f097837241d745d8b25d21b5d451c",
     "semantic_hash": ""
   },
   "schemas/ai-runtime/agent-vision.schema.json": {
@@ -4302,9 +4302,9 @@
     "semantic_hash": ""
   },
   "docs/features/F13-solaris-tool-library/SYSTEM-ARCHITECTURE.md": {
-    "mtime": 1796906837.1351824,
-    "seen": 1796910068.4669993,
-    "ast_hash": "c39281cb998e476476a448729ddc4aca",
+    "mtime": 1797010274.6294754,
+    "seen": 1797010651.4408298,
+    "ast_hash": "3a8918412987836a32a3c6a4838f2fa6",
     "semantic_hash": ""
   },
   "docs/features/F13-solaris-tool-library/TEST-PLAN.md": {
@@ -4440,9 +4440,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/agent-runtime-resolver.service.ts": {
-    "mtime": 1796999245.443267,
-    "seen": 1796999454.2108185,
-    "ast_hash": "910abfed7da97898e931150764ed1f1c",
+    "mtime": 1797009919.7364354,
+    "seen": 1797010651.4408298,
+    "ast_hash": "b30c243599fe6c6ec6310c0f78ebf938",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/AgentCreationWorkbench.vue": {
@@ -4482,9 +4482,9 @@
     "semantic_hash": ""
   },
   "docs/features/agent-galaxy/DATABASE-MIGRATION-PLAN.md": {
-    "mtime": 1796999050.037874,
-    "seen": 1796999454.2113366,
-    "ast_hash": "be5b7528dd6f6fc7d0447e5ac59e5650",
+    "mtime": 1797010274.7466195,
+    "seen": 1797010651.4408298,
+    "ast_hash": "02d1b4eeeb310ae4d9731410b9d84dd3",
     "semantic_hash": ""
   },
   "docs/features/agent-galaxy/DOMAIN-AND-DATA-MODEL.md": {
@@ -4524,9 +4524,9 @@
     "semantic_hash": ""
   },
   "docs/features/agent-galaxy/TOOL-AUTHORIZATION.md": {
-    "mtime": 1796999062.9076412,
-    "seen": 1796999454.2113366,
-    "ast_hash": "7308418018120231f8dc54055c0dc4dd",
+    "mtime": 1797010274.864744,
+    "seen": 1797010651.4408298,
+    "ast_hash": "5bb36d0de30f712e7204483827fff8e7",
     "semantic_hash": ""
   },
   "docs/features/agent-galaxy/UX-FLOWS.md": {
@@ -4545,6 +4545,30 @@
     "mtime": 1797008131.8005157,
     "seen": 1797008349.2418044,
     "ast_hash": "ce1975dd180b274ceb09a208e0daf5bb",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/tool-library/application/agent-solaris-bridge.service.ts": {
+    "mtime": 1797010184.5289402,
+    "seen": 1797010651.4408298,
+    "ast_hash": "1245159233179fa5158e940f71b77b24",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/tool-library/catalog/memory/memory-tools.ts": {
+    "mtime": 1797010534.5723612,
+    "seen": 1797010651.4408298,
+    "ast_hash": "b038335363fd12c8b0dcc3470e1c8438",
+    "semantic_hash": ""
+  },
+  "apps/desktop/tests/solaris-memory-and-agent-bridge.spec.ts": {
+    "mtime": 1797010569.270437,
+    "seen": 1797010651.4408298,
+    "ast_hash": "e39d9eac0519d074e77dfc9bab7c7291",
+    "semantic_hash": ""
+  },
+  "docs/architecture/decisions/ADR-0021-agent-f13-bridge-and-memory-tools.md": {
+    "mtime": 1797010274.3553064,
+    "seen": 1797010651.4408298,
+    "ast_hash": "b5360c6b8367aaf9ed74657fcffe826a",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {

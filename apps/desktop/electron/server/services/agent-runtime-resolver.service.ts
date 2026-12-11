@@ -9,6 +9,7 @@ import type {
 import type { AuthService } from "../auth-service.js";
 import type { CompanionRepository } from "../companion-repository.js";
 import type { ToolExecutor } from "../tool-executor.js";
+import type { AgentSolarisBridgeService } from "../tool-library/application/agent-solaris-bridge.service.js";
 import {
   ContextComposerService,
   resolveProviderAndModel,
@@ -27,6 +28,7 @@ export class AgentRuntimeResolverService {
     private readonly contextComposer: ContextComposerService,
     private readonly authService?: AuthService,
     private readonly localModelManager?: LocalModelManagerService,
+    private readonly solarisBridge?: AgentSolarisBridgeService,
   ) {}
 
   public resolveEffectiveConfiguration(
@@ -233,6 +235,20 @@ export class AgentRuntimeResolverService {
         definition: toolDefinition,
       });
       allowedTools.push(toolDefinition);
+    }
+
+    if (this.solarisBridge) {
+      const bridged = this.solarisBridge.resolveAgentTools(userId, agent.id);
+      const seenToolIds = new Set(allowedTools.map((t) => t.id));
+      for (const entry of bridged.boundExecutableTools) {
+        if (!seenToolIds.has(entry.definition.id)) {
+          seenToolIds.add(entry.definition.id);
+          boundExecutableTools.push(entry);
+          allowedTools.push(entry.definition);
+        }
+      }
+      ineligibleTools.push(...bridged.ineligibleTools);
+      warnings.push(...bridged.warnings);
     }
 
     // Memory policy

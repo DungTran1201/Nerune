@@ -4,14 +4,20 @@ import type {
   SolarisToolDefinition,
 } from "@vrm/platform-contracts";
 import type { DirectoryGrantReader } from "../security/directory-grant-service.js";
+import type { AutonomousMemoryEngine } from "../../memory/engine/index.js";
 import { SOLARIS_SYSTEM_CATEGORIES } from "../catalog/categories.js";
 import { SOLARIS_SYSTEM_TOOLS } from "../catalog/system/system-tools.js";
 import { SOLARIS_FILESYSTEM_TOOLS } from "../catalog/filesystem/filesystem-tools.js";
+import { SOLARIS_MEMORY_TOOLS } from "../catalog/memory/memory-tools.js";
 
 export interface SolarisToolHandlerContext {
   userId: string;
   tool: SolarisToolDefinition;
   grantReader: DirectoryGrantReader;
+  autonomousMemory?: AutonomousMemoryEngine;
+  agentId?: string;
+  conversationId?: string;
+  confirmed?: boolean;
 }
 
 export type SolarisToolHandler = (
@@ -36,7 +42,11 @@ export class ToolDefinitionRegistry {
     for (const cat of SOLARIS_SYSTEM_CATEGORIES) {
       this.categories.set(cat.id, cat);
     }
-    for (const reg of [...SOLARIS_SYSTEM_TOOLS, ...SOLARIS_FILESYSTEM_TOOLS]) {
+    for (const reg of [
+      ...SOLARIS_SYSTEM_TOOLS,
+      ...SOLARIS_FILESYSTEM_TOOLS,
+      ...SOLARIS_MEMORY_TOOLS,
+    ]) {
       this.tools.set(reg.definition.id, reg);
     }
   }

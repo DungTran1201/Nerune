@@ -1,8 +1,8 @@
-export type SolarisCategoryId = "system" | "filesystem";
+export type SolarisCategoryId = "system" | "filesystem" | "memory";
 
 export type SolarisToolAvailability = "available" | "limited" | "unavailable";
 
-export type SolarisPermissionScope = "read-only";
+export type SolarisPermissionScope = "read-only" | "scoped-action";
 
 export type SolarisMotionIntensity = "full" | "balanced" | "minimal";
 
@@ -37,7 +37,7 @@ export interface SolarisPlanetPresentation {
   secondaryColor: string;
   atmosphereColor: string;
   orbitColor: string;
-  materialStyle: "cyber-titanium" | "terracotta-archive";
+  materialStyle: "cyber-titanium" | "terracotta-archive" | "cryo-silicate";
   hasRings: boolean;
   ringColor?: string;
 }
@@ -118,8 +118,9 @@ export interface SolarisToolDefinition {
   capabilities: string[];
   tags: string[];
   version: string;
-  sourceType: "builtin-system" | "builtin-filesystem";
+  sourceType: "builtin-system" | "builtin-filesystem" | "builtin-memory";
   permissionScope: SolarisPermissionScope;
+  requiresConfirmation?: boolean;
   availability: SolarisToolAvailability;
   availabilityNote?: string;
   constraints: string[];
@@ -197,4 +198,25 @@ export interface SolarisToolDetailSnapshot {
 export interface DesktopToolLibraryAPI {
   pickDirectory: () => Promise<SolarisGrantSelectionResult>;
   pickFile: () => Promise<SolarisGrantSelectionResult>;
+}
+
+export interface AgentSolarisToolBinding {
+  id: string;
+  userId: string;
+  agentId: string;
+  solarisToolId: string;
+  enabled: boolean;
+  permissionScope: SolarisPermissionScope;
+  confirmationPolicy: "inherit" | "always";
+  priority: number;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentSolarisToolsResponse {
+  agentId: string;
+  bindings: AgentSolarisToolBinding[];
+  catalog: SolarisToolDefinition[];
+  grants: SolarisDirectoryGrantDTO[];
 }

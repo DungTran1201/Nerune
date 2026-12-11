@@ -38,3 +38,5 @@ Implemented additively in `apps/desktop/electron/server/database.ts` (`runMigrat
 6. **New Tables**
    - `agent_config_versions (id, agent_id, user_id, version_number, label, snapshot_json, created_by, created_at)`
    - `agent_templates (id, user_id, name, role, description, personality, conversational_style, system_instructions, preferred_provider, preferred_model, behavior_preferences_json, skill_ids_json, tool_ids_json, rule_ids_json, created_at, updated_at)`
+   - Migration `015_skill_plugin_provenance`: adds `plugin_id`, `plugin_name`, `source_path` to `skills`.
+   - Migration `016_agent_solaris_tool_bindings`: adds `agent_solaris_tool_bindings (id, user_id, agent_id, tool_id, enabled, priority, confirmation_policy, created_at, updated_at)` with `UNIQUE(user_id, agent_id, tool_id)` keeping F13 Solaris tool bindings isolated from F08 `agent_tools` (`ADR-0021`).
