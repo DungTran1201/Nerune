@@ -51,7 +51,7 @@ describe("AMEM-03: Local-First SQLite Migration 005 & Core Repositories", () => 
       )
       .all() as Array<{ version: number; name: string }>;
     expect(applied.map((r) => r.version)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
     ]);
     expect(applied[4]!.name).toBe("005_autonomous_memory_engine");
     expect(applied[5]!.name).toBe("006_document_ingestion");

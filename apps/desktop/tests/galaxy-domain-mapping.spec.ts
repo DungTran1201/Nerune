@@ -13,6 +13,10 @@ import {
   buildLiveAgentBundle,
 } from "../src/workspace/galaxy/application/agent-resource-mapper.js";
 import { computeGalaxyOverviewMetrics } from "../src/workspace/galaxy/application/galaxy-service.js";
+import {
+  parseMarkdownOrTextRule,
+  parseMarkdownOrTextSkill,
+} from "../src/workspace/galaxy/application/resource-import-parser.js";
 
 describe("Agent Galaxy — Domain Model, Resource Mapping & 10 Star System Fixtures", () => {
   it("builds at least 10 distinct DEMO Star Systems with valid astronomical containment", () => {
@@ -233,5 +237,167 @@ describe("Agent Galaxy — Domain Model, Resource Mapping & 10 Star System Fixtu
     expect(inner.orbit.placement.angularVelocity).toBeGreaterThan(
       outer.orbit.placement.angularVelocity,
     );
+  });
+
+  it("defaults to Production mode excluding Demo fixtures and preserves Role, per-agent skill bindings, and explicit tool bindings", () => {
+    const prodGalaxy = loadAgentGalaxy({
+      liveAgents: [
+        {
+          id: "agent_sec",
+          name: "Aegis",
+          role: "Security Analyst",
+          description: "Audit specialist",
+          personality: "Strict",
+          conversationalStyle: "Precise",
+          systemInstructions: "Verify everything.",
+          preferredModel: "gemini-2.5-flash",
+          preferredProvider: "gemini",
+          associatedSkillIds: ["s_shared"],
+          associatedRuleIds: [],
+          associatedToolIds: [],
+          skillBindings: [
+            {
+              id: "asb_1",
+              agentId: "agent_sec",
+              skillId: "s_shared",
+              enabled: false,
+              priority: 1,
+              position: 1,
+              createdAt: "2026-12-11T00:00:00.000Z",
+              updatedAt: "2026-12-11T00:00:00.000Z",
+            },
+          ],
+          behaviorPreferences: {
+            proactiveEngagement: false,
+            memoryRetention: true,
+            expressiveness: "subtle",
+          },
+        },
+        {
+          id: "agent_dev",
+          name: "Nova",
+          role: "Developer",
+          description: "Builder",
+          personality: "Pragmatic",
+          conversationalStyle: "Concise",
+          systemInstructions: "Ship clean code.",
+          preferredModel: "gpt-4o",
+          preferredProvider: "openai",
+          associatedSkillIds: [],
+          associatedRuleIds: [],
+          associatedToolIds: ["tool_f08"],
+          skillBindings: [],
+          toolBindings: [
+            {
+              id: "atb_1",
+              agentId: "agent_dev",
+              toolId: "tool_f08",
+              enabled: true,
+              priority: 1,
+              confirmationPolicy: "always",
+              createdAt: "2026-12-11T00:00:00.000Z",
+              updatedAt: "2026-12-11T00:00:00.000Z",
+            },
+          ],
+          behaviorPreferences: {
+            proactiveEngagement: true,
+            memoryRetention: true,
+            expressiveness: "standard",
+          },
+        },
+      ],
+      liveSkills: [
+        {
+          id: "s_shared",
+          name: "Threat Modeling",
+          category: "Security",
+          description: "STRIDE analysis",
+          content: "Evaluate threats",
+          enabled: true,
+        },
+      ],
+      liveRules: [
+        {
+          id: "r_global",
+          name: "Global Rule",
+          content: "Stay accurate",
+          scope: "global",
+          priority: 1,
+          enabled: true,
+        },
+      ],
+      liveTools: [
+        {
+          id: "tool_f08",
+          name: "Memory Recall",
+          description: "Recall memories",
+          category: "Context",
+          permissionLevel: "read-only",
+          requiresConfirmation: false,
+          enabled: true,
+          status: "ready",
+          executionSource: "f08-companion",
+          handlerAvailable: true,
+        },
+      ],
+    });
+
+    // Production mode by default excludes the 10 Demo Systems
+    expect(prodGalaxy.isDemo).toBe(false);
+    expect(prodGalaxy.systems).toHaveLength(2);
+    expect(prodGalaxy.systems.every((s) => !s.isDemo)).toBe(true);
+
+    const aegisSys = prodGalaxy.systems.find((s) => s.agentId === "agent_sec")!;
+    const novaSys = prodGalaxy.systems.find((s) => s.agentId === "agent_dev")!;
+
+    expect(aegisSys.role).toBe("Security Analyst");
+    expect(novaSys.role).toBe("Developer");
+
+    // Issue A & B: Aegis has per-agent disabled skill and NO unbound catalog tools leaked
+    expect(aegisSys.skillBelt.items).toHaveLength(1);
+    expect(aegisSys.skillBelt.items[0]!.enabled).toBe(false);
+    expect(aegisSys.resources.tools).toHaveLength(0);
+    expect(aegisSys.planets).toHaveLength(0);
+
+    // Issue C: empty associatedSkillIds does NOT auto-bind catalog skills
+    expect(novaSys.skillBelt.items).toHaveLength(0);
+    expect(novaSys.resources.tools).toHaveLength(1);
+    expect(novaSys.resources.tools[0]!.confirmationPolicy).toBe("always");
+
+    // Global rule references shared resourceId across both live systems
+    expect(aegisSys.ruleBelt.items.map((r) => r.resourceId)).toEqual([
+      "r_global",
+    ]);
+    expect(novaSys.ruleBelt.items.map((r) => r.resourceId)).toEqual([
+      "r_global",
+    ]);
+  });
+
+  it("parses untrusted Markdown/Text Skills and Rules safely with conflict detection", () => {
+    const skill = parseMarkdownOrTextSkill(
+      "code-review.md",
+      "---\nname: Strict Review\ncategory: QA\ndescription: Checks edge cases\n---\nAlways check null guards.",
+    );
+    expect(skill.name).toBe("Strict Review");
+    expect(skill.category).toBe("QA");
+    expect(skill.content).toContain("Always check null guards.");
+
+    const rule = parseMarkdownOrTextRule(
+      "security-boundary.md",
+      "---\nscope: global\npriority: 2\n---\nNever fabricate outputs.",
+      [
+        {
+          id: "r1",
+          name: "security-boundary",
+          content: "Existing",
+          scope: "global",
+          priority: 1,
+          enabled: true,
+        },
+      ],
+    );
+    expect(rule.scope).toBe("global");
+    expect(rule.priority).toBe(2);
+    expect(rule.conflicts.length).toBeGreaterThanOrEqual(1);
   });
 });

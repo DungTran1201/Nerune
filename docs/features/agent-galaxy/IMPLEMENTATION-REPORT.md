@@ -1,64 +1,56 @@
 ---
 id: FEAT-AGX-REPORT
-title: "SOLARIS Andromeda Galaxy & Hyperspace Upgrade — Completion Report"
+title: "SOLARIS Agent Galaxy Production Platform — Implementation Report"
 domain: features
 status: verified
-last_updated: 2026-12-10
+last_updated: 2026-12-11
 ---
 
-# Implementation Report — SOLARIS Andromeda Galaxy & Hyperspace Upgrade
+# Implementation Report — SOLARIS Agent Galaxy Production Platform
 
-## 1. Kiến trúc phân tách môi trường & Thành phần thay đổi
+Branch: `feat/agent-galaxy-production` (branched from `feat/agent-galaxy-management` commit `cb1e33e2afb0f850a71eeee00415603d53dc449b`).
 
-- **Hai môi trường không gian độc lập trong cùng `THREE.Scene` ([GalaxyScene.ts](../../../apps/desktop/src/workspace/galaxy/engine/GalaxyScene.ts))**:
-  - **Galaxy Environment (`galaxy`)**: `AndromedaGalaxy` (`GalacticCore`, `SpiralArms`, secondary spurs, 4 cluster archetypes, `InterArmDisk`, `DustLanes`, `NebulaClouds`, `GalacticHalo`, `DeepSpaceStarfield`) + toàn bộ 11 `StarSystemScene` + nhãn hệ sao.
-  - **Local Deep Space Environment (`local`)**: `LocalDeepSpace.ts` (3 tầng sao riêng biệt `LocalFarStars`, `LocalMidStars` với scintillation nhẹ, `LocalNearStars` đặt ngoài boundary radius + faint cosmic wisps), chỉ hiển thị duy nhất Star System đang chọn, **ẩn hoàn toàn** `AndromedaGalaxy` (`group.visible = false`), toàn bộ Galactic Core, Spiral Arms, 10 hệ sao còn lại, Galactic Orbits và Galaxy Labels.
-- **Không sửa SQLite schema**, bảo toàn F04/F05/F08 `ToolExecutor`, F13 `tool-library` (ADR-0020) và toàn bộ 11 Star Systems (`Aiko System` `SAVED` + 10 hệ sao `DEMO`).
+## 1. Audit Findings & Resolved Issues (P00)
+1. **Per-Agent Skill Bindings (Issue A)**: Migrated from global `SkillItem.enabled` alone to per-agent bindings (`agent_skills.{id, enabled, priority, position, instruction_override}`), preserving shared `skills` definitions on unassign and isolating enable/disable state across agents.
+2. **Explicit Bound Tool Mapping (Issue B)**: Stopped auto-projecting unbound catalog tools into live Star Systems; `buildLiveAgentBundle()` maps only bound `AgentToolBinding` entries (`f08-companion` ready vs metadata-only `not_executable` vs isolated `f13-solaris`).
+3. **Empty Skill Binding Fix (Issue C)**: Removed the legacy fallback in `agent-resource-mapper.ts` where empty `associatedSkillIds` caused all user skills to load.
+4. **Flexible Agent Role (Issue D)**: Replaced hardcoded `"Active Companion (Repository)"` with persisted `agents.role` (`AgentProfile.role`).
+5. **Server-Side Tool Authorization (Issue E)**: Created `AgentToolAuthorizationService` (`apps/desktop/electron/server/security/agent-tool-authorization.service.ts`) and wired it directly into `ToolExecutor.execute()` to enforce user ownership, conversation-to-agent binding, active `AgentToolBinding`, F08 handler availability, confirmation gates, permission tiers, and non-secret audit logging.
 
-## 2. Hyperspace Travel & Return State Machines ([HyperspaceController.ts](../../../apps/desktop/src/workspace/galaxy/engine/HyperspaceController.ts))
+## 2. Key Architecture & Feature Changes (P01–P08)
+- **Unified Contracts (`packages/platform-contracts/src/index.ts`)**: Added `AgentToolBinding`, `AgentSkillBinding`, `AgentProfile.{role, status, archivedAt, galaxyLayout, skillBindings, toolBindings}`, `ToolExecutionSource`, `ToolRuntimeStatus`, `EffectiveAgentConfiguration`, `AgentConfigVersion`, `AgentTemplate`, `AgentAuditEvent`, and `ChatMessage.toolExecutions`.
+- **Additive Database Migration 014 (`apps/desktop/electron/server/database.ts`)**: Added `014_agent_galaxy_production`, extending `agents`, `skills`, `tools`, `agent_skills`, `agent_tools`, backfilling existing rows without data loss, and adding `agent_config_versions` and `agent_templates`.
+- **Repository & API (`apps/desktop/electron/server/companion-repository.ts`, `routes/*.routes.ts`, `conversation.service.ts`, `agent-runtime-resolver.service.ts`, `context-composer.service.ts`)**:
+  - Full multi-agent lifecycle (`create`, `update`, `clone`, `archive`, `restore`, `delete` with last-active-agent guard).
+  - Binding routes (`/api/v1/agents/:agentId/tools`, `/api/v1/agents/:agentId/skills`), config snapshots (`/versions`), `/audit`, `/effective-config`, and `/api/v1/agent-templates`.
+  - Conversation-agent lock (`PATCH /conversations/:id` returns `409 conversation_agent_locked`; `POST /api/v1/chat` enforces `ConversationService.resolveConversationAndAgent` returning `409 conversation_agent_mismatch`).
+  - Shared `AgentRuntimeResolverService` + `ContextComposerService.composeSystemPrompt()` ensuring preview and Chat Runtime use identical effective prompts, per-agent skills, deterministic rule ordering, and F08 handler-backed tools.
+- **Galaxy Workbench & Scene Sync (`apps/desktop/src/stores/store.ts`, `apps/desktop/src/workspace/galaxy/`, `apps/desktop/src/workspace/components/galaxy/`, `apps/desktop/src/workspace/views/`)**:
+  - Default `demoMode = false` in `GalaxyView.vue` and `loadAgentGalaxy()` with explicit `#galaxy-demo-mode-toggle`.
+  - Incremental `GalaxyScene` synchronization (preserving existing Three.js engine, LOD, Hyperspace FSM, and local rebasing without full scene rebuilds).
+  - New `AgentCreationWorkbench.vue` (templates, flexible role, connected model presets, skill/tool selection, effective prompt preview).
+  - Upgraded `GalaxyNavigation.vue`, `AgentProfileInspector.vue`, `PlanetInspector.vue`, `ToolInspector.vue` (with authorized F08 test runner), `SkillInspector.vue`, `RuleInspector.vue`, `StarSystemWorkbench.vue` (catalog assignment panels + `.md`/`.txt` import parser `resource-import-parser.ts`), and `EffectiveConfigInspector.vue` (preview + snapshots + audit trail).
+  - `ChatView.vue` header displays Conversation Agent `name`, `role`, and provider/model while rendering per-message `toolExecutions` status badges without changing the bound conversation agent when focusing Star Systems.
 
-- **Outbound Journey**: `GALAXY_OVERVIEW` -> `TARGET_LOCK` -> `GALAXY_FADE_OUT` -> `HYPERSPACE_ACCELERATION` -> `INTERSTELLAR_TRAVEL` -> `HYPERSPACE_DECELERATION` -> `SYSTEM_ARRIVAL` -> `LOCAL_ENVIRONMENT_REVEAL` -> `STAR_SYSTEM_FOCUS`.
-- **Return Journey**: `STAR_SYSTEM_FOCUS` -> `SYSTEM_FADE_OUT` -> `HYPERSPACE_ACCELERATION` -> `INTERSTELLAR_RETURN` -> `HYPERSPACE_DECELERATION` -> `GALAXY_REVEAL` -> `GALAXY_OVERVIEW` (khôi phục chính xác `azimuth`, `polar`, `distance`, `panOffset` và mục tiêu trước đó).
-- **Direct System-to-System Jump**: Hỗ trợ chuyển tiếp mượt từ Hệ A sang Hệ B qua `SYSTEM_FADE_OUT` -> un-rebase Hệ A -> bay Bezier qua không gian Andromeda -> rebase Hệ B.
-
-## 3. Camera Flight, Directional Star Streaks & Coordinate Rebasing
-
-- **Camera ([GalaxyCamera.ts](../../../apps/desktop/src/workspace/galaxy/engine/GalaxyCamera.ts))**: Quỹ đạo bay Bezier bậc 2 né Galactic Core, mở rộng nhẹ FOV khi tăng tốc và thu về `44°` khi giảm tốc, khoảng cách focus tính động theo `StarSystemBoundaryRadius` (`max(76, boundary * 2.08)`).
-- **GPU Star Streaks ([HyperspaceTunnel.ts](../../../apps/desktop/src/workspace/galaxy/engine/HyperspaceTunnel.ts))**: Vẽ toàn bộ vệt sao trong **1 Draw Call** (`BufferGeometry` + `ShaderMaterial`), căn trục vệt sáng trực tiếp theo vector vận tốc camera `uTravelDir` với parallax tốc độ theo bán kính đường hầm.
-- **Local Origin Rebasing ([StarSystemScene.ts](../../../apps/desktop/src/workspace/galaxy/engine/StarSystemScene.ts))**: Tại `SYSTEM_ARRIVAL`, `setLocalRebaseActive(true)` đặt presentation root về `(0, 0, 0)` đồng thời dịch khung camera `-galPos` (`shiftFrameOffset`, `near = 0.22 / far = 6200`) để giữ nguyên khung hình mà không thay đổi tọa độ thiên hà trong domain; rời hệ sao sẽ khôi phục chính xác tọa độ thiên hà mà không làm gián đoạn quỹ đạo Kepler hay thời gian mô phỏng.
-
-## 4. Galaxy Density Upgrade & Scoped UI ([AndromedaGalaxy.ts](../../../apps/desktop/src/workspace/galaxy/engine/AndromedaGalaxy.ts), [GalaxyHUD.vue](../../../apps/desktop/src/workspace/components/galaxy/GalaxyHUD.vue))
-
-- `GalaxyDensityProfile` hỗ trợ 3 mức chất lượng (`performance`: `99,185` điểm, `balanced`: `182,800` điểm, `cinematic`: `252,521` điểm) với **Galactic Core đa tầng**, **AndromedaStarlightContinuum** mềm, **đĩa mũ hàm liên tục + 2 cánh tay xoắn ốc + 6 nhánh phụ (spurs)**, **cụm sao phân tán rộng** (loại bỏ hoàn toàn điểm bão hòa dạng chuỗi hạt trắng), **Dust Lanes & Nebula sợi** và Deep Space shader tròn mượt.
-- HUD tách bạch: Overview hiển thị `Fit Galaxy`, `Arm View`, `Labels`, `Quality`, tầng Andromeda; Hyperspace ẩn Inspector và hiện góc nhỏ `#galaxy-hyperspace-hud` (`Phase`, `%`, `Target`, `Arrive Now`); Local System hiện breadcrumb + **`Return to Galaxy`**, ẩn các nút chỉ dành cho Overview.
-
-## 5. Kết quả Kiểm thử
-
-- `pnpm --filter @vrm/desktop typecheck`: **PASS**.
+## 3. Verified Commands & Results
+After final code edits:
 - `pnpm lint` (`prettier --check`): **PASS** (`All matched files use Prettier code style!`).
-- `pnpm --filter @vrm/desktop build`: **PASS**.
-- `vitest run` trên 11 test files: **11 passed (11), 57 passed (57)**.
+- `pnpm --filter @vrm/desktop typecheck`: **PASS** (`tsc` + `vue-tsc`, exit code `0`).
+- `pnpm --filter @vrm/desktop build`: **PASS** (`vite build` + preload + packages, exit code `0`).
 - `pnpm --filter @vrm/desktop test:smoke`: **PASS** (`=== ALL REAL RUNTIME ELECTRON SMOKE CHECKS PASSED ===`).
+- Targeted post-edit regression & production run (`npx vitest run` across 16 suites: `agent-galaxy-production`, `galaxy-domain-mapping`, `galaxy-simulation-sync`, `galaxy-ui`, `companion-storage`, `companion-configuration`, `companion-e2e-flow`, `tool-executor`, `provider-security-tool-loop`, `chat-streaming-tools`, `conversation-manager`, `autonomous-memory-migration`, `migration-006`, `model-manager`, `solaris-tool-domain`, `solaris-filesystem-security`): **16/16 files passed, 98/98 tests passed**.
+- Isolated Python/sandbox run (`npx vitest run ... --maxWorkers=1`): `python-sidecar-integration.spec.ts` **5/5 passed**; `chat-code-sandbox.spec.ts` **10/10 passed**; `code-sandbox-packages.spec.ts` **12/13 passed** (`detects third-party imports via Python AST` expected `pillow`/`scikit-learn` missing on host pip, whereas both packages were already present in the host Python environment).
 
-## 6. Số liệu hiệu năng Electron WebGL (Trước vs Sau)
+## 4. Known Scope Boundaries & Unverified Items
+- **Legacy pre-existing Navigation Tests**: Full `pnpm test` flagged 3 pre-existing UI tests (`account-profile-ui.spec.ts`, `auth-ui.spec.ts`, `menubar-notch.spec.ts`) still asserting removed tabs `#nav-tab-agents` and `#nav-tab-capabilities` from the prior `feat/agent-galaxy-management` navigation consolidation into `#nav-tab-galaxy` (verified intentional per `galaxy-ui.spec.ts`).
+- **Interactive Desktop End-to-End Session**: Real Chromium/Electron WebGL interactive session testing multi-turn live LLM streaming + tool confirmation click-through remains a manual checklist item in [TEST-PLAN.md](TEST-PLAN.md).
 
-Cấu hình đo thực tế: `12th Gen Intel(R) Core(TM) i5-12400F` (`12` logical processors), `NVIDIA GeForce GTX 1650`, `7.85 GB RAM`, Windows, Electron `45.0.0`, viewport `1360x840`:
-
-| Chế độ | Trước nâng cấp (`35,200` pts) | Sau nâng cấp |
-|---|---|---|
-| **Galaxy Overview (Balanced)** | `165 FPS` · `1.42–1.56 ms` · `35–38 DC` · `35,200 pts` | `165 FPS` · `1.24 ms` · `40 DC` · `182,800 pts` |
-| **Galaxy Overview (Cinematic)** | *Không có* | `165 FPS` · `1.67 ms` · `40 DC` · `16,870 tri` · **`252,521 pts`** · `3 Lights` |
-| **Galaxy Overview (Performance)** | *Không có* | `165 FPS` · `1.54 ms` · `39 DC` · `15,398 tri` · **`99,185 pts`** · `3 Lights` |
-| **Hyperspace Outbound (`42%`)** | *Không có* | **`165 FPS` · `1.54 ms` · `4 DC`** (vệt sao GPU) |
-| **Isolated Local System Focus** | `165 FPS` · `1.89–3.09 ms` · `118–127 DC` (bị Galactic Core che sáng) | **`162 FPS` · `3.45 ms` · `113 DC`** (cách ly `(0,0,0)`, không còn Core) |
-| **Hyperspace Return (`45%`)** | *Không có* | **`165 FPS` · `1.51 ms` · `1 DC`** |
-| **Heap JS / Electron RSS** | `14 MB` JS Heap · `107 MB` Main RSS | `25 MB` / `38 MB` JS Heap · `331 MB` Main RSS |
-
-## 7. Files Changed
-
-- **New**: `apps/desktop/src/workspace/galaxy/engine/{HyperspaceController.ts,HyperspaceTunnel.ts,LocalDeepSpace.ts}`, `docs/features/agent-galaxy/INTERSTELLAR-EXPERIENCE-ANALYSIS.md`.
-- **Updated**: `apps/desktop/src/workspace/galaxy/engine/{galaxy-types.ts,AndromedaGalaxy.ts,GalaxyCamera.ts,GalaxyLOD.ts,GalaxyScene.ts,GalaxyEngine.ts,StarSystemScene.ts}`, `apps/desktop/src/workspace/components/galaxy/{GalaxyCanvas.vue,GalaxyHUD.vue}`, `apps/desktop/src/workspace/views/GalaxyView.vue`, `apps/desktop/tests/{galaxy-simulation-sync.spec.ts,galaxy-ui.spec.ts}`, `docs/features/agent-galaxy/{README.md,SPIRAL-ARM-GENERATION.md,CAMERA-AND-LOD.md,RENDERING-PERFORMANCE.md,TEST-PLAN.md,IMPLEMENTATION-REPORT.md}`.
-
-## 8. Vấn đề còn tồn tại & Checklist thủ công
-
-- Kéo chuột Orbit / Pan / Zoom tự do trong không gian `(0,0,0)` Local Deep Space, bấm `Arrive Now` / `Arrive Galaxy` giữa chuyến bay thực tế, và click raycast trực tiếp lên từng Asteroid Skill/Rule cần kiểm tra thủ công thêm khi chạy `pnpm dev`.
+## 5. Run Commands
+```bash
+pnpm install
+pnpm --filter @vrm/desktop dev
+# Or headless verification:
+pnpm --filter @vrm/desktop typecheck
+pnpm --filter @vrm/desktop build
+pnpm --filter @vrm/desktop test:smoke
+```
