@@ -15,6 +15,7 @@ import type {
   AgentConfigVersion,
   AgentProfile,
   AgentSkillBinding,
+  AgentSolarisToolBinding,
   AgentTemplate,
   AgentToolBinding,
   AIProviderId,
@@ -23,6 +24,9 @@ import type {
   SkillBatchImportItemInput,
   SkillBatchImportResultDTO,
   SkillItem,
+  SolarisCategoryDefinition,
+  SolarisDirectoryGrantDTO,
+  SolarisToolDefinition,
   RuleItem,
   ToolItem,
   ToolConfirmationPending,
@@ -89,6 +93,8 @@ import {
   sanitizeModelParameters,
   CURATED_YOLO_VISION_MODELS,
   sanitizeVisionModelParameters,
+  SOLARIS_CATEGORY_DEFINITIONS,
+  SOLARIS_ALL_TOOL_DEFINITIONS,
 } from "@vrm/shared";
 import {
   detectPlatform,
@@ -152,6 +158,10 @@ export interface AppState {
   skills: SkillItem[];
   rules: RuleItem[];
   tools: ToolItem[];
+  solarisCategories: SolarisCategoryDefinition[];
+  solarisTools: SolarisToolDefinition[];
+  solarisGrants: SolarisDirectoryGrantDTO[];
+  agentSolarisBindings: AgentSolarisToolBinding[];
   modelConnections: ModelConnection[];
   modelConfigs: ModelConfigEntry[];
   modelPreferences: ModelManagerPreferences;
@@ -380,6 +390,10 @@ const state = reactive<AppState>({
       status: "ready",
     },
   ],
+  solarisCategories: [...SOLARIS_CATEGORY_DEFINITIONS],
+  solarisTools: [...SOLARIS_ALL_TOOL_DEFINITIONS],
+  solarisGrants: [],
+  agentSolarisBindings: [],
   modelConnections: [
     {
       provider: "gemini",
@@ -1690,6 +1704,8 @@ export function useAppStore() {
         connsRes,
         convsRes,
         tplsRes,
+        solarisCatalogRes,
+        solarisBindingsRes,
       ] = await Promise.all([
         apiRequest("/api/v1/agents").catch(() => null),
         apiRequest("/api/v1/skills").catch(() => null),
@@ -1698,6 +1714,8 @@ export function useAppStore() {
         apiRequest("/api/v1/providers/settings").catch(() => null),
         apiRequest("/api/v1/conversations").catch(() => null),
         apiRequest("/api/v1/agent-templates").catch(() => null),
+        apiRequest("/api/v1/tool-library/catalog").catch(() => null),
+        apiRequest("/api/v1/tool-library/agent-bindings").catch(() => null),
       ]);
 
       if (Array.isArray(agentsRes?.agents) && agentsRes.agents.length > 0) {
@@ -1714,6 +1732,18 @@ export function useAppStore() {
       }
       if (Array.isArray(toolsRes?.tools)) {
         state.tools = toolsRes.tools;
+      }
+      if (Array.isArray(solarisCatalogRes?.categories)) {
+        state.solarisCategories = solarisCatalogRes.categories;
+      }
+      if (Array.isArray(solarisCatalogRes?.tools)) {
+        state.solarisTools = solarisCatalogRes.tools;
+      }
+      if (Array.isArray(solarisCatalogRes?.grants)) {
+        state.solarisGrants = solarisCatalogRes.grants;
+      }
+      if (Array.isArray(solarisBindingsRes?.bindings)) {
+        state.agentSolarisBindings = solarisBindingsRes.bindings;
       }
       if (Array.isArray(tplsRes?.templates)) {
         state.agentTemplates = tplsRes.templates;
@@ -2764,6 +2794,96 @@ export function useAppStore() {
       { method: "DELETE" },
     );
     if (res?.agent) upsertAgentInState(res.agent);
+  }
+
+  function upsertSolarisBindingInState(binding: AgentSolarisToolBinding): void {
+    const idx = state.agentSolarisBindings.findIndex(
+      (b) =>
+        b.agentId === binding.agentId &&
+        b.solarisToolId === binding.solarisToolId,
+    );
+    if (idx >= 0) {
+      state.agentSolarisBindings[idx] = binding;
+    } else {
+      state.agentSolarisBindings.push(binding);
+    }
+  }
+
+  async function assignSolarisToolToAgent(
+    agentId: string,
+    toolId: string,
+    options?: {
+      enabled?: boolean;
+      priority?: number;
+      confirmationPolicy?: "inherit" | "always";
+    },
+  ): Promise<AgentSolarisToolBinding> {
+    const res = await apiRequest(
+      `/api/v1/tool-library/agents/${encodeURIComponent(agentId)}/bindings`,
+      {
+        method: "POST",
+        body: JSON.stringify({ toolId, ...(options || {}) }),
+      },
+    );
+    const binding = res.binding as AgentSolarisToolBinding;
+    if (binding) upsertSolarisBindingInState(binding);
+    return binding;
+  }
+
+  async function updateAgentSolarisToolBinding(
+    agentId: string,
+    toolId: string,
+    patch: {
+      enabled?: boolean;
+      priority?: number;
+      confirmationPolicy?: "inherit" | "always";
+    },
+  ): Promise<AgentSolarisToolBinding> {
+    const res = await apiRequest(
+      `/api/v1/tool-library/agents/${encodeURIComponent(agentId)}/bindings/${encodeURIComponent(toolId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      },
+    );
+    const binding = res.binding as AgentSolarisToolBinding;
+    if (binding) upsertSolarisBindingInState(binding);
+    return binding;
+  }
+
+  async function unassignSolarisToolFromAgent(
+    agentId: string,
+    toolId: string,
+  ): Promise<void> {
+    await apiRequest(
+      `/api/v1/tool-library/agents/${encodeURIComponent(agentId)}/bindings/${encodeURIComponent(toolId)}`,
+      { method: "DELETE" },
+    );
+    state.agentSolarisBindings = state.agentSolarisBindings.filter(
+      (b) => !(b.agentId === agentId && b.solarisToolId === toolId),
+    );
+  }
+
+  async function executeSolarisToolForAgent(
+    agentId: string,
+    toolId: string,
+    args: Record<string, unknown> = {},
+    options?: { confirmed?: boolean; conversationId?: string },
+  ): Promise<ToolExecutionResponse> {
+    return (await apiRequest(
+      `/api/v1/tool-library/agents/${encodeURIComponent(agentId)}/execute`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          toolId,
+          args,
+          confirmed: Boolean(options?.confirmed),
+          ...(options?.conversationId
+            ? { conversationId: options.conversationId }
+            : {}),
+        }),
+      },
+    )) as ToolExecutionResponse;
   }
 
   async function assignSkillToAgent(
@@ -4623,6 +4743,10 @@ export function useAppStore() {
     assignToolToAgent,
     updateAgentToolBinding,
     unassignToolFromAgent,
+    assignSolarisToolToAgent,
+    updateAgentSolarisToolBinding,
+    unassignSolarisToolFromAgent,
+    executeSolarisToolForAgent,
     assignSkillToAgent,
     updateAgentSkillBinding,
     unassignSkillFromAgent,

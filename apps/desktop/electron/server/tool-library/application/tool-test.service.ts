@@ -3,6 +3,7 @@ import type {
   SolarisToolDefinition,
   SolarisToolTestResult,
 } from "@vrm/platform-contracts";
+import type { AutonomousMemoryEngine } from "../../memory/engine/index.js";
 import type { DirectoryGrantReader } from "../security/directory-grant-service.js";
 import { ToolLibrarySecurityError } from "../security/file-access-policy.js";
 import type { ToolDefinitionRegistry } from "../infrastructure/tool-definition-registry.js";
@@ -12,18 +13,26 @@ import type { ToolConfigurationService } from "./tool-configuration.service.js";
 const DEFAULT_EXEC_TIMEOUT_MS = 5000;
 const MAX_OUTPUT_BYTES = 128 * 1024;
 
+export interface SolarisToolExecutionExtras {
+  agentId?: string;
+  conversationId?: string;
+  confirmed?: boolean;
+}
+
 export class ToolTestService {
   constructor(
     private readonly registry: ToolDefinitionRegistry,
     private readonly configService: ToolConfigurationService,
     private readonly repository: ToolLibraryRepository,
     private readonly grantReader: DirectoryGrantReader,
+    private readonly autonomousMemory?: AutonomousMemoryEngine,
   ) {}
 
   public async executeTest(
     userId: string,
     toolId: string,
     rawArgs: Record<string, unknown> = {},
+    extras?: SolarisToolExecutionExtras,
   ): Promise<SolarisToolTestResult> {
     const startedAt = Date.now();
     const reg = this.registry.getRegistration(toolId);
@@ -58,6 +67,10 @@ export class ToolTestService {
           userId,
           tool: reg.definition,
           grantReader: this.grantReader,
+          autonomousMemory: this.autonomousMemory,
+          agentId: extras?.agentId,
+          conversationId: extras?.conversationId,
+          confirmed: extras?.confirmed,
         }),
       );
 
@@ -298,9 +311,12 @@ export class ToolTestService {
   ): Record<string, unknown> {
     const summary: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(output)) {
-      // Never persist full file contents in SQLite test run history
-      if (key === "content" && typeof val === "string") {
-        summary.contentPreviewChars = val.length;
+      // Never persist full file contents or memory capsules in SQLite test run history
+      if (
+        (key === "content" || key === "capsuleText") &&
+        typeof val === "string"
+      ) {
+        summary[`${key}PreviewChars`] = val.length;
         continue;
       }
       if (Array.isArray(val)) {

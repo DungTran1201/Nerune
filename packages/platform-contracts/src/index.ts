@@ -407,15 +407,23 @@ export interface ToolParameterSchema {
   required?: boolean;
   enum?: (string | number)[];
   default?: unknown;
+  items?: ToolParameterSchema;
 }
 
 export interface ToolDefinition {
   id: string;
   name: string;
   description: string;
-  category: "Presentation" | "Context" | "System" | "General";
+  category:
+    | "Presentation"
+    | "Context"
+    | "System"
+    | "Filesystem"
+    | "Memory & Knowledge"
+    | "General";
   permissionLevel: "read-only" | "user-action" | "system";
   requiresConfirmation: boolean;
+  executionSource?: ToolExecutionSource;
   parameters: Record<string, ToolParameterSchema>;
 }
 

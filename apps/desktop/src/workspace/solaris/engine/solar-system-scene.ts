@@ -82,7 +82,9 @@ function createPlanetTexture(
     ctx.fillStyle =
       p.materialStyle === "cyber-titanium"
         ? "rgba(224, 242, 254, 0.14)"
-        : "rgba(254, 215, 170, 0.15)";
+        : p.materialStyle === "cryo-silicate"
+          ? "rgba(153, 246, 228, 0.16)"
+          : "rgba(254, 215, 170, 0.15)";
     ctx.fillRect(0, y, 256, 3);
   }
 
@@ -260,11 +262,15 @@ export class SolarSystemScene {
       roughness:
         category.planetPresentation.materialStyle === "cyber-titanium"
           ? 0.34
-          : 0.68,
+          : category.planetPresentation.materialStyle === "cryo-silicate"
+            ? 0.44
+            : 0.68,
       metalness:
         category.planetPresentation.materialStyle === "cyber-titanium"
           ? 0.42
-          : 0.12,
+          : category.planetPresentation.materialStyle === "cryo-silicate"
+            ? 0.28
+            : 0.12,
       emissive: new THREE.Color(category.planetPresentation.primaryColor),
       emissiveIntensity: 0.14,
       ...(planetTex ? { map: planetTex } : {}),

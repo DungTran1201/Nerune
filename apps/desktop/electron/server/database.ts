@@ -703,6 +703,11 @@ export function initSchema(
   if (!appliedVersions.has(15)) {
     runMigration015(db);
   }
+
+  // Migration 016: Per-Agent Solaris F13 Tool Bindings (keeps F13 isolated from F08 agent_tools per ADR-0020)
+  if (!appliedVersions.has(16)) {
+    runMigration016(db);
+  }
 }
 
 function runMigration014(db: DatabaseSync): void {
@@ -920,6 +925,40 @@ function runMigration015(db: DatabaseSync): void {
     db.prepare(
       "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
     ).run(15, "015_skill_plugin_provenance", new Date().toISOString());
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+function runMigration016(db: DatabaseSync): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS agent_solaris_tool_bindings (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        tool_id TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        priority INTEGER NOT NULL DEFAULT 0,
+        confirmation_policy TEXT NOT NULL DEFAULT 'inherit',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY(agent_id) REFERENCES agents(id) ON DELETE CASCADE,
+        UNIQUE(user_id, agent_id, tool_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_agent_solaris_bindings_agent
+        ON agent_solaris_tool_bindings(user_id, agent_id, priority DESC);
+    `);
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(16, "016_agent_solaris_tool_bindings", new Date().toISOString());
 
     db.exec("COMMIT");
   } catch (err) {

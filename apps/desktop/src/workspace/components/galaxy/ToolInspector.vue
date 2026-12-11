@@ -58,9 +58,18 @@ watch(
   { immediate: true },
 );
 
+const isSolaris = computed(() => props.satellite.tool.source === "f13-solaris");
+
+const solarisDefinition = computed(() =>
+  isSolaris.value
+    ? (store.state.solarisTools.find((t) => t.id === props.satellite.tool.id) ??
+      null)
+    : null,
+);
+
 const sourceLabel = computed(() => {
   if (props.satellite.tool.source === "f13-solaris") {
-    return "SOLARIS Tool Library (Isolated per ADR-0020)";
+    return "SOLARIS F13 Bridge (ADR-0021)";
   }
   if (props.satellite.tool.source === "f08-companion") {
     return "Companion Tool Registry (F08)";
@@ -72,19 +81,27 @@ const isNotExecutable = computed(
   () =>
     props.satellite.tool.status === "not_executable" ||
     props.satellite.tool.handlerAvailable === false ||
-    props.satellite.tool.source === "f13-solaris",
+    (props.satellite.tool.source === "f13-solaris" &&
+      !props.satellite.tool.agentAuthorized),
 );
 
 const canRunAuthorizedTest = computed(
   () =>
     !props.satellite.tool.isDemo &&
     Boolean(props.agentId) &&
-    props.satellite.tool.source === "f08-companion" &&
+    (props.satellite.tool.source === "f08-companion" ||
+      props.satellite.tool.source === "f13-solaris") &&
     props.satellite.tool.handlerAvailable !== false &&
     props.satellite.tool.agentAuthorized &&
     props.satellite.tool.enabled &&
     props.satellite.tool.status === "ready",
 );
+
+function applyPreset(args: Record<string, unknown>) {
+  for (const [key, val] of Object.entries(args)) {
+    testArgs[key] = typeof val === "object" ? JSON.stringify(val) : String(val);
+  }
+}
 
 const effectiveConfirmationRequired = computed(
   () =>
@@ -98,15 +115,26 @@ async function toggleBindingEnabled() {
   actionError.value = null;
   busy.value = true;
   try {
-    const ok = await store.updateAgentToolBinding(
-      props.agentId,
-      props.satellite.tool.id,
-      { enabled: !props.satellite.tool.enabled },
-    );
+    const ok = isSolaris.value
+      ? await store.updateAgentSolarisToolBinding(
+          props.agentId,
+          props.satellite.tool.id,
+          { enabled: !props.satellite.tool.enabled },
+        )
+      : await store.updateAgentToolBinding(
+          props.agentId,
+          props.satellite.tool.id,
+          { enabled: !props.satellite.tool.enabled },
+        );
     if (!ok) {
       actionError.value =
         store.state.errorMessage || "Failed to toggle tool binding.";
     }
+  } catch (err) {
+    actionError.value =
+      err instanceof Error
+        ? err.message
+        : store.state.errorMessage || "Failed to toggle tool binding.";
   } finally {
     busy.value = false;
   }
@@ -117,15 +145,26 @@ async function updateConfirmationPolicy(policy: "inherit" | "always") {
   actionError.value = null;
   busy.value = true;
   try {
-    const ok = await store.updateAgentToolBinding(
-      props.agentId,
-      props.satellite.tool.id,
-      { confirmationPolicy: policy },
-    );
+    const ok = isSolaris.value
+      ? await store.updateAgentSolarisToolBinding(
+          props.agentId,
+          props.satellite.tool.id,
+          { confirmationPolicy: policy },
+        )
+      : await store.updateAgentToolBinding(
+          props.agentId,
+          props.satellite.tool.id,
+          { confirmationPolicy: policy },
+        );
     if (!ok) {
       actionError.value =
         store.state.errorMessage || "Failed to update confirmation policy.";
     }
+  } catch (err) {
+    actionError.value =
+      err instanceof Error
+        ? err.message
+        : store.state.errorMessage || "Failed to update confirmation policy.";
   } finally {
     busy.value = false;
   }
@@ -136,7 +175,14 @@ async function handleUnassign() {
   actionError.value = null;
   busy.value = true;
   try {
-    await store.unassignToolFromAgent(props.agentId, props.satellite.tool.id);
+    if (isSolaris.value) {
+      await store.unassignSolarisToolFromAgent(
+        props.agentId,
+        props.satellite.tool.id,
+      );
+    } else {
+      await store.unassignToolFromAgent(props.agentId, props.satellite.tool.id);
+    }
     emit("back-to-planet");
   } catch (err) {
     actionError.value =
@@ -171,12 +217,19 @@ async function runAuthorizedTest() {
       }
     }
 
-    const res = await store.executeTool(
-      props.satellite.tool.id,
-      parsedArgs,
-      confirmedExecution.value,
-      { agentId: props.agentId },
-    );
+    const res = isSolaris.value
+      ? await store.executeSolarisToolForAgent(
+          props.agentId,
+          props.satellite.tool.id,
+          parsedArgs,
+          { confirmed: confirmedExecution.value },
+        )
+      : await store.executeTool(
+          props.satellite.tool.id,
+          parsedArgs,
+          confirmedExecution.value,
+          { agentId: props.agentId },
+        );
     if (!res) {
       actionError.value = store.state.errorMessage || "Tool execution failed.";
       return;
@@ -213,6 +266,25 @@ async function runAuthorizedTest() {
           <p class="desc">{{ satellite.tool.description }}</p>
         </div>
 
+        <div
+          v-if="
+            solarisDefinition &&
+            solarisDefinition.presets.length > 0 &&
+            canRunAuthorizedTest
+          "
+          class="presets-row"
+        >
+          <button
+            v-for="preset in solarisDefinition.presets"
+            :key="preset.id"
+            type="button"
+            class="preset-chip-btn"
+            @click="applyPreset(preset.args)"
+          >
+            {{ preset.label }}
+          </button>
+        </div>
+
         <div v-if="parameterEntries.length > 0" class="params-block">
           <div class="section-title">Parameters</div>
           <div
@@ -226,8 +298,26 @@ async function runAuthorizedTest() {
               <span v-if="schema.required" class="req-badge">required</span>
             </div>
             <div class="param-desc">{{ schema.description }}</div>
+            <select
+              v-if="
+                canRunAuthorizedTest &&
+                key === 'grantId' &&
+                store.state.solarisGrants.length > 0
+              "
+              v-model="testArgs[key]"
+              class="param-input"
+            >
+              <option value="">Select authorized grant...</option>
+              <option
+                v-for="g in store.state.solarisGrants"
+                :key="g.grantId"
+                :value="g.grantId"
+              >
+                {{ g.label }} ({{ g.grantId }})
+              </option>
+            </select>
             <input
-              v-if="canRunAuthorizedTest"
+              v-else-if="canRunAuthorizedTest"
               v-model="testArgs[key]"
               type="text"
               class="param-input"
@@ -236,9 +326,15 @@ async function runAuthorizedTest() {
           </div>
         </div>
 
-        <!-- Authorized F08 Test Runner (Saved + Bound + Enabled + Executable F08 Only) -->
+        <!-- Authorized Bridge / F08 Test Runner -->
         <div v-if="canRunAuthorizedTest" class="test-runner">
-          <div class="section-title">Authorized F08 Tool Test</div>
+          <div class="section-title">
+            {{
+              isSolaris
+                ? "Authorized F13 Solaris Execution"
+                : "Authorized F08 Tool Test"
+            }}
+          </div>
           <label v-if="effectiveConfirmationRequired" class="confirm-check">
             <input v-model="confirmedExecution" type="checkbox" />
             <span
@@ -252,7 +348,13 @@ async function runAuthorizedTest() {
             :disabled="testRunning"
             @click="runAuthorizedTest"
           >
-            {{ testRunning ? "Executing..." : "Run Authorized F08 Test" }}
+            {{
+              testRunning
+                ? "Executing..."
+                : isSolaris
+                  ? "Run Authorized F13 Tool"
+                  : "Run Authorized F08 Test"
+            }}
           </button>
           <pre v-if="testResult" class="result-pre">{{ testResult }}</pre>
         </div>
@@ -695,5 +797,26 @@ async function runAuthorizedTest() {
   white-space: pre-wrap;
   max-height: 150px;
   overflow-y: auto;
+}
+
+.presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.preset-chip-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(14, 165, 233, 0.28);
+  background: rgba(14, 165, 233, 0.12);
+  color: #7dd3fc;
+  font-size: 0.67rem;
+  cursor: pointer;
+}
+
+.preset-chip-btn:hover {
+  background: rgba(14, 165, 233, 0.22);
+  color: #f8fafc;
 }
 </style>

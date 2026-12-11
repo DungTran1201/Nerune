@@ -39,10 +39,14 @@ describe("F13 Solaris: Tool Catalog Domain, Migration 013, System Tools & Legacy
   it("registers system-managed System and Filesystem categories without empty placeholder categories", () => {
     const registry = new ToolDefinitionRegistry();
     const categories = registry.listCategories();
-    expect(categories.map((c) => c.id)).toEqual(["system", "filesystem"]);
+    expect(categories.map((c) => c.id)).toEqual([
+      "system",
+      "filesystem",
+      "memory",
+    ]);
 
     const tools = registry.listTools();
-    expect(tools).toHaveLength(7);
+    expect(tools).toHaveLength(12);
     expect(registry.listToolsByCategory("system").map((t) => t.id)).toEqual([
       "system_info",
       "resource_monitor",
@@ -51,6 +55,13 @@ describe("F13 Solaris: Tool Catalog Domain, Migration 013, System Tools & Legacy
     expect(registry.listToolsByCategory("filesystem").map((t) => t.id)).toEqual(
       ["directory_explorer", "file_search", "file_metadata", "file_reader"],
     );
+    expect(registry.listToolsByCategory("memory").map((t) => t.id)).toEqual([
+      "memory_hybrid_search",
+      "memory_topic_explorer",
+      "knowledge_ingest_preview",
+      "knowledge_ingest_manage",
+      "knowledge_sources_governance",
+    ]);
   });
 
   it("preserves legacy F08 ToolExecutor, tools table, and agent_tools associations unchanged", async () => {
@@ -155,8 +166,8 @@ describe("F13 Solaris: Tool Catalog Domain, Migration 013, System Tools & Legacy
       });
       expect(catRes.status).toBe(200);
       const catalog = (await catRes.json()) as any;
-      expect(catalog.categories).toHaveLength(2);
-      expect(catalog.tools).toHaveLength(7);
+      expect(catalog.categories).toHaveLength(3);
+      expect(catalog.tools).toHaveLength(12);
 
       // Missing CSRF on mutation must be rejected with 403
       const noCsrf = await fetch(

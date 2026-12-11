@@ -1,17 +1,17 @@
-# Graph Report - Nerune  (2026-12-11)
+# Graph Report - Nerune  (2026-12-12)
 
 ## Corpus Check
-- 748 files · ~582,281 words
+- 752 files · ~592,870 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 6 file(s) not represented in the graph (top: (none) 5, .bat 1)
 
 ## Summary
-- 6456 nodes · 15447 edges · 310 communities (230 shown, 80 thin omitted)
-- Extraction: 89% EXTRACTED · 11% INFERRED · 0% AMBIGUOUS · INFERRED: 1718 edges (avg confidence: 0.88)
+- 6527 nodes · 15746 edges · 324 communities (243 shown, 81 thin omitted)
+- Extraction: 89% EXTRACTED · 11% INFERRED · 0% AMBIGUOUS · INFERRED: 1772 edges (avg confidence: 0.88)
 - Token cost: 1,313,687 input · 496,016 output
 
 ## Graph Freshness
-- Built from commit: `7e63bf3a`
+- Built from commit: `540f87c7`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -21,7 +21,7 @@
 - CompanionRepository
 - base.py
 - GalaxyEngine
-- chat.routes.ts
+- electron/server/server.ts
 - Agent Pack Validator
 - Memory Observatory View
 - LangGraph Agent Runner
@@ -47,26 +47,26 @@
 - Sample VRM Downloader
 - TypeScript Provider Adapters
 - Root Package Config
-- autonomous-memory.ts
-- engine/index.ts
+- StarSystemScene
+- autonomous-retrieval.service.ts
 - VRM Blink & Pose Index
 - Python Vector Compute Backend
 - CI Workflow Config
-- SolarisCanvas.vue
-- electron/server/server.ts
+- AdaptiveMotionController
+- shared/src/index.ts
 - User Profile View
-- SolarisToolDefinition
+- shared/src/index.ts
 - ai-runtime-gateway.ts
-- Spatial Graph Layout
+- ToolExecutor
 - plugin-skills.service.ts
 - Model Connections View
 - D-SYS-001: Desktop System Context
 - Desktop Package Manifest
 - MEM-P06-GOVERNANCE-POLICIES (5-Setting Matrix & 12-Target Purge)
-- GalaxyHUD.vue
+- GalaxyCanvas.vue
 - Base TypeScript Config
 - VRM Pose Controller
-- MemoryDomainError
+- autonomous-memory.ts
 - obsidian-chamber-builder.ts
 - Memory Ingest Drawer
 - Ingest Grant Registry
@@ -87,8 +87,8 @@
 - LangChain ChatModel Bridge
 - AI Runtime Protocol Schemas
 - retrieval.service.ts
-- directory-grant-service.ts
-- useAppStore
+- solaris.ts
+- sendChatMessage
 - Desktop Build Scripts
 - VRM Blink Controller
 - Conversation Sidebar View
@@ -106,7 +106,7 @@
 - Platform Contracts Manifest
 - ResourceSaverPanel.vue
 - Companion Agents View
-- Avatar Stage Window HTML (stage.html)
+- galaxy-model.ts
 - Companion Domain Architecture
 - Cross-Functional Traceability Matrix (REQ-TRACE-001)
 - platform-contracts/src/index.ts
@@ -115,7 +115,7 @@
 - engine/index.ts
 - policy.repo.ts
 - Neuron
-- Guest Preview & Sample VRM
+- SolarisCameraController
 - GalaxyScene
 - services.ts
 - ADR-0003: Bifurcated Session and CSRF Defense Architecture
@@ -124,7 +124,7 @@
 - Desktop TypeScript Config
 - Diagrams Catalog Metadata
 - AIRuntimeGateway
-- html-compiler.service.ts
+- menubar-notch.spec.ts
 - Synapse
 - AgentCreationWorkbench.vue
 - ToolInspector.vue
@@ -136,7 +136,7 @@
 - handleVisionRoutes
 - code-syntax-highlighter.ts
 - ForgotPasswordView.vue
-- Repository Restructuring & Engineering Governance Final Report (DISC-FINAL-REPORT)
+- DOCS-HOME: YourCustomWaifu Engineering Documentation Hub
 - benchmark-neural-memory.mjs
 - GalaxyView.vue
 - LocalTSRuntimeGateway
@@ -144,46 +144,46 @@
 - attachment-processor.ts
 - menubar-notch.spec.ts
 - Node TypeScript Config
-- chat-code-sandbox.spec.ts
+- sanitizeChatLayoutPrefs
 - Component Deployment & Baseline
-- TombstoneRepository
+- memory-integration.service.ts
 - Memory Learning & Auth Matrix
 - Memory Engine Physical Tables
 - Agent Rules Catalog (Seven Operational Domains)
 - .agents/agents/README.md Role Directory
 - StarSystemRadialMenu.vue
 - EffectiveConfigInspector.vue
-- stores/index.ts
+- model-usage.service.ts
 - Electron Builder Windows Config
 - SkillInspector.vue
 - chat.routes.ts (Session, CSRF, Rate-Limit & SSE Orchestration)
 - test_provider_adapters_and_streaming.py
-- .getSnapshot
-- ToolResultView.vue
-- fetchVisionModels
+- MemoryGovernanceService
+- showNotice
+- guest-preview.spec.ts
 - Contracts TypeScript Config
 - Shared TypeScript Config
 - pnpm Workspace Config
-- ADR-0017: Chat Code Sandbox Side Pane & Zero-Idle-RAM Execution Budget
+- D-SYS-001: Desktop System Context
 - Sliding Window Rate Limiter
 - Spatial 3D Observatory UX
 - Session Lifecycle & Revocation
-- StarSystemScene
+- galaxy-simulation-sync.spec.ts
 - StarSystemScene
 - fetchModelManagerState
 - Vue UI Engineer Role
 - logger.ts
 - RuleInspector.vue
-- ADR-0020: Solaris Standalone Tool Library Domain Separation
+- 10 Bounded Memory Domains (D1-D10) Modular Monolith
 - solar-system-scene.ts
 - PlanetInspector.vue
 - ModelUsageDashboard.vue
-- MemoryIngestionService
+- ADR-0016: Multimodal Document Ingestion, Capability-Grant Boundary & Dual Tombstones
 - Vue Testing & Playwright Skills
 - Python AI Sidecar Skill
 - Node Compiler Options
 - code-sandbox.service.ts
-- YourCustomWaifu Desktop Architecture
+- Independent Python AI Runtime (services/ai-runtime/)
 - Runtime Process Teardown
 - code-sandbox-packages.ts
 - D-COM-005-chat-code-sandbox.md
@@ -201,7 +201,7 @@
 - LocalModelResourceDashboard.vue
 - VisionModelManagerService
 - Identity & Auth Backend Service (Argon2id + CSRF + Rate Limiting)
-- sanitizeVisionModelParameters
+- ModelUsageService
 - download-sample-vrm.cjs
 - Guest Dev Launcher
 - F12 — Agent Vision (Real-Time YOLO Detection, Segmentation & Pose Studio)
@@ -214,14 +214,14 @@
 - F13-solaris-tool-library/SPEC.md
 - Electron Security Reset Decisions
 - handleDragMove
-- WindowResizeHandles.vue
+- emit
 - Hard Forget Purge Coordinator
 - Hardened Memory Recall Funnel
 - Observatory & Ingestion UI Spec
 - Tri-Axis Epistemic Types
 - Dual Tombstone & Lineage Model
-- memory-observatory.routes.ts
-- AgentToolsLegacyView.vue
+- autonomous-memory.ts
+- ADR-0006: Conversational Memory Extraction, Provider-Independent MemoryCapsule, and Prompt-Injection Boundary
 - FEAT-010-WINDOW-LIFECYCLE: Desktop Window Lifecycle Specification
 - IPC ContextBridge Handshake
 - Tool Confirmation Sequence
@@ -267,7 +267,7 @@
 - applyThemeToDocument
 - SolarisSearch.vue
 - Solaris — Security Specification
-- PlanetInformation.vue
+- MemorySourceRepository
 - Baseline Dependency Map
 - Avatar Preparation Pipeline
 - Baseline Test Results
@@ -311,28 +311,40 @@
 - Solaris — Test Plan
 - D-SOL-008-tool-test-execution.md
 - Solaris — UX & Interaction Specification
-- Final Reset & Desktop Consolidation Report (2026-10-25)
-- Solaris — Visual Design Specification
+- Neural Memory Graph System & Data Architecture (ARCH-NEURAL-MEMORY)
+- Multi-Runtime Test Strategy (QUAL-TEST-STRAT)
 - Envelope Encryption (crypto.ts AES-256-GCM + Electron safeStorage Master Key in kms-master.enc)
 - AvatarSettingsView.vue
-- AI-MEMORY: Hybrid Memory Retrieval & Context Compression
+- GalaxyNavigation.vue
+- fetchObservatoryGraph
+- P00 – Repository Discovery & Baseline Analysis
+- Solaris — Repository & Codebase Audit (`FEAT-013-AUDIT`)
+- FEAT-010-VRM-STAGE: Avatar Stage & VRM Rendering Architecture
+- Solaris — Performance Test Plan
+- closeFlyout
+- TypeScript <-> Python NDJSON Protocol (v1.0)
+- Solaris — Component Specification
 - ADR-0019: Removal of Model Quota/Token Limits and Introduction of Resource Saver Mode
+- executeTool
+- Attribution (learned_by_agent_id) vs Visibility Scope (user_global | agent_scoped | project_scoped | user_private)
+- ADR-0012: Async Post-Turn MemoryAttentionRouter & Bounded-TTL Working Memory
+- ADR-0013: Decoupled 5-Setting Learning & Usage Matrix and Hardened memory_recall
+- handleToggleAgentPolicy
+- handleSelectSynapse
 
 ## God Nodes (most connected - your core abstractions)
-1. `useAppStore()` - 194 edges
+1. `useAppStore()` - 199 edges
 2. `DOC-TRACE-MASTER: Master Traceability Catalog` - 180 edges
-3. `CompanionRepository` - 138 edges
-4. `apiRequest()` - 121 edges
-5. `createManagedServer()` - 68 edges
+3. `CompanionRepository` - 141 edges
+4. `apiRequest()` - 125 edges
+5. `createManagedServer()` - 69 edges
 6. `GalaxyEngine` - 67 edges
-7. `AuthService` - 65 edges
-8. `ToolExecutor` - 57 edges
-9. `initSchema()` - 54 edges
+7. `AuthService` - 66 edges
+8. `ToolExecutor` - 59 edges
+9. `initSchema()` - 56 edges
 10. `SolarisEngine` - 50 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Options Considered` --references--> `ToolExecutor`  [INFERRED]
-  docs/architecture/decisions/ADR-0020-solaris-tool-library-domain-separation.md → apps/desktop/electron/server/tool-executor.ts
 - `1. Repository & Baseline Verification` --references--> `ToolExecutor`  [INFERRED]
   docs/features/agent-galaxy/INTERSTELLAR-EXPERIENCE-ANALYSIS.md → apps/desktop/electron/server/tool-executor.ts
 - `Solaris — Acceptance Criteria` --references--> `ToolExecutor`  [INFERRED]
@@ -341,6 +353,8 @@
   docs/features/F13-solaris-tool-library/SPEC.md → apps/desktop/electron/server/tool-executor.ts
 - `1. Unit Tests (`apps/desktop/tests/`)` --references--> `ToolExecutor`  [INFERRED]
   docs/features/F13-solaris-tool-library/TEST-PLAN.md → apps/desktop/electron/server/tool-executor.ts
+- `Consequences` --references--> `ToolCatalogService`  [INFERRED]
+  docs/architecture/decisions/ADR-0020-solaris-tool-library-domain-separation.md → apps/desktop/electron/server/tool-library/application/tool-catalog.service.ts
 
 ## Import Cycles
 - None detected.
@@ -406,31 +420,31 @@
 - **Quality Verification Strategy & Measured Benchmarks** — docs_quality_test_strategy_doc, docs_quality_reports_ai_runtime_test_and_benchmark_plan_doc, docs_quality_reports_ai_runtime_test_and_benchmark_plan_memory_benchmark, docs_quality_reports_ai_runtime_test_and_benchmark_plan_sidecar_benchmark [INFERRED 0.95]
 - **AI Runtime NDJSON v1.0 Protocol Contract** — schemas_ai_runtime_readme_protocol_envelope, schemas_ai_runtime_readme_chat_turn, schemas_ai_runtime_readme_tool_execution, schemas_ai_runtime_readme_memory_retrieval, schemas_ai_runtime_readme_runtime_lifecycle, services_ai_runtime_readme_asyncio_ndjson_engine [INFERRED 0.95]
 
-## Communities (310 total, 80 thin omitted)
+## Communities (324 total, 81 thin omitted)
 
 ### Community 0 - "companion-repository.ts"
 Cohesion: 0.03
-Nodes (60): EVENT_SUMMARY_MAP, ProfileRow, SessionRow, UserRow, closeDatabase(), DatabaseContext, __dirname, __filename (+52 more)
+Nodes (64): EVENT_SUMMARY_MAP, ProfileRow, SessionRow, UserRow, DatabaseContext, __dirname, __filename, getDatabase() (+56 more)
 
 ### Community 1 - "repositories.ts"
-Cohesion: 0.12
-Nodes (17): ExtractionRule, MemorySourceRepository, NeuronListFilter, CreateNeuronInput, EpistemicStatus, HybridScoreBreakdown, IndexOutboxEntry, MemoryBackupPayload (+9 more)
+Cohesion: 0.17
+Nodes (13): ExtractionRule, NeuronListFilter, EpistemicStatus, HybridScoreBreakdown, MemoryGraphSnapshot, MemoryRuntimeMetrics, NeuronCategory, NeuronLifecycleStatus (+5 more)
 
 ### Community 2 - "CompanionRepository"
-Cohesion: 0.04
-Nodes (71): CompanionRepository, handleCompanionCrudRoutes(), handleConversationsRoutes(), handleToolsRoutes(), AgentToolAuthorizationService, PERMISSION_RANK, ToolAuthorizationDecision, ToolAuthorizationFailure (+63 more)
+Cohesion: 0.07
+Nodes (24): CompanionRepository, handleCompanionCrudRoutes(), handleConversationsRoutes(), ToolAuthorizationSuccess, ConversationAgentMismatchError, 2.1 F05 — Agent Persona / Profile, Effective Configuration, Bindings, Versioning & Audit, Core Entities (+16 more)
 
 ### Community 3 - "base.py"
 Cohesion: 0.07
 Nodes (33): _is_filler_only(), _sha256_normalized(), _slug(), extract_tool_calls_from_ai_message(), extract_visible_text(), from_langchain_messages(), _infer_mime_type(), to_langchain_messages() (+25 more)
 
 ### Community 4 - "GalaxyEngine"
-Cohesion: 0.05
-Nodes (7): HyperspacePhase, GalaxyCamera, GalaxyEngine, tick(), HyperspaceController, SavedCameraSnapshot, 3. Reusable Modules & Planned Extensions
-
-### Community 5 - "chat.routes.ts"
 Cohesion: 0.06
-Nodes (38): CreateMemoryInput, writeSseEvent(), DEFAULT_CHAT_TIMEOUT_MS, extractHttpUrlsFromPrompt(), handleChatRoutes(), logger, mapProviderFailure(), sanitizeIncomingAttachments() (+30 more)
+Nodes (8): GalaxyBounds, GalaxyEngineCallbacks, GalaxyHoverTarget, easeInOutCubic(), GalaxyCamera, GalaxyEngine, tick(), SavedCameraSnapshot
+
+### Community 5 - "electron/server/server.ts"
+Cohesion: 0.07
+Nodes (39): closeDatabase(), applySecurityAndCorsHeaders(), DOMAIN_ERROR_MAP, enforceRateLimit(), extractIpSubnet(), HttpRequestContext, isAllowedOrigin(), mapDomainError() (+31 more)
 
 ### Community 6 - "Agent Pack Validator"
 Cohesion: 0.09
@@ -438,27 +452,27 @@ Nodes (21): check_agent_pack(), check_diagrams(), check_docs_frontmatter(), chec
 
 ### Community 7 - "Memory Observatory View"
 Cohesion: 0.04
-Nodes (61): activeSettingsTab, agentLabel(), agentNameMap, allActiveClaims, allActiveTopics, allDocuments, allSynapses, claimEvidenceCounts (+53 more)
+Nodes (39): activeSettingsTab, agentNameMap, allActiveClaims, allActiveTopics, allDocuments, allSynapses, claimEvidenceCounts, collapsedRegions (+31 more)
 
 ### Community 8 - "LangGraph Agent Runner"
 Cohesion: 0.05
 Nodes (28): AgentGraphState, AgentRunner, _should_retry(), _close_native(), _stream_cb(), _GraphRunContext, _merge_usage(), _normalize_ai_message_tool_ids() (+20 more)
 
 ### Community 9 - "Ingest Grants & Validation"
-Cohesion: 0.09
-Nodes (19): IngestGrantReader, ChangeSetValidator, DocumentIngestionService, AutonomousMemoryEngine, LearningJobScheduler, run(), DocumentIngestionRepository, hashRelativePath() (+11 more)
+Cohesion: 0.08
+Nodes (22): IngestGrantReader, MemoryDomainError, chunkTextDocument(), DocumentIngestionService, TextChunkSlice, LearningJobScheduler, DocumentIngestionRepository, hashRelativePath() (+14 more)
 
 ### Community 10 - "ref_node_crypto"
 Cohesion: 0.10
-Nodes (15): CommittedChangeSetResult, LocalIndexWorker, VerifiedMemoryBundle, IntegrationResult, MemoryIntegrationService, ClaimSynapseRepository, mapSynapseRow(), mapClaimRow() (+7 more)
+Nodes (13): ChangeSetValidator, CommittedChangeSetResult, LocalIndexWorker, IntegrationResult, MemoryIntegrationService, ClaimSynapseRepository, mapSynapseRow(), mapClaimRow() (+5 more)
 
 ### Community 11 - "Python Document Ingestor"
 Cohesion: 0.07
 Nodes (32): MemoryAttentionRouter, DocumentIngestor, MemoryIngestRequestPayload, MemoryIngestResultPayload, ProviderRouter, _FakeTransport, _make_req(), _StubRouterAdapter (+24 more)
 
 ### Community 12 - "main/index.ts"
-Cohesion: 0.08
-Nodes (23): disposeEmbeddedAuthServer(), isGuestPreviewAllowed(), avatarConfig, avatarOverrides, createStageWindow(), __dirname, __filename, getAvatarStorageKey() (+15 more)
+Cohesion: 0.09
+Nodes (35): disposeEmbeddedAuthServer(), avatarConfig, avatarOverrides, broadcastStageConfig(), broadcastStageStatus(), createStageWindow(), __dirname, __filename (+27 more)
 
 ### Community 13 - "ProviderError"
 Cohesion: 0.07
@@ -470,35 +484,35 @@ Nodes (47): animate(), applyScale(), blinkController, btnAlwaysOnTop, btnClickTh
 
 ### Community 15 - "Session & Account Mutations"
 Cohesion: 0.10
-Nodes (18): startEmbeddedAuthServer(), verifyRunningAuthServer(), AuthService, DecryptResult, decryptSecret(), decryptSecretWithMeta(), encryptSecret(), generateRandomToken() (+10 more)
+Nodes (20): startEmbeddedAuthServer(), verifyRunningAuthServer(), AuthService, DecryptResult, decryptSecret(), decryptSecretWithMeta(), encryptSecret(), generateRandomToken() (+12 more)
 
 ### Community 16 - "Navigation Bar & Dock"
 Cohesion: 0.08
 Nodes (23): activeDock, compactNotchTabs, cornerArmTabs, isCornerFolded, isDetachedWindow, isEdgeNotch, isEffectivelyCollapsed, isHorizontalNotch (+15 more)
 
 ### Community 17 - "IAM Threat Model"
-Cohesion: 0.06
-Nodes (30): User AI Provider API Keys (AES-256-GCM KMS Envelope Encryption), TM-01 Credential Stuffing & Brute Force, TM-11 Database Dump Exposes Stored User AI Keys, Accessibility & Usability Tests (TC-A11Y-01..03, WCAG 2.1 AA), Alerting Thresholds & Incident Routing, Credential Stuffing & Botnet Mitigation Runbook (Cloudflare WAF), Data Breach Incident Response & 72h GDPR/CCPA Disclosure, 10. Operations & Incident Response Runbook (SEC-IAM-10) (+22 more)
+Cohesion: 0.05
+Nodes (36): User AI Provider API Keys (AES-256-GCM KMS Envelope Encryption), TM-01 Credential Stuffing & Brute Force, TM-08 Broken Object-Level Auth (BOLA / IDOR), TM-11 Database Dump Exposes Stored User AI Keys, Accessibility & Usability Tests (TC-A11Y-01..03, WCAG 2.1 AA), 09. Quality Assurance & Security Test Plan (SEC-IAM-09), Electron Desktop Hardening Tests (TC-ELEC-01..03), Functional Test Cases (TC-FUNC-01..05) (+28 more)
 
 ### Community 18 - "Electron Desktop Skills"
 Cohesion: 0.04
 Nodes (41): Click-Through Toggle & Tray/Shortcut Recovery, Allowlisted contextBridge Preload API, Main-Process IPC Schema & Sender Frame Validation, Desktop Framework Electron Skill, Transparent Frameless Window Configuration, Display Work-Area Bounds Validation, Desktop Multi-Window Electron Skill, Typed Window Registry (Workspace & Avatar Stage) (+33 more)
 
 ### Community 19 - "Repository Restructuring & Engineering Governance Final Report (DISC-FINAL-REPORT)"
-Cohesion: 0.06
-Nodes (36): .agents/README.md Governance Pack, 16 Roles, 13 Rules, 19 Skills Governance Pack, Work Item Status Lifecycle, Work Item Template, Workflow — AI Feature Development Lifecycle, NDJSON v1.0 Sidecar & LocalTSRuntimeGateway Fallback, ADR & Mermaid Diagram Catalog Sync, Workflow — Architecture Change Lifecycle (+28 more)
+Cohesion: 0.05
+Nodes (44): .agents/README.md Governance Pack, 16 Roles, 13 Rules, 19 Skills Governance Pack, Host Auto-Discovery and CLI Compatibility Layout, Agent Skills Catalog (Five-Domain Taxonomy), Manual Desktop Tests Checklist, Test Report Template, Work Item Status Lifecycle, Work Item Template (+36 more)
 
 ### Community 20 - "Neural Graph 3D Canvas"
-Cohesion: 0.06
-Nodes (41): activeInstanceClaimIds, activePulseLines, AnimatedPulseLine, animateLoop(), applyDynamicCameraBounds(), buildThreeSceneContent(), canvasRef, clearGroupResources() (+33 more)
+Cohesion: 0.04
+Nodes (67): activeInstanceClaimIds, activePulseLines, AnimatedPulseLine, animateLoop(), applyDynamicCameraBounds(), buildThreeSceneContent(), canvasRef, clearGroupResources() (+59 more)
 
 ### Community 21 - "Account Security View"
 Cohesion: 0.04
 Nodes (35): confirmNewPassword, confirmPhrase, currentPassword, deleteError, deletePassword, doPasswordsMatch, emailCurrentPassword, emailError (+27 more)
 
 ### Community 22 - "getPlatformAPI"
-Cohesion: 0.13
-Nodes (21): detectPlatform(), getPlatformAPI(), hasPreloadBridgeError(), isElectronEnvironment(), checkGuestPreviewAvailable(), enterGuestPreview(), executePing(), getStageBounds() (+13 more)
+Cohesion: 0.09
+Nodes (24): createWebFallbackAPI(), detectPlatform(), getPlatformAPI(), hasPreloadBridgeError(), isElectronEnvironment(), isRunningInElectron(), webFallbackAvatarConfig, webFallbackStageStatus (+16 more)
 
 ### Community 23 - "Auth Scene Context"
 Cohesion: 0.04
@@ -506,7 +520,7 @@ Nodes (40): AUTH_ENVIRONMENT_KEY, AuthEnvironmentContext, AuthSceneState, active
 
 ### Community 24 - "Workspace Chat View"
 Cohesion: 0.04
-Nodes (50): activeAgent, activeCodeArtifact, activeCodeOwnerMsgId, activeResizeTarget, adjustTextareaHeight(), availableDockedSandboxWidth, canSendMessage, closeCodePane() (+42 more)
+Nodes (52): activeAgent, activeCodeArtifact, activeCodeOwnerMsgId, activeResizeTarget, adjustTextareaHeight(), availableDockedSandboxWidth, canSendMessage, closeCodePane() (+44 more)
 
 ### Community 25 - "models.py"
 Cohesion: 0.05
@@ -518,31 +532,31 @@ Nodes (18): notchSvgPath, buildNotchContour(), buildTopEdgeNotchContour(), build
 
 ### Community 27 - "Store API Actions"
 Cohesion: 0.04
-Nodes (58): apiRequest(), addRule(), addSkill(), archiveAgent(), assignSkillToAgent(), assignToolToAgent(), cancelChatGeneration(), cancelLocalModelDownload() (+50 more)
+Nodes (80): apiRequest(), useAppStore(), addChatAttachment(), addRule(), addSkill(), archiveAgent(), assignSkillToAgent(), assignSolarisToolToAgent() (+72 more)
 
 ### Community 28 - "Sample VRM Downloader"
 Cohesion: 0.08
 Nodes (20): { app, BrowserWindow, ipcMain }, error(), path, { pathToFileURL }, timeout, { app, BrowserWindow, ipcMain }, error(), fs (+12 more)
 
 ### Community 29 - "TypeScript Provider Adapters"
-Cohesion: 0.12
-Nodes (16): AnthropicAdapter, buildAnthropicMessages(), buildAnthropicPayload(), buildGeminiContents(), buildGeminiPayload(), buildOpenAiMessages(), buildOpenAiPayload(), consumeSseStream() (+8 more)
+Cohesion: 0.13
+Nodes (19): AnthropicAdapter, buildAnthropicMessages(), buildAnthropicPayload(), buildGeminiContents(), buildGeminiPayload(), buildOpenAiMessages(), buildOpenAiPayload(), consumeSseStream() (+11 more)
 
 ### Community 30 - "Root Package Config"
 Cohesion: 0.06
 Nodes (40): description, devDependencies, jsdom@^26.0.0, prettier@^3.5.1, @types/node@^22.13.4, typescript@^5.7.3, vite@^6.1.0, @vitejs/plugin-vue@^5.2.1 (+32 more)
 
-### Community 31 - "autonomous-memory.ts"
-Cohesion: 0.11
-Nodes (28): capTrustForProvenance(), ChangeSetCommitPlan, detectSensitiveContent(), SECRET_OR_CREDENTIAL_PATTERNS, SENSITIVE_PII_PATTERNS, VALID_DOMAIN_KINDS, VALID_PRIVACY, VALID_PROVENANCE (+20 more)
-
-### Community 32 - "engine/index.ts"
+### Community 31 - "StarSystemScene"
 Cohesion: 0.09
+Nodes (19): asteroidChanged(), AsteroidSyncDiff, diffAsteroidBeltItems(), AsteroidBeltDefinition, AsteroidDefinition, AsteroidBelt, canUseCanvas2D(), createGlowSpriteTexture() (+11 more)
+
+### Community 32 - "autonomous-retrieval.service.ts"
+Cohesion: 0.08
 Nodes (21): sanitizeForMemoryCapsule(), AutonomousRetrievalService, AutonomousRetrieveOptions, computeRecencyScore(), expandQueryWithDomainIntents(), fastCosineFloat64(), INTENT_EXPANSION_CLUSTERS, logger (+13 more)
 
 ### Community 33 - "VRM Blink & Pose Index"
 Cohesion: 0.12
-Nodes (26): AvatarModelOverride, BlinkControllerOptions, APoseOptions, applyOrientation(), DetectedVrmVersion, detectVrmVersion(), prepareVrmForStage(), PrepareVrmParams (+18 more)
+Nodes (24): AvatarModelOverride, BlinkControllerOptions, APoseOptions, applyOrientation(), DetectedVrmVersion, detectVrmVersion(), prepareVrmForStage(), PrepareVrmParams (+16 more)
 
 ### Community 34 - "Python Vector Compute Backend"
 Cohesion: 0.09
@@ -552,41 +566,41 @@ Nodes (9): 1. Current Repository Architecture, ComputeBackend, get_compute_backe
 Cohesion: 0.08
 Nodes (36): name, needs, runs-on, steps, name, runs-on, steps, jobs (+28 more)
 
-### Community 36 - "SolarisCanvas.vue"
-Cohesion: 0.09
-Nodes (22): canvasRef, containerRef, emit, focusedPlanetSatellites, props, webglSupported, AdaptiveMotionController, BASE_STATE_MULTIPLIERS (+14 more)
+### Community 36 - "AdaptiveMotionController"
+Cohesion: 0.15
+Nodes (10): emit, helpOpen, INTENSITY_OPTIONS, AdaptiveMotionController, BASE_STATE_MULTIPLIERS, INTENSITY_SCALE, MAX_FRAME_DELTA_SECONDS, SolarisMotionMultipliers (+2 more)
 
-### Community 37 - "electron/server/server.ts"
-Cohesion: 0.04
-Nodes (54): applySecurityAndCorsHeaders(), DOMAIN_ERROR_MAP, enforceRateLimit(), extractIpSubnet(), HttpRequestContext, HttpSessionContext, isAllowedOrigin(), mapDomainError() (+46 more)
+### Community 37 - "shared/src/index.ts"
+Cohesion: 0.07
+Nodes (42): logger, VALID_PROVIDERS, RuntimeLifecycleManager, ServerOptions, collectHostHardwareProbe(), detectGpu(), evaluateHardwareAgainstCatalog(), findExistingParent() (+34 more)
 
 ### Community 38 - "User Profile View"
 Cohesion: 0.06
 Nodes (27): agePreview, ALLOWED_AVATAR_TYPES, applyPresetAvatar(), avatarInputRef, avatarPresets, avatarUrl, bio, bioLength (+19 more)
 
-### Community 39 - "SolarisToolDefinition"
-Cohesion: 0.10
-Nodes (21): ToolCatalogService, ToolConfigurationService, ToolTestService, SolarisToolHandler, SolarisToolHandlerContext, SolarisToolRegistration, ToolDefinitionRegistry, safeJsonObject() (+13 more)
+### Community 39 - "shared/src/index.ts"
+Cohesion: 0.04
+Nodes (70): AutonomousMemoryEngine, AgentSolarisBridgeService, mapCategoryLabel(), mapSchemaType(), mapToolErrorCode(), ToolCatalogService, ToolConfigurationService, SolarisToolExecutionExtras (+62 more)
 
 ### Community 40 - "ai-runtime-gateway.ts"
-Cohesion: 0.10
-Nodes (33): IngestMemoryInput, ChatCompletionMessage, ProviderTestResult, ChatGatewayCallbacks, ChatGatewayInput, ChatGatewayResult, MemoryExtractInput, MemoryExtractResult (+25 more)
+Cohesion: 0.08
+Nodes (35): ChatCompletionMessage, ProviderTestResult, ChatGatewayCallbacks, ChatGatewayInput, ChatGatewayResult, MemoryExtractInput, MemoryExtractResult, MemoryRankInput (+27 more)
 
-### Community 41 - "Spatial Graph Layout"
-Cohesion: 0.10
-Nodes (25): layout, buildClientPartitionRegions(), buildFocusedEgoLayout(), makeNode(), computeClaimVisualMetrics(), computeSpatialGraphLayout(), DOMAIN_COLORS, DynamicCameraFraming (+17 more)
+### Community 41 - "ToolExecutor"
+Cohesion: 0.06
+Nodes (44): handleToolsRoutes(), AgentToolAuthorizationService, PERMISSION_RANK, ToolAuthorizationDecision, ToolAuthorizationFailure, ToolAuthorizationInput, ContextComposerService, mapDomainKindToLegacy() (+36 more)
 
 ### Community 42 - "plugin-skills.service.ts"
-Cohesion: 0.22
-Nodes (17): handleError(), mapCompanionRouteError(), BLOCKED_DIRS, buildCustomPluginPack(), buildWorkspaceAgentsPlugin(), collectSkillMarkdownFiles(), walk(), discoverPluginSkills() (+9 more)
+Cohesion: 0.28
+Nodes (15): BLOCKED_DIRS, buildCustomPluginPack(), buildWorkspaceAgentsPlugin(), collectSkillMarkdownFiles(), walk(), discoverPluginSkills(), DiscoverPluginSkillsOptions, findImportedSkillId() (+7 more)
 
 ### Community 43 - "Model Connections View"
 Cohesion: 0.05
 Nodes (20): activeAgent, activeInputProvider, activeZone, confirmRemoveProvider, editingParamKey, evaluatingHardware, expandedChecks, getSecretHint() (+12 more)
 
 ### Community 44 - "D-SYS-001: Desktop System Context"
-Cohesion: 0.08
-Nodes (27): Avatar Stage Window (Three.js + VRM), D-SYS-001: Desktop System Context, External AI Model Providers (Gemini / OpenAI / Anthropic), OS Credential Vault (DPAPI / Keychain / Secret Service), Python AI Runtime Sidecar (asyncio + NDJSON v1.0), TypeScript Control Plane (HTTP + IPC + SQLite + Vault), Workspace Window (Vue 3), Auth & Vault Service (scrypt + AES-256-GCM) (+19 more)
+Cohesion: 0.10
+Nodes (21): Auth & Vault Service (scrypt + AES-256-GCM), Control Plane HTTP Server, Electron Main (Window, Tray, Hotkeys, Glass Bridge), MemoryRetriever (Hybrid Cosine + Budget), Preload Script (contextBridge desktopAPI), ProviderRouter (httpx Async Pool), RuntimeManager (Semaphore + Task Isolation), Sandboxed Renderers (Workspace + Avatar Stage) (+13 more)
 
 ### Community 45 - "Desktop Package Manifest"
 Cohesion: 0.07
@@ -596,20 +610,20 @@ Nodes (36): dependencies, @pixiv/three-vrm@^3.5.5, three@^0.186.1, @types/three@
 Cohesion: 0.27
 Nodes (10): MEM-P04-DATA-LOCK (Migration 005 & Legacy Freeze), MEM-P05-ATTENTION-ROUTER (MemoryAttentionRouter NDJSON v1.1), MEM-P06-GOVERNANCE-POLICIES (5-Setting Matrix & 12-Target Purge), MEM-P07-UNIFIED-GRAPH (Cross-Agent Trust-State Retrieval), MEM-P08-ASYNC-WORKER (LearningJobScheduler), MEM-P09-SYNC-ADMIN (Memory Sync Outbox & Admin Reconcile), MEM-P10-OBSERVATORY-UI (6-Area Read-Only Memory Observatory), MEM-P11-SECURITY-BENCH (Adversarial Injection & 5k-Claim p95 <= 50ms) (+2 more)
 
-### Community 47 - "GalaxyHUD.vue"
-Cohesion: 0.04
-Nodes (51): canvasRef, containerRef, currentMode, emit, environmentMode, focusedSystem, hovered, hyperspaceActive (+43 more)
+### Community 47 - "GalaxyCanvas.vue"
+Cohesion: 0.06
+Nodes (12): canvasRef, containerRef, currentMode, emit, environmentMode, focusedSystem, hovered, hyperspaceActive (+4 more)
 
 ### Community 48 - "Base TypeScript Config"
 Cohesion: 0.08
 Nodes (26): compilerOptions, alwaysStrict, declaration, declarationMap, esModuleInterop, forceConsistentCasingInFileNames, isolatedModules, lib (+18 more)
 
-### Community 50 - "MemoryDomainError"
-Cohesion: 0.12
-Nodes (10): MemoryDomainError, MemoryGovernanceService, EvidenceVersionRepository, mapEvidenceRow(), mapVersionRow(), EvidenceActor, EvidenceStance, ForgetSourceResponseDTO (+2 more)
+### Community 50 - "autonomous-memory.ts"
+Cohesion: 0.08
+Nodes (33): clampUnitInterval(), capTrustForProvenance(), ChangeSetCommitPlan, detectSensitiveContent(), SECRET_OR_CREDENTIAL_PATTERNS, SENSITIVE_PII_PATTERNS, VALID_DOMAIN_KINDS, VALID_PRIVACY (+25 more)
 
 ### Community 51 - "obsidian-chamber-builder.ts"
-Cohesion: 0.24
+Cohesion: 0.19
 Nodes (7): disposeObject3D(), buildObsidianGlassChamber(), dispose(), ChamberDimensions, createContactShadowTexture(), DEFAULT_CHAMBER_DIMENSIONS, ObsidianChamberInstance
 
 ### Community 52 - "Memory Ingest Drawer"
@@ -617,56 +631,56 @@ Cohesion: 0.10
 Nodes (22): activeBatch, activeDocuments, batchProgressPercent, canCancelBatch, canStartBatch, emit, externalProviderConsentConfirmed, handleCancel() (+14 more)
 
 ### Community 53 - "Ingest Grant Registry"
-Cohesion: 0.06
-Nodes (44): AUDIO_EXTENSIONS, BLOCKED_DIRECTORY_NAMES, BLOCKED_EXTENSION_SET, bumpReason(), classifyIngestFile(), CODE_EXTENSIONS, DEFAULT_INGEST_LIMITS, getMaxBytesForKind() (+36 more)
+Cohesion: 0.11
+Nodes (24): AUDIO_EXTENSIONS, BLOCKED_DIRECTORY_NAMES, BLOCKED_EXTENSION_SET, bumpReason(), classifyIngestFile(), CODE_EXTENSIONS, DEFAULT_INGEST_LIMITS, getMaxBytesForKind() (+16 more)
 
 ### Community 54 - "indexers.ts"
 Cohesion: 0.10
-Nodes (12): cosineSimilarity(), DEFAULT_EMBEDDING_DIMENSIONS, DEFAULT_EMBEDDING_MODEL, GraphExpansionNode, GraphIndexer, LexicalIndexer, SemanticIndexer, MemoryIndexRepository (+4 more)
+Nodes (10): GraphIndexer, LexicalIndexer, SemanticIndexer, MemoryIngestionService, MemoryIndexRepository, MemoryOutboxRepository, MemoryConsistencyService, MemoryDeduplicationService (+2 more)
 
 ### Community 55 - "ref_vue"
 Cohesion: 0.05
-Nodes (36): iconSize, props, AUTH_MODE_TABS, isAuthenticationMode, isMenubarOnlyWindow, isPanelOnlyWindow, store, emit (+28 more)
+Nodes (40): iconSize, props, AUTH_MODE_TABS, isAuthenticationMode, isMenubarOnlyWindow, isPanelOnlyWindow, store, emit (+32 more)
 
 ### Community 56 - "ChatCodeSandboxPane.vue"
 Cohesion: 0.05
 Nodes (42): buildClientSandboxHtml(), abortActiveExecution(), activePreviewId, appendConsoleLog(), codeBytesLabel, compileSessionId, ConsoleLogEntry, consoleLogs (+34 more)
 
 ### Community 57 - "Auth VRM Stage"
-Cohesion: 0.12
-Nodes (20): AuthShaderBackdrop, buildAuthShaderBackdrop(), applySceneTheme(), canvasRef, containerRef, emit, handleContextLost(), handleReducedMotionChange() (+12 more)
+Cohesion: 0.11
+Nodes (22): isWebGLAvailable(), prefersReducedMotion(), AuthShaderBackdrop, buildAuthShaderBackdrop(), applySceneTheme(), canvasRef, containerRef, emit (+14 more)
 
 ### Community 58 - "platform-glass.ts"
-Cohesion: 0.20
-Nodes (18): isCornerDock(), applyLinuxKdeBlurBestEffort(), applyPlatformGlass(), configureNonIntrusiveOverlayWindow(), contourToWin32PathSpec(), ensureWin32Helper(), flushPendingWin32(), getPhysicalRadius() (+10 more)
+Cohesion: 0.17
+Nodes (18): isCornerDock(), applyLinuxKdeBlurBestEffort(), configureNonIntrusiveOverlayWindow(), contourToWin32PathSpec(), ensureWin32Helper(), flushPendingWin32(), getPhysicalRadius(), getPlatformGlassMode() (+10 more)
 
 ### Community 59 - "LearningJobRepository"
-Cohesion: 0.13
-Nodes (11): LearningJobRepository, mapEventRow(), mapJobRow(), mapOutboxRow(), LearningEventActorKind, LearningEventType, LearningJobStatus, MemoryIndexOutboxItemDTO (+3 more)
+Cohesion: 0.11
+Nodes (13): run(), shouldAttemptEphemeralLlm(), LearningJobRepository, mapEventRow(), mapJobRow(), mapOutboxRow(), LearningEventActorKind, LearningEventType (+5 more)
 
 ### Community 60 - "Store Auth & Guest Actions"
-Cohesion: 0.14
-Nodes (20): pushWorkspaceStateToMain(), changeEmail(), changePassword(), deleteAccount(), exitGuestPreview(), fetchCompanionData(), fetchMemoryOverview(), fetchProfile() (+12 more)
+Cohesion: 0.15
+Nodes (20): pushWorkspaceStateToMain(), changeEmail(), checkGuestPreviewAvailable(), deleteAccount(), exitGuestPreview(), fetchCompanionData(), fetchMemoryOverview(), fetchSecurityEvents() (+12 more)
 
 ### Community 61 - "menubar-notch.ts"
 Cohesion: 0.13
-Nodes (12): DisplayBounds, setMenubarDock(), clamp(), CornerDockPosition, getCornerBounds(), getFloatingMenubarDimensions(), getNotchDimensionsForDock(), isEdgeDock() (+4 more)
+Nodes (12): DisplayBounds, clamp(), CornerDockPosition, getCornerBounds(), isEdgeDock(), makeEdgeResult(), makeFloatingResult(), ResolveMenubarDragParams (+4 more)
 
 ### Community 62 - "StarSystemWorkbench.vue"
 Cohesion: 0.04
-Nodes (47): actionError, actionNotice, activeTab, busy, closeRuleDetail(), closeSkillDetail(), closeToolDetail(), duplicateRuleWarning (+39 more)
+Nodes (47): actionError, actionNotice, activeTab, busy, duplicateRuleWarning, filteredPlanets, filteredPluginCatalog, filteredRuleItems (+39 more)
 
 ### Community 63 - "Design System Skill"
 Cohesion: 0.11
 Nodes (19): Chart.js Integration, Duarte Sparkline Pattern Breaking, generate-tokens.cjs, search-slides.py (BM25 Search), Design System Skill, Slide Contextual Decision System, Three-Layer Token Architecture (Primitive -> Semantic -> Component), validate-tokens.cjs (+11 more)
 
 ### Community 64 - "Store Memory Governance"
-Cohesion: 0.16
-Nodes (24): cancelIngestBatch(), fetchClaimDetail(), fetchLearningLog(), fetchMemoryTopics(), fetchMemoryTrash(), fetchObservatoryGraph(), forgetAllClaims(), forgetClaim() (+16 more)
+Cohesion: 0.22
+Nodes (19): cancelIngestBatch(), fetchLearningLog(), fetchMemoryTrash(), forgetAllClaims(), forgetClaim(), forgetIngestedSource(), handleBatchUpdate(), initIngestProgressSync() (+11 more)
 
 ### Community 65 - "registerIpcHandlers"
-Cohesion: 0.18
-Nodes (33): applyThemeToWorkspaceWindows(), broadcastStageConfig(), broadcastStageStatus(), broadcastWorkspaceState(), createMenubarWindow(), createSystemTray(), createWorkspaceWindow(), dragMenubar() (+25 more)
+Cohesion: 0.25
+Nodes (23): applyThemeToWorkspaceWindows(), broadcastWorkspaceState(), createMenubarWindow(), createSystemTray(), createWorkspaceWindow(), dragMenubar(), hideMenubar(), isWorkspaceSessionActive() (+15 more)
 
 ### Community 66 - ".__init__"
 Cohesion: 0.15
@@ -681,28 +695,28 @@ Cohesion: 0.12
 Nodes (17): chat-turn.schema.json (chat_request, chat_delta, chat_complete, error), AI Runtime Protocol Schemas (v1.0), memory-retrieval.schema.json (Memory Ranking & Compression), protocol-envelope.schema.json (NDJSON Framing Envelope), runtime-lifecycle.schema.json (Handshake, Health, Provider Test, Shutdown), tool-execution.schema.json (tool_call_request, tool_call_result), backend/ (system-diagnostics.schema.json), CI Schema Validation (Prettier & validate:governance) (+9 more)
 
 ### Community 70 - "retrieval.service.ts"
-Cohesion: 0.18
-Nodes (11): CompileCapsuleOptions, MemoryContextCompiler, ADR-0006, computeRecencyScore(), EPISTEMIC_WEIGHTS, HybridMemoryRetrievalService, HybridRetrieveOptions, logger (+3 more)
+Cohesion: 0.11
+Nodes (17): CompileCapsuleOptions, MemoryContextCompiler, ADR-0006, computeRecencyScore(), EPISTEMIC_WEIGHTS, HybridMemoryRetrievalService, HybridRetrieveOptions, logger (+9 more)
 
-### Community 71 - "directory-grant-service.ts"
-Cohesion: 0.14
-Nodes (21): fsDefById, SOLARIS_FILESYSTEM_TOOLS, ResolvedGrantedTarget, SolarisDirectoryGrantRegistry, StoredDirectoryGrant, assertCleanRelativeSubpath(), containsBinaryBytes(), getLowerExtension() (+13 more)
-
-### Community 72 - "useAppStore"
+### Community 71 - "solaris.ts"
 Cohesion: 0.07
-Nodes (29): resolveApiBaseUrl(), useAppStore(), addChatAttachment(), applyToolStageReactions(), attachWebsiteUrl(), confirmToolExecution(), createCodePreview(), createConversation() (+21 more)
+Nodes (23): availabilitySummary, categoryTools, props, emit, PlanetSceneRuntime, Phase A — Shared Contracts & Persistence, Phase B — Backend Tool Library Domain & Electron IPC, Phase C — Solaris Three.js Engine & Vue Components (+15 more)
+
+### Community 72 - "sendChatMessage"
+Cohesion: 0.15
+Nodes (15): resolveApiBaseUrl(), applyToolStageReactions(), confirmToolExecution(), createCodePreview(), createConversation(), deleteConversation(), deriveLocalTitle(), executeCodeSnippet() (+7 more)
 
 ### Community 73 - "Desktop Build Scripts"
 Cohesion: 0.12
 Nodes (17): scripts, bench:memory, build, build:main, build:packages, build:preload, build:renderer, dev (+9 more)
 
 ### Community 75 - "Conversation Sidebar View"
-Cohesion: 0.09
-Nodes (23): moveChatModule(), reorderChatModuleTo(), activeLayoutBadge, applyPreset(), commitRename(), confirmDelete(), confirmingDeleteId, draggingModuleId (+15 more)
+Cohesion: 0.06
+Nodes (37): CHAT_LAYOUT_STORAGE_KEY, ChatLayoutPreferences, ChatModuleId, computeEffectiveModuleOrder(), DEFAULT_CHAT_LAYOUT_PREFS, DEFAULT_CHAT_MODULE_ORDER, moveChatModule(), normalizeModuleOrder() (+29 more)
 
 ### Community 76 - "SolarisEngine"
 Cohesion: 0.08
-Nodes (6): SolarisCameraController, SolarisEngine, tick(), 1. Component Tree, 2. State Boundary, Solaris — Component Specification
+Nodes (15): canvasRef, containerRef, emit, focusedPlanetSatellites, props, webglSupported, SolarisEngine, tick() (+7 more)
 
 ### Community 77 - "Desktop Glass Design System"
 Cohesion: 0.15
@@ -714,19 +728,19 @@ Nodes (15): dependencies, @vrm/platform-contracts@workspace:*, description, devD
 
 ### Community 79 - "agent-resource-mapper.ts"
 Cohesion: 0.06
-Nodes (67): adaptF08ToolToGalaxy(), adaptF13SolarisToolToGalaxy(), buildLiveAgentBundle(), buildSatellitesForPlanet(), mapBundleToStarSystem(), PlanetCategoryPreset, SATELLITE_PALETTE, StarSystemBlueprint (+59 more)
+Nodes (68): adaptF08ToolToGalaxy(), adaptF13SolarisToolToGalaxy(), buildLiveAgentBundle(), buildSatellitesForPlanet(), buildSolarisParameterRecord(), mapBundleToStarSystem(), mapSolarisCategoryToGalaxy(), PlanetCategoryPreset (+60 more)
 
 ### Community 80 - "AgentProfileInspector.vue"
 Cohesion: 0.11
 Nodes (18): cancelEdit(), confirmAction, draft, editing, emit, error, executeConfirmedLifecycle(), expanded (+10 more)
 
 ### Community 81 - "ToolWorkbenchOverlay.vue"
-Cohesion: 0.05
-Nodes (37): addTagItem(), emit, newTagInput, props, removeTagItem(), updateObjectProp(), activeTab, availabilityLabel (+29 more)
+Cohesion: 0.07
+Nodes (23): addTagItem(), emit, newTagInput, props, removeTagItem(), updateObjectProp(), outputEntries, props (+15 more)
 
 ### Community 82 - "System Requirements Specification (REQ-SRS-001)"
-Cohesion: 0.04
-Nodes (52): AI-EVAL: Offline AI Evaluation & Benchmarks, Deterministic Offline Evaluation Suites, AI Runtime & Neural Memory Graph Test Plan & Measured Performance Evaluation (QA-BENCHMARK-PLAN), Measured Neural Memory Graph Benchmark (659 Neurons, 2366 Synapses, 15.696ms avg retrieval), TypeScript Neural Memory Verification Suites (36 Vitest files), Python Standalone Pytest Suite (18 passing tests), Measured Python AI Sidecar Benchmark (1.752ms NDJSON roundtrip, 594.7 req/s, 99.36 MB RSS), Requirements Domain Index (REQ-INDEX) (+44 more)
+Cohesion: 0.07
+Nodes (32): 15-Stage Memory Lifecycle, FEAT-007-NEURAL-REQ: Neural Memory Graph Requirements (F-MEM-01..06), Transactional Index Outbox, MemoryCapsule Context Compiler, Neuron (Migration 004 Knowledge Unit), Synapse (Migration 004 Semantic Edge), P01 Completion Report — Product Scope & Neural Memory Graph Requirements (PLAN-P01-REPORT), Requirements Domain Index (REQ-INDEX) (+24 more)
 
 ### Community 83 - "yolo_engine.py"
 Cohesion: 0.09
@@ -737,28 +751,28 @@ Cohesion: 0.05
 Nodes (42): cameraActive, cameraError, classFilterInput, clearOverlay(), devices, drawDetections(), filteredModels, getReusedCaptureCanvas() (+34 more)
 
 ### Community 85 - "code-artifact-parser.ts"
-Cohesion: 0.16
-Nodes (16): clearArtifactParserCache(), countLines(), deriveArtifactTitle(), getArtifactParserCacheSize(), getCodeLanguageLabel(), getPreviewLanguage(), isRunnableCodeLanguage(), LANGUAGE_ALIASES (+8 more)
+Cohesion: 0.17
+Nodes (16): clearArtifactParserCache(), CodeArtifactBlock, countLines(), deriveArtifactTitle(), getArtifactParserCacheSize(), getCodeLanguageLabel(), getPreviewLanguage(), isRunnableCodeLanguage() (+8 more)
 
 ### Community 86 - "Architecture Decision Records (ADRs) Index"
-Cohesion: 0.05
-Nodes (50): PyO3 + Maturin Compute Acceleration Seam (ycw_runtime.compute), Versioned NDJSON v1.0 over stdin/stdout, Independent Python AI Runtime (services/ai-runtime/), ToolExecutor Authorization & Confirmation Gate, TypeScript Control Plane (apps/desktop/electron/server/), Two-Plane Desktop Runtime Architecture, Migration 004: Neural Memory Graph Tables, Single Authoritative SQLite WAL Store (vrm.db) (+42 more)
+Cohesion: 0.33
+Nodes (3): 410 Gone (MEM_DIRECT_CRUD_DISABLED) Freeze on Legacy Memory CRUD, 6-Area Read-Only Observatory (MemoryView.vue), Architecture Decision Records (ADRs) Index
 
 ### Community 87 - "Platform Contracts Manifest"
 Cohesion: 0.17
 Nodes (12): description, devDependencies, typescript@^5.7.3, typescript, main, name, scripts, build (+4 more)
 
 ### Community 88 - "ResourceSaverPanel.vue"
-Cohesion: 0.14
-Nodes (16): applyProfile(), currentConfig, draft, flashNotice(), handleSaveCustomBounds(), handleToggleEnabled(), handleUnloadLocalNow(), metricsSummary (+8 more)
+Cohesion: 0.15
+Nodes (15): applyProfile(), currentConfig, draft, flashNotice(), handleSaveCustomBounds(), handleToggleEnabled(), handleUnloadLocalNow(), metricsSummary (+7 more)
 
 ### Community 89 - "Companion Agents View"
 Cohesion: 0.17
 Nodes (8): activeAgent, defaultAgent, editForm, effectivePromptPreview, isEditing, saveNotice, showPromptPreview, store
 
-### Community 90 - "Avatar Stage Window HTML (stage.html)"
-Cohesion: 0.17
-Nodes (11): Manual Desktop Tests Checklist, Test Report Template, Workspace Window HTML Entry (index.html), Workspace Renderer Module Script (./workspace/main.ts), 3D VRM Canvas (#stage-canvas), Avatar Stage Renderer Module Script (./avatar-stage/stage-main.ts), Avatar Stage Window HTML (stage.html), Side-Mounted Kebab Trigger & Flyout Menu (#btn-stage-kebab, #stage-kebab-menu) (+3 more)
+### Community 90 - "galaxy-model.ts"
+Cohesion: 0.08
+Nodes (14): GalacticZone, GalaxyPlacement, Vec3Coords, GalaxyLighting, 1. Keplerian Orbital Simulation (`OrbitSystem.ts`), 2. Scene Graph & Decoupled Axial Spin (`StarSystemScene.ts`), 3. Instanced Asteroid Synchronization (`AsteroidBelt.ts`), 3D Rendering, Orbital Mechanics & Performance Optimization (+6 more)
 
 ### Community 91 - "Companion Domain Architecture"
 Cohesion: 0.20
@@ -766,51 +780,51 @@ Nodes (12): Anthropic Claude API Reference, Account & Authentication Service (au
 
 ### Community 92 - "Cross-Functional Traceability Matrix (REQ-TRACE-001)"
 Cohesion: 0.05
-Nodes (102): D-AI-001 Hybrid TypeScript-Python AI Runtime Architecture, Per-Task Cancellation (cancel_request -> 499 request_cancelled), D-AI-002 Node.js & Python NDJSON v1.0 Streaming & Tool Mediation, NDJSON v1.0 Bidirectional Streaming Protocol (16MB Pipe), D-AI-003 Provider SSE Delta Streaming & Error Normalization, mapProviderFailure Error Normalization (400/401/429/499/502/503/504), D-AI-004 Python Sidecar Process Lifecycle & Crash Recovery, LocalTSRuntimeGateway Fallback (+94 more)
+Nodes (82): D-AI-001 Hybrid TypeScript-Python AI Runtime Architecture, D-AI-003 Provider SSE Delta Streaming & Error Normalization, mapProviderFailure Error Normalization (400/401/429/499/502/503/504), D-AI-004 Python Sidecar Process Lifecycle & Crash Recovery, LocalTSRuntimeGateway Fallback, python-interpreter.ts (>= 3.11 Discovery & Cache), Python AI Runtime Diagrams Index (DIAG-AI-RUNTIME-INDEX), Default Seeded Companion Agent (Aiko, is_active = 1) (+74 more)
 
 ### Community 93 - "platform-contracts/src/index.ts"
 Cohesion: 0.04
-Nodes (72): ResolveMenubarDragResult, Window, desktopAPI, handleProvidersRoutes(), createWebFallbackAPI(), isRunningInElectron(), webFallbackAvatarConfig, webFallbackStageStatus (+64 more)
+Nodes (56): CreateMemoryInput, handleProvidersRoutes(), ConversationService, deriveConversationTitle(), estimateMemoriesChars(), estimateMessagesChars(), estimateTokensFromChars(), LocalUnloadTracker (+48 more)
 
 ### Community 94 - "DOC-TRACE-MASTER: Master Traceability Catalog"
-Cohesion: 0.03
-Nodes (94): D-DATA-001 SQLite Companion & Autonomous Memory Engine ERD (Migration 005), Historical Archive Index (ARCHIVE-INDEX), Local Data Architecture (DATA-ARCH), SQLite Tables Data Dictionary (DATA-DICT), SQLite Relational Schema Design (DATA-DESIGN), Data Architecture Domain Index (DATA-INDEX), Desktop Refresh Token & safeStorage session.enc Flow, Authentication & Account Integration (FEAT-001-AUTH) (+86 more)
+Cohesion: 0.04
+Nodes (80): D-DATA-001 SQLite Companion & Autonomous Memory Engine ERD (Migration 005), Local Data Architecture (DATA-ARCH), SQLite Tables Data Dictionary (DATA-DICT), SQLite Relational Schema Design (DATA-DESIGN), Data Architecture Domain Index (DATA-INDEX), 5-Job Modular CI Quality Pipeline, Development Lifecycle, GitHub Flow, Commit & Versioning Policy (ENG-GIT-GOV), 11-Step Vertical Slice Execution Protocol (+72 more)
 
 ### Community 95 - "07. Security Controls & Anti-Abuse Policy Matrix (SEC-IAM-07)"
 Cohesion: 0.11
 Nodes (19): 01. Business Requirements: Authentication & Account Management (SEC-IAM-01), IAM System Actors & Trust Boundaries (Guest, Registered User, Web Client, Desktop Client, Identity Service, Data Store, Email Provider), 02. SRS: Auth & Account Management (SEC-IAM-02), IAM Functional Requirements (FR-AUTH-001..007, FR-ACCT-001..005, FR-SECR-001), NIST SP 800-63B-4 & OWASP Guidelines, IAM Security Invariants (SEC-PWD-001..002, SEC-SESS-001..002, SEC-CSRF-001, SEC-ELEC-001..002, SEC-RATE-001), 03. User Flows & Use Cases (SEC-IAM-03), Auth & Account Use Cases UC-01..UC-09 (Register, Web Login, Desktop Auth/PKCE, Logout, Reset, Profile, Sessions, Vault, Delete) (+11 more)
 
 ### Community 96 - "engine/index.ts"
-Cohesion: 0.11
-Nodes (15): computeContentHash(), EnqueueTurnLearningInput, EphemeralLlmConfigResolver, logger, shouldAttemptEphemeralLlm(), classifyDocumentDomainKind(), extractDocumentAssetLocal(), extractStructuredDocumentClaims() (+7 more)
+Cohesion: 0.12
+Nodes (14): computeContentHash(), EnqueueTurnLearningInput, EphemeralLlmConfigResolver, logger, classifyDocumentDomainKind(), extractDocumentAssetLocal(), extractStructuredDocumentClaims(), FAV_ATTR_ALIASES (+6 more)
 
 ### Community 97 - "policy.repo.ts"
 Cohesion: 0.14
-Nodes (15): EffectiveMemoryPolicy, MemoryPolicyService, DEFAULT_GRAPH_PREFERENCES, mapAgentPolicyRow(), mapProfileRow(), MemoryPolicyRepository, normalizeGraphPreferences(), VALID_LABEL_DENSITIES (+7 more)
+Nodes (16): EffectiveMemoryPolicy, MemoryPolicyService, DEFAULT_GRAPH_PREFERENCES, mapAgentPolicyRow(), mapProfileRow(), MemoryPolicyRepository, normalizeGraphPreferences(), VALID_LABEL_DENSITIES (+8 more)
 
 ### Community 98 - "Neuron"
 Cohesion: 0.16
 Nodes (5): mapNeuronRow(), NeuronRepository, DeduplicationOutcome, MemoryLifecycleService, Neuron
 
-### Community 99 - "Guest Preview & Sample VRM"
-Cohesion: 0.39
-Nodes (6): calculateFileSha256(), ensureSampleVrm(), EnsureSampleVrmResult, getSampleVrmPath(), isValidSampleVrm(), SAMPLE_VRM_METADATA
+### Community 99 - "SolarisCameraController"
+Cohesion: 0.12
+Nodes (4): CameraRigSnapshot, OVERVIEW_DEFAULTS, PLANET_FOCUS_DEFAULTS, SolarisCameraController
 
 ### Community 100 - "GalaxyScene"
-Cohesion: 0.06
-Nodes (10): GalaxyBounds, GalaxyDefinition, GalaxyQualityLevel, GalaxyLighting, GalaxyScene, HyperspaceTunnel, LocalDeepSpace, 1. Optimization Techniques (+2 more)
+Cohesion: 0.07
+Nodes (12): computeGalacticPositionAtTime(), GalaxyDefinition, GalaxyScene, LocalDeepSpace, StarSystemScene, 1. Layered Module Boundaries, 2. Key Architectural Invariants, Agent Galaxy Architecture (+4 more)
 
 ### Community 101 - "services.ts"
-Cohesion: 0.19
-Nodes (20): clampUnitInterval(), extractTopicTags(), normalizeMemoryContent(), resolveSubjectSlot(), STOPWORDS, SubjectSlotResolution, summarizeNeuronContent(), tokenizeMemoryText() (+12 more)
+Cohesion: 0.16
+Nodes (22): extractTopicTags(), normalizeMemoryContent(), resolveSubjectSlot(), STOPWORDS, SubjectSlotResolution, summarizeNeuronContent(), tokenizeMemoryText(), VALID_EPISTEMIC_STATUSES (+14 more)
 
 ### Community 102 - "ADR-0003: Bifurcated Session and CSRF Defense Architecture"
 Cohesion: 0.29
 Nodes (6): Bifurcated Session Model (Web Cookie BFF vs Desktop safeStorage Hybrid Bearer), Desktop safeStorage Encrypted Refresh Token + In-Memory Access Token, OWASP ASVS Level 2 & Session Management Guidelines, RFC 10017, RFC 8252, Web HttpOnly Cookie + X-CSRF-Token Defense
 
 ### Community 103 - "Execution Test Plan & ID-Tagged Verification Matrix (QUAL-TEST-PLAN)"
-Cohesion: 0.18
-Nodes (11): Execution Test Plan & ID-Tagged Verification Matrix (QUAL-TEST-PLAN), Integration & End-to-End Test Registry (IT-CHAT, IT-PROV, IT-PY, IT-DB, E2E-COMP, E2E-UI), Mock & Fault-Injection Test Registry (MT-GEM, MT-LG, MT-PY, MT-OAI, MT-ANT), Security & Vulnerability Test Registry (SEC-XSS-01, SEC-SSRF-01, SEC-CSRF-01, SEC-KEY-01, SEC-TOOL-01), Unit Test Registry (UT-AI-CODEC, UT-AI-MEM, UT-CHAT, UT-LOG, UT-VRM), TM-08 Broken Object-Level Auth (BOLA / IDOR), 09. Quality Assurance & Security Test Plan (SEC-IAM-09), Electron Desktop Hardening Tests (TC-ELEC-01..03) (+3 more)
+Cohesion: 0.07
+Nodes (30): AI Evaluation Test Discipline (Prompt, Memory Ranking, Tools), Desktop Test Suite Taxonomy, E2E / Flow Test Discipline (Lifecycle & IPC Contracts), Integration Test Discipline (SQLite, ToolExecutor, Python Sidecar), Native Smoke & Performance Discipline (Electron Boot & Pytest Sidecar), Security Test Discipline (AES-256-GCM Vault & Electron CSP/Sandbox), Unit Test Discipline (VRM Math, Store Rollback, Contracts), Visual / UI Test Discipline (Vue Component States & Accessibility) (+22 more)
 
 ### Community 104 - "ToolsView.vue"
 Cohesion: 0.05
@@ -824,21 +838,21 @@ Nodes (10): compilerOptions, baseUrl, jsx, noEmit, paths, extends, include, @vrm
 Cohesion: 0.18
 Nodes (10): diagrams, domain, id, owner, path, status, title, type (+2 more)
 
-### Community 108 - "html-compiler.service.ts"
-Cohesion: 0.18
-Nodes (19): isThreeCdnUrl(), makeAssetKey(), collectModuleSpecifiers(), injectBeforeFirstScriptOrHead(), injectIntoHeadOrTop(), mergeOrInjectImportMap(), resolveAndRewriteHtmlAssets(), storeBytesInSession() (+11 more)
+### Community 108 - "menubar-notch.spec.ts"
+Cohesion: 0.12
+Nodes (7): Window, desktopAPI, WORK_AREA, DesktopAPI, IPC_CHANNELS, MenubarDragInput, WorkspaceWindowState
 
 ### Community 109 - "Synapse"
-Cohesion: 0.16
-Nodes (8): IngestMemoryResult, mapSynapseRow(), SynapseRepository, MemoryValidationService, SynapseService, UpsertNeuronResult, CreateSynapseInput, Synapse
+Cohesion: 0.15
+Nodes (8): GraphExpansionNode, IngestMemoryResult, mapSynapseRow(), SynapseRepository, SynapseService, UpsertNeuronResult, CreateSynapseInput, Synapse
 
 ### Community 110 - "AgentCreationWorkbench.vue"
 Cohesion: 0.11
 Nodes (13): activeGlobalRules, emit, form, handleCreateAgent(), hasConnectedProvider, providerChoices, ROLE_SUGGESTIONS, saving (+5 more)
 
 ### Community 111 - "ToolInspector.vue"
-Cohesion: 0.10
-Nodes (17): actionError, busy, canRunAuthorizedTest, confirmedExecution, effectiveConfirmationRequired, emit, expanded, handleUnassign() (+9 more)
+Cohesion: 0.09
+Nodes (19): actionError, busy, canRunAuthorizedTest, confirmedExecution, effectiveConfirmationRequired, emit, expanded, handleUnassign() (+11 more)
 
 ### Community 112 - "Repo Safety & Hooks"
 Cohesion: 0.22
@@ -849,8 +863,8 @@ Cohesion: 0.27
 Nodes (8): NDJSON v1.0 stdin/stdout Protocol, Python asyncio Sidecar (services/ai-runtime/), Hybrid AI Runtime and Protocol Boundaries Rule, TypeScript ToolExecutor and Permission Enforcement, IPC Sender/Schema Validation and Restrictive CSP, Cross-Process Contract Mirroring (TS, Pydantic, Schemas), SQLite Ownership, Schemas and Data Integrity Rule, TypeScript Control Plane SQLite WAL Ownership (vrm.db)
 
 ### Community 114 - "shared/src/index.ts"
-Cohesion: 0.11
-Nodes (17): DEFAULT_AVATAR_CONFIG, DEFAULT_MENUBAR_BOUNDS, DEFAULT_MODEL_PARAMETERS, DEFAULT_RESOURCE_SAVER_CONFIG, DEFAULT_WORKSPACE_BOUNDS, INITIAL_STAGE_STATUS, LOCAL_QWEN3_MODELS, MENUBAR_COLLAPSED_WIDTH (+9 more)
+Cohesion: 0.08
+Nodes (23): collectJsFiles(), __dirname, __filename, REPO_ROOT, APP_METADATA, DEFAULT_AVATAR_CONFIG, DEFAULT_MENUBAR_BOUNDS, DEFAULT_MODEL_PARAMETERS (+15 more)
 
 ### Community 115 - "Shared App Constants"
 Cohesion: 0.20
@@ -869,12 +883,12 @@ Cohesion: 0.20
 Nodes (11): NormalizedCodeLanguage, JS_BUILTINS, JS_KEYWORDS, pushToken(), PYTHON_BUILTINS, PYTHON_KEYWORDS, SyntaxToken, SyntaxTokenType (+3 more)
 
 ### Community 119 - "ForgotPasswordView.vue"
-Cohesion: 0.11
-Nodes (14): authEnv, email, formError, isKeyPasswordValid, isSubmitting, keyEmail, keyNewPassword, phoneNumber (+6 more)
+Cohesion: 0.07
+Nodes (23): executingToolId, expandedToolId, getToolArgs(), initArgsForTool(), store, toggleTestDrawer(), toolArgs, toolConfirmations (+15 more)
 
-### Community 120 - "Repository Restructuring & Engineering Governance Final Report (DISC-FINAL-REPORT)"
-Cohesion: 0.08
-Nodes (30): Host Auto-Discovery and CLI Compatibility Layout, Agent Skills Catalog (Five-Domain Taxonomy), AI Evaluation Test Discipline (Prompt, Memory Ranking, Tools), Desktop Test Suite Taxonomy, E2E / Flow Test Discipline (Lifecycle & IPC Contracts), Integration Test Discipline (SQLite, ToolExecutor, Python Sidecar), Native Smoke & Performance Discipline (Electron Boot & Pytest Sidecar), Security Test Discipline (AES-256-GCM Vault & Electron CSP/Sandbox) (+22 more)
+### Community 120 - "DOCS-HOME: YourCustomWaifu Engineering Documentation Hub"
+Cohesion: 0.09
+Nodes (28): Avatar Stage Window Renderer (Three.js + @pixiv/three-vrm, IdleEngine), YourCustomWaifu Desktop Architecture, Electron Main Lifecycle & Security Manager (validateIpcSender, contextIsolation, sandbox), Independent Window Lifecycle & Single Stage Guarantee, Workspace Window Renderer (Vue 3, app-core), ARCH-INDEX: Architecture Documentation Index, ARCH-TECH-DEBT: Architecture Technical Debt Pointer, Technical Debt Register (docs/discovery/technical-debt-register.md) (+20 more)
 
 ### Community 121 - "benchmark-neural-memory.mjs"
 Cohesion: 0.22
@@ -882,7 +896,7 @@ Nodes (3): main(), percentile(), summarizeMs()
 
 ### Community 122 - "GalaxyView.vue"
 Cohesion: 0.05
-Nodes (34): emit, filteredSystems, filterMode, GalaxyOverviewFilter, hasConfiguredWarning(), needsConfiguration(), props, searchQuery (+26 more)
+Nodes (26): resolveGalaxySelection(), activeFanTab, canvasCompRef, closeRadialPanel(), controls, environmentMode, galaxy, handleAgentCreated() (+18 more)
 
 ### Community 124 - "VRM Resource & Security Rules"
 Cohesion: 0.28
@@ -893,24 +907,24 @@ Cohesion: 0.25
 Nodes (10): AUDIO_EXTENSIONS, BLOCKED_CHAT_FILE_EXTENSIONS, classifyAttachmentKind(), IMAGE_EXTENSIONS, isBlockedChatAttachmentName(), processSelectedFile(), readAsBase64(), readAsText() (+2 more)
 
 ### Community 126 - "menubar-notch.spec.ts"
-Cohesion: 0.10
-Nodes (11): DisplayLike, ValidatedBounds, validateWindowBounds(), getGlassBrowserWindowOptions(), configureSessionSecurity(), CSP_HEADER, isIsolatedCodePreviewRequest(), isTrustedLocalAppOrigin() (+3 more)
+Cohesion: 0.17
+Nodes (10): DisplayLike, ValidatedBounds, validateWindowBounds(), getGlassBrowserWindowOptions(), configureSessionSecurity(), CSP_HEADER, isIsolatedCodePreviewRequest(), isTrustedLocalAppOrigin() (+2 more)
 
 ### Community 127 - "Node TypeScript Config"
-Cohesion: 0.40
-Nodes (4): compilerOptions, noEmit, extends, include
+Cohesion: 0.22
+Nodes (6): extends, include, compilerOptions, noEmit, extends, include
 
-### Community 128 - "chat-code-sandbox.spec.ts"
-Cohesion: 0.10
-Nodes (28): CHAT_LAYOUT_STORAGE_KEY, ChatLayoutPreferences, ChatModuleId, clampSandboxWidth(), clampSidebarWidth(), computeEffectiveModuleOrder(), DEFAULT_CHAT_LAYOUT_PREFS, DEFAULT_CHAT_MODULE_ORDER (+20 more)
+### Community 128 - "sanitizeChatLayoutPrefs"
+Cohesion: 0.23
+Nodes (14): clampSandboxWidth(), clampSidebarWidth(), loadChatLayoutPrefs(), sanitizeChatLayoutPrefs(), saveChatLayoutPrefs(), effectiveSandboxWidth, handleResizeMouseMove(), resetLayoutPrefs() (+6 more)
 
 ### Community 129 - "Component Deployment & Baseline"
 Cohesion: 0.25
 Nodes (6): DatabaseSync Persistence Schema Boundaries (vrm-auth.db), Baseline Feature Audit Matrix (F01-F12), Authority Boundaries: vrm.db, safeStorage (.enc), waifu-stage-config.json, Stateless Sidecar, Core vrm.db Tables (Auth, Secrets Vault, Companion, Memory, Chat), Model Manager Tables (Migration 009: user_model_configs, user_model_preferences, local_models), Neural Memory Graph Tables (memory_neurons, memory_synapses, memory_provenance, memory_embeddings)
 
-### Community 130 - "TombstoneRepository"
-Cohesion: 0.33
-Nodes (3): mapTombstoneRow(), TombstoneRepository, MemoryTombstoneDTO
+### Community 130 - "memory-integration.service.ts"
+Cohesion: 0.20
+Nodes (12): buildConciseClaimLabel(), buildSpatialGraphProjection(), clusterClaimsByContent(), DOMAIN_COLORS, extractClusterKeywords(), mergeClusterCentroids(), PARTITION_PALETTE, STOP_WORDS (+4 more)
 
 ### Community 131 - "Memory Learning & Auth Matrix"
 Cohesion: 0.22
@@ -936,9 +950,9 @@ Nodes (12): buildSectorPath(), emit, FAN_ITEMS, FanItemSpec, handleActionClick()
 Cohesion: 0.12
 Nodes (18): auditEvents, config, createSnapshot(), effective, emit, error, expanded, loadEffectiveState() (+10 more)
 
-### Community 137 - "stores/index.ts"
-Cohesion: 0.07
-Nodes (14): __dirname, __filename, locateAiRuntimeSrcDir(), probePythonVersion(), resolvePythonRuntimeSpec(), generateRealDetectionOnnx(), collectJsFiles(), __dirname (+6 more)
+### Community 137 - "model-usage.service.ts"
+Cohesion: 0.17
+Nodes (12): formatBucketLabel(), getWindowConfig(), PROVIDER_DISPLAY_NAMES, RecordUsageInput, ModelUsageDashboardSnapshot, ModelUsageStatus, ResourceSaverConfig, ResourceSaverMetrics (+4 more)
 
 ### Community 138 - "Electron Builder Windows Config"
 Cohesion: 0.25
@@ -956,29 +970,29 @@ Nodes (13): AgentRunner (LangGraph StateGraph), GeminiProviderAdapter (ChatGoogl
 Cohesion: 0.15
 Nodes (12): map_gemini_exception(), _sample_tools(), test_anthropic_streaming_text_and_tool_use(), run(), test_gemini_streaming_and_structured_tool_call(), run(), handler(), test_gemini_strips_default_from_tool_schema_and_distinguishes_400_from_401() (+4 more)
 
-### Community 142 - ".getSnapshot"
-Cohesion: 0.25
-Nodes (3): NeuronService, MemoryGraphSnapshot, MemoryRuntimeMetrics
+### Community 143 - "showNotice"
+Cohesion: 0.13
+Nodes (15): handleExportBackup(), handleFeedback(), handleForgetAll(), handleForgetSource(), handleHardForget(), handlePartitionChange(), handleRestoreBackup(), handleRestoreFromTrash() (+7 more)
 
-### Community 144 - "fetchVisionModels"
+### Community 144 - "guest-preview.spec.ts"
 Cohesion: 0.33
-Nodes (6): cancelVisionDownload(), deleteVisionModel(), downloadVisionModel(), fetchVisionModels(), importCustomVisionModel(), scheduleVisionDownloadPoll()
+Nodes (7): isGuestPreviewAllowed(), calculateFileSha256(), ensureSampleVrm(), EnsureSampleVrmResult, getSampleVrmPath(), isValidSampleVrm(), SAMPLE_VRM_METADATA
 
 ### Community 145 - "Contracts TypeScript Config"
 Cohesion: 0.25
 Nodes (7): compilerOptions, module, moduleResolution, outDir, rootDir, extends, include
 
 ### Community 146 - "Shared TypeScript Config"
-Cohesion: 0.22
+Cohesion: 0.25
 Nodes (7): compilerOptions, module, moduleResolution, outDir, rootDir, extends, include
 
 ### Community 147 - "pnpm Workspace Config"
 Cohesion: 0.25
 Nodes (7): allowBuilds, esbuild, overrides, builder-util-runtime, cross-spawn, tar, packages
 
-### Community 148 - "ADR-0017: Chat Code Sandbox Side Pane & Zero-Idle-RAM Execution Budget"
-Cohesion: 0.29
-Nodes (7): ADR-0017: Chat Code Sandbox Side Pane & Zero-Idle-RAM Execution Budget, Consequences, Context, Decision, Options considered, Status, Verification
+### Community 148 - "D-SYS-001: Desktop System Context"
+Cohesion: 0.33
+Nodes (8): Avatar Stage Window (Three.js + VRM), D-SYS-001: Desktop System Context, External AI Model Providers (Gemini / OpenAI / Anthropic), OS Credential Vault (DPAPI / Keychain / Secret Service), Python AI Runtime Sidecar (asyncio + NDJSON v1.0), TypeScript Control Plane (HTTP + IPC + SQLite + Vault), Workspace Window (Vue 3), Node.js TypeScript Backend with node:sqlite (DatabaseSync)
 
 ### Community 150 - "Spatial 3D Observatory UX"
 Cohesion: 0.38
@@ -988,13 +1002,13 @@ Nodes (7): Layer 2a: Left Flyout - Neural Detail (Statement, Evidence, Versions,
 Cohesion: 0.29
 Nodes (7): Active Session State (NominalSession, SlidingRenewal, TokenRotated), Session Expiration States (IdleExpired 24h/7d, AbsoluteExpired 30d/90d), Session Revocation & Replay Protection (RevokedByUser, RevokedGlobal, CompromisedRevocation), Self-Service Password Change (POST /api/v1/users/me/change-password, Argon2id Re-Auth, Other Session Revocation), Remote Session Revocation (DELETE /api/v1/users/me/sessions/:remoteSessionId, BOLA Ownership Check), Anti-Enumeration Reset Request (POST /api/v1/auth/forgot-password, 256-bit CSPRNG Token 15m TTL, Dummy Delay), Password Reset Execution (POST /api/v1/auth/reset-password, SHA256 Token Lookup, Single-Use, Global Session Revocation)
 
-### Community 152 - "StarSystemScene"
-Cohesion: 0.07
-Nodes (24): asteroidChanged(), AsteroidSyncDiff, diffAsteroidBeltItems(), AsteroidDefinition, AsteroidBelt, canUseCanvas2D(), createGlowSpriteTexture(), createPlanetSurfaceTexture() (+16 more)
+### Community 152 - "galaxy-simulation-sync.spec.ts"
+Cohesion: 0.06
+Nodes (45): cycleQualityLevel(), emit, hyperspacePercent, isGalaxyView, isLocalFocus, props, QUALITY_ORDER, qualityLabel (+37 more)
 
 ### Community 153 - "StarSystemScene"
-Cohesion: 0.03
-Nodes (41): computeDifferentialGalacticOmega(), computeGalacticPositionAtTime(), computeGalacticSpiralPosition(), StarSystemScene, 1. Keplerian Orbital Simulation (`OrbitSystem.ts`), 2. Scene Graph & Decoupled Axial Spin (`StarSystemScene.ts`), 3. Instanced Asteroid Synchronization (`AsteroidBelt.ts`), 3D Rendering, Orbital Mechanics & Performance Optimization (+33 more)
+Cohesion: 0.04
+Nodes (31): computeDifferentialGalacticOmega(), Agents & Lifecycle, Backend API Contracts, 2. Spatial Containment & Uniqueness Validators, 3. Ten Deterministic Demo Star Systems, Domain Model & Resource Mapping, Database Schema & Migration `014_agent_galaxy_production`, Schema Changes (+23 more)
 
 ### Community 154 - "fetchModelManagerState"
 Cohesion: 0.33
@@ -1012,21 +1026,25 @@ Nodes (14): ANSI, colorsEnabled(), formatCompactPayload(), formatPrettyLog(), fo
 Cohesion: 0.12
 Nodes (13): busy, confirmDelete, confirmScopeChange, draft, editing, emit, error, expanded (+5 more)
 
-### Community 158 - "ADR-0020: Solaris Standalone Tool Library Domain Separation"
-Cohesion: 0.33
-Nodes (5): ADR-0020: Solaris Standalone Tool Library Domain Separation, Consequences, Context, Options Considered, Verification
+### Community 158 - "10 Bounded Memory Domains (D1-D10) Modular Monolith"
+Cohesion: 0.20
+Nodes (10): D10 Read-Only Observatory & Admin Maintenance, D6 ChangeSetValidator (Sole Durable Write Gate), D7 Hybrid Retrieval & <memory_capsule> Compiler, D8 Governance, Forget & Tombstones, D9 Multi-Device Sync Outbox & Verified Restore, 10 Bounded Memory Domains (D1-D10) Modular Monolith, Dual-Phase Cloud Transition (Phase A Local Bridge -> Phase B Cloud Sync Gateway), 3-Tier SQLite Classification (Tier A Syncable, Tier B Sync Control, Tier C Local Cache) (+2 more)
 
 ### Community 159 - "solar-system-scene.ts"
-Cohesion: 0.11
-Nodes (22): SOLARIS_SYSTEM_CATEGORIES, emit, advancePhase(), computeEllipticalOrbitPosition(), computeSatelliteOrbitPosition(), sampleOrbitPathPoints(), sampleSatelliteOrbitPoints(), Vec3Like (+14 more)
+Cohesion: 0.23
+Nodes (13): advancePhase(), computeEllipticalOrbitPosition(), computeSatelliteOrbitPosition(), sampleOrbitPathPoints(), sampleSatelliteOrbitPoints(), Vec3Like, wrapPhase(), canUseCanvas2D() (+5 more)
 
 ### Community 160 - "PlanetInspector.vue"
-Cohesion: 0.17
-Nodes (8): actionError, busyToolId, categoryStats, emit, props, selectedToolToAssign, store, unassignedCategoryTools
+Cohesion: 0.19
+Nodes (13): actionError, busyToolId, categoryStats, emit, handleAssignExisting(), handleToggleTool(), handleUnassignTool(), isSolarisToolId() (+5 more)
 
 ### Community 161 - "ModelUsageDashboard.vue"
-Cohesion: 0.06
-Nodes (26): BAR_PAD, barBuckets, barRects, dashboard, detailTab, emptySnapshot, filteredModels, filteredRequests (+18 more)
+Cohesion: 0.07
+Nodes (25): BAR_PAD, barBuckets, barRects, dashboard, detailTab, emptySnapshot, filteredModels, filteredRequests (+17 more)
+
+### Community 162 - "ADR-0016: Multimodal Document Ingestion, Capability-Grant Boundary & Dual Tombstones"
+Cohesion: 0.22
+Nodes (8): Conversational Forget Guard (provenance === user_direct), Zero-Plaintext HMAC-Signed memory_tombstones, Three-Tier Forget Governance (Hide, 30-Day Soft Forget, 12-Target Hard Forget), Admin Maintenance Isolation (POST /api/v1/admin/memory/reconcile), Verified Restore (POST /api/v1/memory/restore with SHA-256/HMAC + Tombstone Filtering), Dual-Tombstone Governance (memory_tombstones vs memory_source_tombstones), Main-Process Capability Grant Boundary (IngestGrantRegistry), Migration 006: Source -> Chunk -> Evidence -> Claim Lineage
 
 ### Community 163 - "Vue Testing & Playwright Skills"
 Cohesion: 0.33
@@ -1037,27 +1055,27 @@ Cohesion: 0.40
 Nodes (5): Zero-Port NDJSON v1.0 Protocol (stdin/stdout), schemas/ai-runtime/protocol-envelope.schema.json, Python AI Sidecar Runtime Skill, ToolExecutor Confirmation Gate (tool_call_request), Windows Pipe Safety (os.read vs BufferedReader)
 
 ### Community 165 - "Node Compiler Options"
-Cohesion: 0.22
-Nodes (8): compilerOptions, module, moduleResolution, outDir, rootDir, types, extends, include
+Cohesion: 0.33
+Nodes (6): compilerOptions, module, moduleResolution, outDir, rootDir, types
 
 ### Community 166 - "code-sandbox.service.ts"
-Cohesion: 0.08
-Nodes (30): buildSanitizedPythonEnv(), CodeSandboxServiceOptions, CompileSession, DEFAULT_PIP_INSTALL_TIMEOUT_MS, DEFAULT_PYTHON_TIMEOUT_MS, DEFAULT_SESSION_IDLE_TTL_MS, DEFAULT_SESSION_SWEEP_INTERVAL_MS, defaultPythonPackageInstaller() (+22 more)
+Cohesion: 0.07
+Nodes (34): PREVIEW_LANGUAGES, extractMissingModuleFromStderr(), extractStaticPythonImports(), inspectPythonDependencies(), normalizePyPiPackageName(), parsePythonRequirementDirectives(), validatePipPackageSpec(), buildSanitizedPythonEnv() (+26 more)
 
-### Community 167 - "YourCustomWaifu Desktop Architecture"
-Cohesion: 0.60
-Nodes (5): Avatar Stage Window Renderer (Three.js + @pixiv/three-vrm, IdleEngine), YourCustomWaifu Desktop Architecture, Electron Main Lifecycle & Security Manager (validateIpcSender, contextIsolation, sandbox), Independent Window Lifecycle & Single Stage Guarantee, Workspace Window Renderer (Vue 3, app-core)
+### Community 167 - "Independent Python AI Runtime (services/ai-runtime/)"
+Cohesion: 0.28
+Nodes (9): PyO3 + Maturin Compute Acceleration Seam (ycw_runtime.compute), Versioned NDJSON v1.0 over stdin/stdout, Independent Python AI Runtime (services/ai-runtime/), ToolExecutor Authorization & Confirmation Gate, TypeScript Control Plane (apps/desktop/electron/server/), Two-Plane Desktop Runtime Architecture, NDJSON 1.0 memory_ingest_request / memory_ingest_result (document_ingestion_v1), Mid-Turn Tool Calling State Flow (ToolBridge <-> ToolExecutor) (+1 more)
 
 ### Community 168 - "Runtime Process Teardown"
 Cohesion: 0.33
 Nodes (6): Node / Electron Main + TypeScript Control Plane, Electron Renderers (Workspace Panel & Menubar, Avatar Stage), Python >= 3.11 Interpreter Resolution & LocalTSRuntimeGateway Fallback, NDJSON v1.0 stdin/stdout Sidecar Protocol, Process Teardown (will-quit -> managed.dispose() & closeDatabase()), Python AI Sidecar (services/ai-runtime asyncio)
 
 ### Community 169 - "code-sandbox-packages.ts"
-Cohesion: 0.13
-Nodes (25): extractMissingModuleFromStderr(), extractStaticPythonImports(), IMPORT_TO_PYPI_MAP, PYTHON_INSPECT_SCRIPT, PYTHON_STDLIB_FALLBACK, PythonDependencyInspection, assertPublicHostnameResolution(), defaultSafeExternalFetch() (+17 more)
+Cohesion: 0.11
+Nodes (40): IMPORT_TO_PYPI_MAP, PYTHON_INSPECT_SCRIPT, PYTHON_STDLIB_FALLBACK, PythonDependencyInspection, assertPublicHostnameResolution(), defaultSafeExternalFetch(), __dirname, ExternalAssetFetcher (+32 more)
 
 ### Community 170 - "D-COM-005-chat-code-sandbox.md"
-Cohesion: 0.40
+Cohesion: 0.50
 Nodes (4): Chat Code Artifact Side Pane & Isolated Compilation, Components, Diagram, Purpose
 
 ### Community 171 - "Stage Avatar Verified Capture"
@@ -1097,28 +1115,28 @@ Cohesion: 0.60
 Nodes (4): App_Launching State (Init Main, Load Persisted Bounds, Start Embedded Server, Create Dual Windows), App_Quitting State (Save Bounds, Stop Embedded Server, Destroy Windows), Stage_State (Stage_Visible / Stage_Hidden / Stage_ClickThrough via Tray or Ctrl+Shift+A), Workspace_State (Workspace_Visible / Workspace_Hidden via Tray or Ctrl+Shift+W)
 
 ### Community 180 - "CodeSandboxService"
-Cohesion: 0.14
-Nodes (12): handleCodeSandboxRoutes(), inspectPythonDependencies(), normalizePyPiPackageName(), parsePythonRequirementDirectives(), validatePipPackageSpec(), CodeSandboxService, computeDirectoryBytes(), probeSimplePython() (+4 more)
+Cohesion: 0.18
+Nodes (7): handleCodeSandboxRoutes(), handlePublicCodePreviewRoute(), CodeSandboxService, computeDirectoryBytes(), buildSandboxedHtmlDocument(), CodeCompileSessionDTO, CodePreviewCreateResponse
 
 ### Community 181 - "vision-model-manager.service.ts"
 Cohesion: 0.08
-Nodes (24): UserEvalSessionState, DesktopVisionAPI, VisionBBox, VisionClassDistributionItem, VisionDashboardSnapshot, VisionDetectionItem, VisionEvalSummary, VisionEvalTimePoint (+16 more)
+Nodes (25): UserEvalSessionState, DesktopVisionAPI, VisionBBox, VisionClassDistributionItem, VisionDashboardSnapshot, VisionDetectionItem, VisionEvalSummary, VisionEvalTimePoint (+17 more)
 
 ### Community 182 - "LocalModelResourceDashboard.vue"
 Cohesion: 0.08
 Nodes (18): chartPoints, gpuPolyline, hoveredSample, hoveredSampleIdx, liveAutoRefresh, PAD, props, ramAreaPath (+10 more)
 
 ### Community 183 - "VisionModelManagerService"
-Cohesion: 0.27
-Nodes (4): VisionModelError, VisionModelManagerService, VisionModelCatalogItem, VisionModelConfigEntry
+Cohesion: 0.11
+Nodes (12): inFlightInferenceByUser, logger, VALID_TASKS, ActiveVisionDownloadState, logger, VisionModelError, VisionModelFetcher, VisionModelManagerService (+4 more)
 
 ### Community 184 - "Identity & Auth Backend Service (Argon2id + CSRF + Rate Limiting)"
 Cohesion: 0.40
 Nodes (5): Cloud Key Management Service (KMS / HSM), Identity & Auth Backend Service (Argon2id + CSRF + Rate Limiting), PostgreSQL Relational DB, Redis Distributed Store, Edge Reverse Proxy / WAF (TLS 1.3)
 
-### Community 185 - "sanitizeVisionModelParameters"
-Cohesion: 0.50
-Nodes (3): sanitizeVisionModelParameters(), clamp(), clampInt()
+### Community 185 - "ModelUsageService"
+Cohesion: 0.39
+Nodes (3): clampNonNegInt(), ModelUsageService, ModelUsageRecord
 
 ### Community 186 - "download-sample-vrm.cjs"
 Cohesion: 0.22
@@ -1129,8 +1147,8 @@ Cohesion: 0.11
 Nodes (16): D-AI-006: Agent Vision Real-Time YOLO ONNX Pipeline, ADR-0018: Agent Vision (YOLO Detection, Segmentation, Pose) & Single-Residency ONNX Memory Budget, Consequences, Context, Decision, Options Considered, Status, Verification (+8 more)
 
 ### Community 189 - "resource-import-parser.ts"
-Cohesion: 0.16
-Nodes (18): handleRuleFileImport(), handleSkillFileImport(), handleSkillFolderSelected(), FolderSkillFileInput, isPluginManifestPath(), NON_SKILL_DOC_BASENAMES, ParsedFolderSkillEntry, ParsedRuleImport (+10 more)
+Cohesion: 0.13
+Nodes (20): handleRuleFileImport(), handleSkillFileImport(), handleSkillFolderSelected(), FolderSkillFileInput, isPluginManifestPath(), NON_SKILL_DOC_BASENAMES, ParsedFolderSkillEntry, ParsedRuleImport (+12 more)
 
 ### Community 190 - "Stage Blink-Closed Capture"
 Cohesion: 0.67
@@ -1141,11 +1159,11 @@ Cohesion: 0.83
 Nodes (4): Isolated Stage Viewport Render on Solid Dark Navy Background (No UI Controls or Window Chrome), apps/stage-model1-sampleB.png (VRM Avatar Stage Model 1 Sample B), VRM Avatar Neutral Standing A-Pose with Calm Expression and Golden Star Eyes, 3D VRM Anime Avatar (Dark Purple Hair with Cyan Streaks, Varsity Jacket, Black Glitch Crop Top, Pink Pleated Skirt)
 
 ### Community 192 - "AndromedaGalaxy"
-Cohesion: 0.09
-Nodes (23): computeLogarithmicSpiralAngleForRadius(), AndromedaGalaxy, gaussianSigned(), GalaxyDensityProfile, 1. Kiến trúc phân tách môi trường & Thành phần thay đổi, 2. Hyperspace Travel & Return State Machines ([HyperspaceController.ts](../../../apps/desktop/src/workspace/galaxy/engine/HyperspaceController.ts)), 3. Camera Flight, Directional Star Streaks & Coordinate Rebasing, 4. Galaxy Density Upgrade & Scoped UI ([AndromedaGalaxy.ts](../../../apps/desktop/src/workspace/galaxy/engine/AndromedaGalaxy.ts), [GalaxyHUD.vue](../../../apps/desktop/src/workspace/components/galaxy/GalaxyHUD.vue)) (+15 more)
+Cohesion: 0.08
+Nodes (19): computeLogarithmicSpiralAngleForRadius(), AndromedaGalaxy, gaussianSigned(), GalaxyDensityProfile, 1. Kiến trúc phân tách môi trường & Thành phần thay đổi, 2. Hyperspace Travel & Return State Machines ([HyperspaceController.ts](../../../apps/desktop/src/workspace/galaxy/engine/HyperspaceController.ts)), 3. Camera Flight, Directional Star Streaks & Coordinate Rebasing, 4. Galaxy Density Upgrade & Scoped UI ([AndromedaGalaxy.ts](../../../apps/desktop/src/workspace/galaxy/engine/AndromedaGalaxy.ts), [GalaxyHUD.vue](../../../apps/desktop/src/workspace/components/galaxy/GalaxyHUD.vue)) (+11 more)
 
 ### Community 193 - "VisionEvaluationDashboard.vue"
-Cohesion: 0.13
+Cohesion: 0.12
 Nodes (12): dashboard, emptySnapshot, fpsPolyline, hoveredIndex, hoveredPoint, latencyPolyline, resetting, s (+4 more)
 
 ### Community 194 - "Desktop Trust Boundaries"
@@ -1153,8 +1171,8 @@ Cohesion: 0.50
 Nodes (4): Trust Boundary 1: Sandboxed Renderers (Workspace Vue UI & Avatar Stage, No Node), Trust Boundary 2: Trusted Host & Control Plane (IPC Validator, Loopback Server, AES-256-GCM Vault, ToolExecutor), Trust Boundary 3: Isolated Python Compute Sidecar (ycw_runtime, NDJSON v1.0, No SQLite/FS Tools), Trust Boundary 4: External LLM APIs (TLS + Header Key Only)
 
 ### Community 195 - "F13-solaris-tool-library/SPEC.md"
-Cohesion: 0.15
-Nodes (7): Solaris — Acceptance Criteria, Solaris — Accessibility Specification, Solaris — Business Rules, Solaris — Manual Desktop Verification Checklist, 1. Optimization Architecture, 2. Verification Criteria, Solaris — Performance Test Plan
+Cohesion: 0.17
+Nodes (6): Solaris — Acceptance Criteria, Solaris — Accessibility Specification, Solaris — Manual Desktop Verification Checklist, 1. Art Direction, 2. Theme Compatibility (Light & Dark), Solaris — Visual Design Specification
 
 ### Community 196 - "Electron Security Reset Decisions"
 Cohesion: 0.50
@@ -1164,9 +1182,9 @@ Nodes (3): Hardened Electron Security (CSP, validateIpcSender, contextIsolation,
 Cohesion: 0.67
 Nodes (4): flushMenubarDrag(), handleDragMove(), startMenubarDrag(), stopMenubarDrag()
 
-### Community 198 - "WindowResizeHandles.vue"
-Cohesion: 0.39
-Nodes (7): flushBounds(), handlePointerMove(), props, ResizeDir, startBounds, startResize(), stopResize()
+### Community 198 - "emit"
+Cohesion: 0.25
+Nodes (8): closeRuleDetail(), closeSkillDetail(), closeToolDetail(), emit, openPluginBrowser(), openRuleDetail(), openSkillDetail(), openToolDetail()
 
 ### Community 199 - "Hard Forget Purge Coordinator"
 Cohesion: 0.50
@@ -1188,13 +1206,13 @@ Nodes (4): FR-MEM-06 Tri-Axis Epistemic Classification, Tri-Axis Epistemic Class
 Cohesion: 0.50
 Nodes (3): Table: memory_tombstones, forgetSourceDocument & Dual-Tombstone Separation (memory_tombstones vs memory_source_tombstones), Source Document -> Document Chunk -> Memory Evidence -> Memory Claim Model
 
-### Community 204 - "memory-observatory.routes.ts"
+### Community 204 - "autonomous-memory.ts"
 Cohesion: 0.10
-Nodes (25): GrantedFileReadResult, GrantedFileSnapshot, buildConciseClaimLabel(), buildSpatialGraphProjection(), clusterClaimsByContent(), DOMAIN_COLORS, extractClusterKeywords(), mergeClusterCentroids() (+17 more)
+Nodes (23): GrantedFileReadResult, GrantedFileSnapshot, constantTimeTokenMatch(), handleMemoryObservatoryRoutes(), logger, VALID_LABEL_DENSITY, VALID_LIFECYCLE, VALID_PARTITION_MODES (+15 more)
 
-### Community 205 - "AgentToolsLegacyView.vue"
-Cohesion: 0.22
-Nodes (9): executingToolId, expandedToolId, getToolArgs(), initArgsForTool(), store, toggleTestDrawer(), toolArgs, toolConfirmations (+1 more)
+### Community 205 - "ADR-0006: Conversational Memory Extraction, Provider-Independent MemoryCapsule, and Prompt-Injection Boundary"
+Cohesion: 0.29
+Nodes (6): Conflict & Supersede Strategy (supersedes vs contradicts synapses), Epistemic Status Invariant (user_stated, confirmed, inferred, candidate), Sandboxed MemoryCapsule Compiler (<memory_capsule trust="untrusted_data">), Two-Tier Memory Extraction (MemoryIngestionService + Python MemoryExtractor), Normalized memory_topics -> memory_claims -> memory_evidence Schema, Tri-Axis Epistemic Model (provenance_source, trust_state, lifecycle_state)
 
 ### Community 206 - "FEAT-010-WINDOW-LIFECYCLE: Desktop Window Lifecycle Specification"
 Cohesion: 0.40
@@ -1233,8 +1251,8 @@ Cohesion: 0.22
 Nodes (6): Solaris Adaptive Motion State Machine, Solaris Three.js Resource Lifecycle, 1. Single Render Loop Ownership, 2. Adaptive Motion Profiles, 3. Suspend, Resume & Disposal, Solaris — Animation & Resource Lifecycle Specification
 
 ### Community 222 - "GalaxyEnvironment"
-Cohesion: 0.23
-Nodes (8): canUseCanvas2D(), createNebulaTexture(), createSoftStarTexture(), GalaxyEnvironment, seededRandom(), 1. Repository & Git Baseline Audit, 4. Target Andromeda Architecture & Performance Guardrails, P00 – Repository Discovery & Andromeda Galaxy Upgrade Audit
+Cohesion: 0.21
+Nodes (9): canUseCanvas2D(), createNebulaTexture(), createSoftStarTexture(), GalaxyEnvironment, seededRandom(), 1. Repository & Git Baseline Audit, 3. Reusable Components & Preservation Rules, 4. Target Andromeda Architecture & Performance Guardrails (+1 more)
 
 ### Community 223 - "Python Sidecar Runtime Diagnostics"
 Cohesion: 0.67
@@ -1245,16 +1263,20 @@ Cohesion: 0.67
 Nodes (3): Chat Multimodal Attachment Convergence (chat.routes.ts -> DocumentIngestionService), Multimodal Provider Capability Matrix (Gemini, OpenAI, Anthropic, Offline), PythonAstDistiller (stdlib ast + tokenize)
 
 ### Community 225 - "SYSTEM-ARCHITECTURE.md"
-Cohesion: 0.22
-Nodes (5): Solaris Component Architecture, Solaris 3D Solar System Scene Graph, Solaris Tool Workbench Overlay Interaction, 2. Preservation of Existing Subsystems, Solaris — System Architecture
+Cohesion: 0.29
+Nodes (3): Solaris Component Architecture, Solaris 3D Solar System Scene Graph, Solaris Tool Workbench Overlay Interaction
+
+### Community 231 - "WebAssetDiskCache"
+Cohesion: 0.33
+Nodes (4): makeAssetKey(), WebAssetDiskCache, resolveExternalOrLocalModule(), storeBytesInSession()
 
 ### Community 242 - "detectMissingLocalImports"
-Cohesion: 0.43
-Nodes (5): CodeMissingLocalImportKind, buildSuggestion(), detectMissingLocalImports(), record(), isLocalRelativePath()
+Cohesion: 0.27
+Nodes (8): ResolveHtmlAssetsResult, CodeMissingLocalImport, CodeMissingLocalImportKind, CodePackageInfo, buildSuggestion(), detectMissingLocalImports(), record(), isLocalRelativePath()
 
 ### Community 250 - "applyThemeToDocument"
-Cohesion: 0.28
-Nodes (9): applyGlassBackdropModeToDocument(), applyThemeToDocument(), detectWorkspaceWindowMode(), resolveEffectiveTheme(), applyRemoteWorkspaceState(), initTheme(), initWorkspaceSync(), toggleTheme() (+1 more)
+Cohesion: 0.32
+Nodes (8): applyGlassBackdropModeToDocument(), applyThemeToDocument(), resolveEffectiveTheme(), applyRemoteWorkspaceState(), initTheme(), initWorkspaceSync(), toggleTheme(), updateSettings()
 
 ### Community 251 - "SolarisSearch.vue"
 Cohesion: 0.25
@@ -1264,9 +1286,9 @@ Nodes (8): activeIndex, categoryMap, emit, handleKeydown(), inputRef, props, que
 Cohesion: 0.29
 Nodes (5): Solaris Filesystem Security Boundary, 1. Electron Process & IPC Boundary, 2. Filesystem Tool Authorization & Containment (`DirectoryGrantService` + `FileAccessPolicy`), 3. System Tool Safety, Solaris — Security Specification
 
-### Community 254 - "PlanetInformation.vue"
-Cohesion: 0.50
-Nodes (3): availabilitySummary, categoryTools, props
+### Community 254 - "MemorySourceRepository"
+Cohesion: 0.21
+Nodes (5): MemorySourceRepository, NeuronService, MemoryBackupPayload, MemoryProvenance, NeuronDetailView
 
 ### Community 272 - "D-AI-005 Model Manager Hardware Evaluation & Local Qwen3 Fallback"
 Cohesion: 0.67
@@ -1298,7 +1320,7 @@ Nodes (3): Solaris Tool Catalog Domain Model, Entities, Solaris — Domain Model
 
 ### Community 291 - "FEAT-007: Autonomous Companion Memory Engine & Observatory"
 Cohesion: 0.04
-Nodes (67): ContextComposerService & compose_system_prompt, MemoryRetriever (maxChars Prompt Budget), 7-Layer Deterministic Prompt Stack (Persona -> Instructions -> Rules -> Skills -> Memories -> Tools -> History), Companion Core Tables (users, agents, conversations, messages), memory_claims & memory_topics Graph Entities, memory_claims_fts (FTS5 Virtual Table), Local SQLite Database (vrm.db WAL Single-Writer), D-DATA-002 Autonomous Memory Retrieval & Context Composition Data Flow (+59 more)
+Nodes (57): ContextComposerService & compose_system_prompt, MemoryRetriever (maxChars Prompt Budget), 7-Layer Deterministic Prompt Stack (Persona -> Instructions -> Rules -> Skills -> Memories -> Tools -> History), Companion Core Tables (users, agents, conversations, messages), memory_claims & memory_topics Graph Entities, memory_claims_fts (FTS5 Virtual Table), Local SQLite Database (vrm.db WAL Single-Writer), D-DATA-002 Autonomous Memory Retrieval & Context Composition Data Flow (+49 more)
 
 ### Community 300 - "migration-005.ts"
 Cohesion: 0.21
@@ -1312,41 +1334,85 @@ Nodes (4): 1. Unit Tests (`apps/desktop/tests/`), 2. Vue Component Tests (`solar
 Cohesion: 0.40
 Nodes (4): 1. Spatial Layer Hierarchy, 2. State Transitions & Choreography, 3. Loading, Empty, Error & Non-WebGL Fallback States, Solaris — UX & Interaction Specification
 
-### Community 305 - "Solaris — Visual Design Specification"
-Cohesion: 0.50
-Nodes (3): 1. Art Direction, 2. Theme Compatibility (Light & Dark), Solaris — Visual Design Specification
+### Community 304 - "Neural Memory Graph System & Data Architecture (ARCH-NEURAL-MEMORY)"
+Cohesion: 0.29
+Nodes (7): Migration 004: Neural Memory Graph Tables, Single Authoritative SQLite WAL Store (vrm.db), Control Plane HTTP Endpoints (/api/v1/memory-graph/*), Memory Read Path (D-MEM-002): Hybrid Lexical + Semantic + Graph BFS Scoring, Memory Write Path (D-MEM-001): Extraction -> Deduplication -> Conflict/Supersede -> Outbox, Migration 004 Schema (memory_neurons, memory_synapses, memory_provenance, memory_neuron_versions, memory_embeddings, memory_index_outbox), Neural Memory Graph System & Data Architecture (ARCH-NEURAL-MEMORY)
+
+### Community 305 - "Multi-Runtime Test Strategy (QUAL-TEST-STRAT)"
+Cohesion: 0.40
+Nodes (5): Desktop Runtime Smoke (electron-smoke.cjs & guest-smoke.cjs), Multi-Runtime Test Strategy (QUAL-TEST-STRAT), Integration & E2E Control Plane & Sidecar Tests, Python Runtime Tests (services/ai-runtime/tests/), Unit & Contract Tests (apps/desktop/tests/)
 
 ### Community 307 - "AvatarSettingsView.vue"
 Cohesion: 0.13
 Nodes (8): currentOrientationMode, detectedVrmVersionBadge, isAlwaysOnTop, isAnimationPaused, isClickThrough, isStageVisible, modelStatus, store
 
-### Community 315 - "AI-MEMORY: Hybrid Memory Retrieval & Context Compression"
+### Community 308 - "GalaxyNavigation.vue"
+Cohesion: 0.28
+Nodes (8): emit, filteredSystems, filterMode, GalaxyOverviewFilter, hasConfiguredWarning(), needsConfiguration(), props, searchQuery
+
+### Community 309 - "fetchObservatoryGraph"
+Cohesion: 0.38
+Nodes (7): fetchClaimDetail(), fetchMemoryTopics(), fetchObservatoryGraph(), submitClaimFeedback(), updateClaimVisibility(), updateGlobalMemoryPolicy(), updateMemoryGraphPreferences()
+
+### Community 310 - "P00 – Repository Discovery & Baseline Analysis"
+Cohesion: 0.29
+Nodes (6): 1. Repository & Stack Baseline, 2. Analysis of Existing Features to Unify, 3. Current Data Relationships, 4. Reusable 3D Components & Gaps vs. Agent Galaxy, 6. Target Architecture, P00 – Repository Discovery & Baseline Analysis
+
+### Community 311 - "Solaris — Repository & Codebase Audit (`FEAT-013-AUDIT`)"
 Cohesion: 0.33
-Nodes (5): AI-MEMORY: Hybrid Memory Retrieval & Context Compression, HybridMemoryRetrievalService (Lexical + 128-d Cosine + 2-hop Graph), MemoryCapsule (Provider-Independent Untrusted Data Wrapper), MemoryContextCompiler, MemoryIngestionService & MemoryExtractor
+Nodes (5): 4. Existing Three.js Rendering Patterns, 6. Existing Electron Security Boundaries, 8. Architectural Conflicts & Technical Debt, 9. Risks Introduced by Solaris, Solaris — Repository & Codebase Audit (`FEAT-013-AUDIT`)
+
+### Community 312 - "FEAT-010-VRM-STAGE: Avatar Stage & VRM Rendering Architecture"
+Cohesion: 0.50
+Nodes (4): FEAT-010-VRM-STAGE: Avatar Stage & VRM Rendering Architecture, Procedural Holographic Mannequin Fallback, Idle Motion Engine (Breathing, Head Sway, Blinking), Three.js Transparent WebGLRenderer & Lighting
+
+### Community 313 - "Solaris — Performance Test Plan"
+Cohesion: 0.50
+Nodes (3): 1. Optimization Architecture, 2. Verification Criteria, Solaris — Performance Test Plan
+
+### Community 314 - "closeFlyout"
+Cohesion: 1.00
+Nodes (3): closeFlyout(), exitFocusMode(), handleGlobalKeydown()
+
+### Community 315 - "TypeScript <-> Python NDJSON Protocol (v1.0)"
+Cohesion: 0.05
+Nodes (45): Per-Task Cancellation (cancel_request -> 499 request_cancelled), D-AI-002 Node.js & Python NDJSON v1.0 Streaming & Tool Mediation, NDJSON v1.0 Bidirectional Streaming Protocol (16MB Pipe), D-SEC-001: Desktop Security Trust Boundaries, D-SEC-003: Tool Authorization & User Confirmation Sequence, AI-EVAL: Offline AI Evaluation & Benchmarks, Deterministic Offline Evaluation Suites, AI-MEMORY: Hybrid Memory Retrieval & Context Compression (+37 more)
+
+### Community 316 - "Solaris — Component Specification"
+Cohesion: 0.50
+Nodes (3): 1. Component Tree, 2. State Boundary, Solaris — Component Specification
 
 ### Community 317 - "ADR-0019: Removal of Model Quota/Token Limits and Introduction of Resource Saver Mode"
 Cohesion: 0.40
 Nodes (5): ADR-0019: Removal of Model Quota/Token Limits and Introduction of Resource Saver Mode, Consequences, Context, Status, Verification
 
+### Community 318 - "executeTool"
+Cohesion: 0.67
+Nodes (3): executeTool(), toggleTool(), 2. Current Tools Page & User Journey
+
+### Community 319 - "Attribution (learned_by_agent_id) vs Visibility Scope (user_global | agent_scoped | project_scoped | user_private)"
+Cohesion: 0.67
+Nodes (3): Attribution (learned_by_agent_id) vs Visibility Scope (user_global | agent_scoped | project_scoped | user_private), Migration 005, ONE USER = ONE MEMORY GRAPH (user_id ownership)
+
 ## Knowledge Gaps
-- **404 isolated node(s):** `ADR-0006`, `ADR-0005`, `ADR-0006`, `ycw-ai-runtime`, `REF-06: RFC 6749 The OAuth 2.0 Authorization Framework` (+399 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2387 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **80 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **406 isolated node(s):** `ADR-0020`, `ADR-0006`, `ADR-0020`, `ADR-0006`, `ADR-0005` (+401 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2401 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **81 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `DOC-TRACE-MASTER: Master Traceability Catalog` connect `DOC-TRACE-MASTER: Master Traceability Catalog` to `FEAT-007: Autonomous Companion Memory Engine & Observatory`, `YourCustomWaifu Desktop Architecture`, `Execution Test Plan & ID-Tagged Verification Matrix (QUAL-TEST-PLAN)`, `D-COM-005-chat-code-sandbox.md`, `D-SYS-001: Desktop System Context`, `Desktop Glass Design System`, `FEAT-010-WINDOW-LIFECYCLE: Desktop Window Lifecycle Specification`, `D-AI-005 Model Manager Hardware Evaluation & Local Qwen3 Fallback`, `IAM Threat Model`, `System Requirements Specification (REQ-SRS-001)`, `Repository Restructuring & Engineering Governance Final Report (DISC-FINAL-REPORT)`, `ADR-0001: Web and Electron Desktop Monorepo Foundation (Superseded)`, `Architecture Decision Records (ADRs) Index`, `Repository Restructuring & Engineering Governance Final Report (DISC-FINAL-REPORT)`, `AI-MEMORY: Hybrid Memory Retrieval & Context Compression`, `Cross-Functional Traceability Matrix (REQ-TRACE-001)`, `07. Security Controls & Anti-Abuse Policy Matrix (SEC-IAM-07)`?**
-  _High betweenness centrality (0.178) - this node is a cross-community bridge._
-- **Are the 162 inferred relationships involving `useAppStore()` (e.g. with `addChatAttachment()` and `addRule()`) actually correct?**
-  _`useAppStore()` has 162 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `ADR-0006`, `ADR-0005`, `ADR-0006` to the rest of the system?**
-  _404 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Why does `DOC-TRACE-MASTER: Master Traceability Catalog` connect `DOC-TRACE-MASTER: Master Traceability Catalog` to `D-AI-005 Model Manager Hardware Evaluation & Local Qwen3 Fallback`, `IAM Threat Model`, `Repository Restructuring & Engineering Governance Final Report (DISC-FINAL-REPORT)`, `D-SYS-001: Desktop System Context`, `FEAT-007: Autonomous Companion Memory Engine & Observatory`, `D-SYS-001: Desktop System Context`, `Neural Memory Graph System & Data Architecture (ARCH-NEURAL-MEMORY)`, `Multi-Runtime Test Strategy (QUAL-TEST-STRAT)`, `FEAT-010-VRM-STAGE: Avatar Stage & VRM Rendering Architecture`, `TypeScript <-> Python NDJSON Protocol (v1.0)`, `Desktop Glass Design System`, `FEAT-010-WINDOW-LIFECYCLE: Desktop Window Lifecycle Specification`, `System Requirements Specification (REQ-SRS-001)`, `Architecture Decision Records (ADRs) Index`, `Cross-Functional Traceability Matrix (REQ-TRACE-001)`, `07. Security Controls & Anti-Abuse Policy Matrix (SEC-IAM-07)`, `Execution Test Plan & ID-Tagged Verification Matrix (QUAL-TEST-PLAN)`, `ADR-0001: Web and Electron Desktop Monorepo Foundation (Superseded)`, `DOCS-HOME: YourCustomWaifu Engineering Documentation Hub`?**
+  _High betweenness centrality (0.208) - this node is a cross-community bridge._
+- **Are the 166 inferred relationships involving `useAppStore()` (e.g. with `addChatAttachment()` and `addRule()`) actually correct?**
+  _`useAppStore()` has 166 INFERRED edges - model-reasoned connections that need verification._
+- **What connects `ADR-0020`, `ADR-0006`, `ADR-0020` to the rest of the system?**
+  _406 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `companion-repository.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.0328001075413362 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.029607114713497692 - nodes in this community are weakly interconnected._
 - **Why does `UX & Design Documentation Index (UX-INDEX)` connect `Desktop Glass Design System` to `Navigation Bar & Dock`?**
-  _High betweenness centrality (0.101) - this node is a cross-community bridge._
+  _High betweenness centrality (0.105) - this node is a cross-community bridge._
 - **Are the 11 inferred relationships involving `CompanionRepository` (e.g. with `2.1 F05 — Agent Persona / Profile` and `5. Technical Limitations & Integration Risks`) actually correct?**
   _`CompanionRepository` has 11 INFERRED edges - model-reasoned connections that need verification._
-- **Should `repositories.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.11764705882352941 - nodes in this community are weakly interconnected._
+- **Should `CompanionRepository` be split into smaller, more focused modules?**
+  _Cohesion score 0.07497387669801463 - nodes in this community are weakly interconnected._

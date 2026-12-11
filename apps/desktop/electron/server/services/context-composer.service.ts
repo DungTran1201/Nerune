@@ -11,6 +11,7 @@ import type {
 import type { CompanionRepository } from "../companion-repository.js";
 import type { AutonomousRetrievalService } from "../memory/engine/autonomous-retrieval.service.js";
 import type { ToolExecutor } from "../tool-executor.js";
+import type { AgentSolarisBridgeService } from "../tool-library/application/agent-solaris-bridge.service.js";
 
 export interface PreparedAgentContext {
   agent: AgentProfile;
@@ -106,6 +107,7 @@ export class ContextComposerService {
     private readonly companionRepo: CompanionRepository,
     private readonly toolExecutor: ToolExecutor,
     retrievalOverride?: AutonomousRetrievalService,
+    private readonly solarisBridge?: AgentSolarisBridgeService,
   ) {
     this.retrieval =
       retrievalOverride ?? companionRepo.autonomousMemory.retrieval;
@@ -240,54 +242,65 @@ export class ContextComposerService {
       agent.toolBindings && agent.toolBindings.length > 0
         ? agent.toolBindings
         : this.companionRepo.listAgentToolBindings(userId, agent.id);
-    if (bindings.length === 0) {
-      return [];
-    }
-
-    const toolsById = new Map(
-      this.companionRepo.listTools(userId).map((t) => [t.id, t]),
-    );
-    const orderedBindings = [...bindings].sort(
-      (a, b) => a.priority - b.priority,
-    );
 
     const resolved: ToolDefinition[] = [];
-    for (const binding of orderedBindings) {
-      if (!binding.enabled) continue;
-      const tool = toolsById.get(binding.toolId);
-      if (!tool || !tool.enabled || tool.status !== "ready") continue;
+    if (bindings.length > 0) {
+      const toolsById = new Map(
+        this.companionRepo.listTools(userId).map((t) => [t.id, t]),
+      );
+      const orderedBindings = [...bindings].sort(
+        (a, b) => a.priority - b.priority,
+      );
 
-      const enriched = this.toolExecutor.enrichToolItem(tool);
-      if (!enriched.handlerAvailable) continue;
-      if (
-        enriched.executionSource === "metadata-only" ||
-        enriched.executionSource === "f13-solaris"
-      ) {
-        continue;
+      for (const binding of orderedBindings) {
+        if (!binding.enabled) continue;
+        const tool = toolsById.get(binding.toolId);
+        if (!tool || !tool.enabled || tool.status !== "ready") continue;
+
+        const enriched = this.toolExecutor.enrichToolItem(tool);
+        if (!enriched.handlerAvailable) continue;
+        if (
+          enriched.executionSource === "metadata-only" ||
+          enriched.executionSource === "f13-solaris"
+        ) {
+          continue;
+        }
+
+        const def =
+          this.toolExecutor.getDefinition(tool.id) ||
+          this.toolExecutor.getDefinition(tool.name);
+
+        resolved.push({
+          id: tool.id,
+          name: this.toolExecutor.getCanonicalToolName(tool.name),
+          description: tool.description,
+          category:
+            tool.category === "Presentation" ||
+            tool.category === "Context" ||
+            tool.category === "System"
+              ? tool.category
+              : "General",
+          permissionLevel: tool.permissionLevel,
+          requiresConfirmation:
+            Boolean(tool.requiresConfirmation) ||
+            Boolean(def?.requiresConfirmation) ||
+            binding.confirmationPolicy === "always",
+          parameters: enriched.parameters || {},
+        });
       }
-
-      const def =
-        this.toolExecutor.getDefinition(tool.id) ||
-        this.toolExecutor.getDefinition(tool.name);
-
-      resolved.push({
-        id: tool.id,
-        name: this.toolExecutor.getCanonicalToolName(tool.name),
-        description: tool.description,
-        category:
-          tool.category === "Presentation" ||
-          tool.category === "Context" ||
-          tool.category === "System"
-            ? tool.category
-            : "General",
-        permissionLevel: tool.permissionLevel,
-        requiresConfirmation:
-          Boolean(tool.requiresConfirmation) ||
-          Boolean(def?.requiresConfirmation) ||
-          binding.confirmationPolicy === "always",
-        parameters: enriched.parameters || {},
-      });
     }
+
+    if (this.solarisBridge) {
+      const bridged = this.solarisBridge.resolveAgentTools(userId, agent.id);
+      const seen = new Set(resolved.map((t) => t.name));
+      for (const def of bridged.allowedTools) {
+        if (!seen.has(def.name)) {
+          seen.add(def.name);
+          resolved.push(def);
+        }
+      }
+    }
+
     return resolved;
   }
 

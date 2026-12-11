@@ -47,7 +47,7 @@ describe("Phase 1: Companion Domain Durable Storage & Migrations", () => {
       )
       .all() as { version: number; name: string }[];
 
-    expect(migrations.length).toBe(15);
+    expect(migrations.length).toBe(16);
     expect(migrations[0]?.version).toBe(1);
     expect(migrations[0]?.name).toBe("001_base_auth");
     expect(migrations[1]?.version).toBe(2);
@@ -78,6 +78,8 @@ describe("Phase 1: Companion Domain Durable Storage & Migrations", () => {
     expect(migrations[13]?.name).toBe("014_agent_galaxy_production");
     expect(migrations[14]?.version).toBe(15);
     expect(migrations[14]?.name).toBe("015_skill_plugin_provenance");
+    expect(migrations[15]?.version).toBe(16);
+    expect(migrations[15]?.name).toBe("016_agent_solaris_tool_bindings");
 
     // Verify key tables exist
     const tables = db
@@ -202,7 +204,7 @@ describe("Phase 1: Companion Domain Durable Storage & Migrations", () => {
       .prepare("SELECT version FROM schema_migrations ORDER BY version ASC")
       .all() as { version: number }[];
     expect(migrations.map((m) => m.version)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
     ]);
 
     const user = legacyDb

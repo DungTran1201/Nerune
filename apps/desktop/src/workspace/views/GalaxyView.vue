@@ -91,6 +91,8 @@ const galaxy = computed(() =>
     liveSkills: store.state.skills,
     liveRules: store.state.rules,
     liveTools: store.state.tools,
+    solarisCatalogTools: store.state.solarisTools,
+    solarisBindings: store.state.agentSolarisBindings,
   }),
 );
 

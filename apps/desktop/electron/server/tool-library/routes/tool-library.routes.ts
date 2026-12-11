@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { HttpRequestContext } from "../../http/http-helpers.js";
 import type { DirectoryGrantReader } from "../security/directory-grant-service.js";
 import { ToolLibrarySecurityError } from "../security/file-access-policy.js";
+import type { AgentSolarisBridgeService } from "../application/agent-solaris-bridge.service.js";
 import type { ToolCatalogService } from "../application/tool-catalog.service.js";
 import type { ToolConfigurationService } from "../application/tool-configuration.service.js";
 import type { ToolTestService } from "../application/tool-test.service.js";
@@ -35,6 +36,7 @@ export interface ToolLibraryRouteDeps {
   testService: ToolTestService;
   repository: ToolLibraryRepository;
   grantReader: DirectoryGrantReader;
+  agentBridge?: AgentSolarisBridgeService;
 }
 
 export async function handleToolLibraryRoutes(
@@ -152,6 +154,152 @@ export async function handleToolLibraryRoutes(
           toolId,
         );
         sendJson(200, { configuration }, rateHeaders);
+        return true;
+      }
+    }
+
+    if (
+      pathname === "/api/v1/tool-library/agent-bindings" &&
+      method === "GET"
+    ) {
+      if (!deps.agentBridge) {
+        sendJson(200, { bindings: [] }, rateHeaders);
+        return true;
+      }
+      const agentId = ctx.url.searchParams.get("agentId")?.trim() || undefined;
+      const bindings = deps.agentBridge.listBindings(userId, agentId);
+      sendJson(200, { bindings }, rateHeaders);
+      return true;
+    }
+
+    const agentExecMatch = pathname.match(
+      /^\/api\/v1\/tool-library\/agents\/([^/]+)\/execute$/,
+    );
+    if (agentExecMatch && method === "POST") {
+      if (!deps.agentBridge) {
+        sendError(
+          503,
+          "bridge_unavailable",
+          "Agent Solaris bridge is not configured.",
+          rateHeaders,
+        );
+        return true;
+      }
+      const agentId = decodeURIComponent(agentExecMatch[1] || "");
+      const toolId = typeof body.toolId === "string" ? body.toolId.trim() : "";
+      if (!toolId) {
+        sendError(
+          400,
+          "missing_tool_id",
+          "Field 'toolId' is required.",
+          rateHeaders,
+        );
+        return true;
+      }
+      const args =
+        body.args && typeof body.args === "object" && !Array.isArray(body.args)
+          ? (body.args as Record<string, unknown>)
+          : {};
+      const execution = await deps.agentBridge.executeForAgent(
+        userId,
+        agentId,
+        toolId,
+        args,
+        {
+          conversationId:
+            typeof body.conversationId === "string"
+              ? body.conversationId
+              : undefined,
+          confirmed: Boolean(body.confirmed),
+        },
+      );
+      sendJson(execution.success ? 200 : 403, execution, rateHeaders);
+      return true;
+    }
+
+    const agentBindingsListMatch = pathname.match(
+      /^\/api\/v1\/tool-library\/agents\/([^/]+)\/bindings$/,
+    );
+    if (agentBindingsListMatch) {
+      if (!deps.agentBridge) {
+        sendError(
+          503,
+          "bridge_unavailable",
+          "Agent Solaris bridge is not configured.",
+          rateHeaders,
+        );
+        return true;
+      }
+      const agentId = decodeURIComponent(agentBindingsListMatch[1] || "");
+      if (method === "GET") {
+        const bindings = deps.agentBridge.listBindings(userId, agentId);
+        sendJson(200, { bindings }, rateHeaders);
+        return true;
+      }
+      if (method === "POST") {
+        const toolId =
+          typeof body.toolId === "string" ? body.toolId.trim() : "";
+        if (!toolId) {
+          sendError(
+            400,
+            "missing_tool_id",
+            "Field 'toolId' is required.",
+            rateHeaders,
+          );
+          return true;
+        }
+        const binding = deps.agentBridge.bindTool(userId, agentId, {
+          toolId,
+          enabled: typeof body.enabled === "boolean" ? body.enabled : undefined,
+          priority:
+            typeof body.priority === "number" ? body.priority : undefined,
+          confirmationPolicy:
+            body.confirmationPolicy === "always" ? "always" : "inherit",
+        });
+        sendJson(200, { binding }, rateHeaders);
+        return true;
+      }
+    }
+
+    const agentBindingItemMatch = pathname.match(
+      /^\/api\/v1\/tool-library\/agents\/([^/]+)\/bindings\/([^/]+)$/,
+    );
+    if (agentBindingItemMatch) {
+      if (!deps.agentBridge) {
+        sendError(
+          503,
+          "bridge_unavailable",
+          "Agent Solaris bridge is not configured.",
+          rateHeaders,
+        );
+        return true;
+      }
+      const agentId = decodeURIComponent(agentBindingItemMatch[1] || "");
+      const toolId = decodeURIComponent(agentBindingItemMatch[2] || "");
+      if (method === "PATCH") {
+        const binding = deps.agentBridge.updateBinding(
+          userId,
+          agentId,
+          toolId,
+          {
+            enabled:
+              typeof body.enabled === "boolean" ? body.enabled : undefined,
+            priority:
+              typeof body.priority === "number" ? body.priority : undefined,
+            confirmationPolicy:
+              body.confirmationPolicy === "always"
+                ? "always"
+                : body.confirmationPolicy === "inherit"
+                  ? "inherit"
+                  : undefined,
+          },
+        );
+        sendJson(200, { binding }, rateHeaders);
+        return true;
+      }
+      if (method === "DELETE") {
+        const removed = deps.agentBridge.unbindTool(userId, agentId, toolId);
+        sendJson(200, { deleted: removed, toolId }, rateHeaders);
         return true;
       }
     }

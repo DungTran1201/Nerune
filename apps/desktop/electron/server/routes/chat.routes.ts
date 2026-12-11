@@ -3,6 +3,7 @@ import type { AIProviderId, ChatAttachment } from "@vrm/platform-contracts";
 import type { AuthService } from "../auth-service.js";
 import type { CompanionRepository } from "../companion-repository.js";
 import type { ToolExecutor } from "../tool-executor.js";
+import type { AgentSolarisBridgeService } from "../tool-library/application/agent-solaris-bridge.service.js";
 import {
   writeSseEvent,
   type HttpRequestContext,
@@ -200,6 +201,7 @@ export async function handleChatRoutes(
     localModelManager?: LocalModelManagerService;
     modelUsageService?: ModelUsageService;
     resourceSaverService?: ResourceSaverService;
+    solarisBridge?: AgentSolarisBridgeService;
   },
 ): Promise<boolean> {
   const {
@@ -224,6 +226,7 @@ export async function handleChatRoutes(
     contextComposer,
     conversationService,
     runtime,
+    solarisBridge,
   } = deps;
 
   if (method === "POST" && pathname === "/api/v1/chat/fetch-url") {
@@ -631,6 +634,15 @@ export async function handleChatRoutes(
               }
             : undefined,
           onToolCall: async (call, confirmed) => {
+            if (solarisBridge && solarisBridge.handlesTool(call.name)) {
+              return solarisBridge.executeForAgent(
+                userId,
+                agent.id,
+                call.name,
+                call.arguments,
+                { conversationId, confirmed },
+              );
+            }
             return toolExecutor.execute(
               userId,
               call.name,

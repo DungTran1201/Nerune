@@ -20,13 +20,15 @@ See architectural diagrams:
 2. **Frontend Application & UI (`apps/desktop/src/workspace/components/solaris/`, `solaris/application/`)**: Vue 3 components and `SolarisCatalogClient` communicating with `/api/v1/tool-library/*` and `window.desktopAPI.toolLibrary`.
 3. **Backend Tool Library Domain (`apps/desktop/electron/server/tool-library/`)**:
    - `domain/`: Immutable catalog definitions, category definitions, schema & UI hints, test run & config types.
-   - `catalog/system/` & `catalog/filesystem/`: Registered read-only tool handlers (`system_info`, `resource_monitor`, `process_inspector`, `directory_explorer`, `file_search`, `file_metadata`, `file_reader`).
-   - `application/`: `ToolCatalogService`, `ToolConfigurationService`, `ToolTestService`.
-   - `infrastructure/`: `ToolDefinitionRegistry`, `ToolLibraryRepository` (SQLite `solaris_tool_configs`, `solaris_tool_test_runs`).
+   - `catalog/system/`, `catalog/filesystem/`, & `catalog/memory/`: Registered tool handlers (`system_info`, `resource_monitor`, `process_inspector`, `directory_explorer`, `file_search`, `file_metadata`, `file_reader`, plus `AutonomousMemoryEngine`-backed `memory_hybrid_search`, `memory_topic_explorer`, `knowledge_ingest_preview`, `knowledge_ingest_manage`, `knowledge_sources_governance`).
+   - `application/`: `ToolCatalogService`, `ToolConfigurationService`, `ToolTestService`, and `AgentSolarisBridgeService` (per-agent F13 authorization bridge per `ADR-0021`).
+   - `infrastructure/`: `ToolDefinitionRegistry`, `ToolLibraryRepository` (SQLite `solaris_tool_configs`, `solaris_tool_test_runs`, `agent_solaris_tool_bindings`).
    - `security/`: `FileAccessPolicy`, `DirectoryGrantService`.
-   - `routes/tool-library.routes.ts`: Authenticated + CSRF-protected REST endpoints under `/api/v1/tool-library/*`.
+   - `routes/tool-library.routes.ts`: Authenticated + CSRF-protected REST endpoints under `/api/v1/tool-library/*`, including `/api/v1/tool-library/agent-bindings` and `/api/v1/tool-library/agents/:agentId/{bindings,execute}`.
 4. **Electron Preload & Main (`apps/desktop/electron/main/index.ts`, `preload/index.ts`)**: Narrow `tool-library:pick-directory` and `tool-library:pick-file` IPC handlers backing `SolarisDirectoryGrantRegistry` passed into `createManagedServer()`.
 
 ## 2. Preservation of Existing Subsystems
 
-- `ToolExecutor` (`tool-executor.ts`), `tools.routes.ts`, `tools`/`agent_tools` tables, `ContextComposerService`, `Avatar Stage`, and `services/ai-runtime` remain completely independent and unmodified.
+- `ToolExecutor` (`tool-executor.ts`), `tools.routes.ts`, and F08 `tools`/`agent_tools` tables remain completely decoupled from F13 (`ADR-0020`).
+- `AgentSolarisBridgeService` provides explicit opt-in F13 binding resolution and server-side execution gating into `ContextComposerService`, `AgentRuntimeResolverService`, and `chat.routes.ts` (`ADR-0021`).
+- Memory & Knowledge handlers delegate exclusively to `AutonomousMemoryEngine` services and respect `MemoryPolicyService`, `IngestGrantReader`, and confirmation gates without standalone Neuron CRUD.

@@ -1,5 +1,6 @@
 import type {
   AgentProfile,
+  AgentSolarisToolBinding,
   RuleItem,
   SkillItem,
   SolarisToolDefinition,
@@ -25,6 +26,7 @@ export interface GalaxyLoadOptions {
   liveRules?: readonly RuleItem[];
   liveTools?: readonly ToolItem[];
   solarisCatalogTools?: readonly SolarisToolDefinition[];
+  solarisBindings?: readonly AgentSolarisToolBinding[];
 }
 
 const LIVE_SPECTRAL_POOL = ["G", "B", "A", "F", "K", "O", "M"] as const;
@@ -140,6 +142,49 @@ function buildLiveBlueprint(
         axialTilt: 0.12,
         hasRings: false,
       },
+      {
+        category: "Filesystem",
+        description:
+          "Read-only Solaris workspace exploration and search bounded by Directory Grants",
+        accentColor: "#f59e0b",
+        secondaryColor: "#78350f",
+        atmosphereColor: "#fde68a",
+        orbitColor: "#f59e0b",
+        materialStyle: "basalt-forge",
+        radius: 1.75,
+        eccentricity: 0.05,
+        inclination: -0.06,
+        longitudeOfAscendingNode: 5.1,
+        argumentOfPeriapsis: 1.8,
+        orbitalPeriod: 74,
+        initialMeanAnomaly: 1.1,
+        rotationPeriod: 14,
+        rotationDirection: -1,
+        axialTilt: 0.18,
+        hasRings: false,
+      },
+      {
+        category: "Memory & Knowledge",
+        description:
+          "Autonomous Neural Memory retrieval, topic/synapse inspection, and grant-based ingestion",
+        accentColor: "#ec4899",
+        secondaryColor: "#831843",
+        atmosphereColor: "#fbcfe8",
+        orbitColor: "#ec4899",
+        materialStyle: "cryo-silicate",
+        radius: 1.9,
+        eccentricity: 0.04,
+        inclination: 0.08,
+        longitudeOfAscendingNode: 1.3,
+        argumentOfPeriapsis: 3.1,
+        orbitalPeriod: 95,
+        initialMeanAnomaly: 3.8,
+        rotationPeriod: 16,
+        rotationDirection: 1,
+        axialTilt: 0.22,
+        hasRings: true,
+        ringColor: "#f472b6",
+      },
     ],
   };
 }
@@ -165,6 +210,8 @@ export function loadAgentGalaxy(
       skills: options.liveSkills ?? [],
       rules: options.liveRules ?? [],
       tools: options.liveTools ?? [],
+      solarisTools: options.solarisCatalogTools ?? [],
+      solarisBindings: options.solarisBindings ?? [],
     });
     const blueprint = buildLiveBlueprint(agent, idx);
     return mapBundleToStarSystem({

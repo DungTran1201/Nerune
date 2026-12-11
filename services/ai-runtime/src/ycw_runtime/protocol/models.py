@@ -136,6 +136,10 @@ class ToolParameterSchema(StrictModel):
     required: bool = False
     enum: list[str | int | float] | None = None
     default: Any = None
+    items: ToolParameterSchema | None = None
+
+
+ToolParameterSchema.model_rebuild()
 
 
 class ToolSpec(StrictModel):

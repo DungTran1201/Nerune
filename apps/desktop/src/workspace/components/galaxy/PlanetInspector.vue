@@ -27,24 +27,55 @@ const categoryStats = computed(() => {
     (s) =>
       s.tool.enabled &&
       s.tool.status === "ready" &&
-      s.tool.source === "f08-companion",
+      (s.tool.source === "f08-companion" || s.tool.source === "f13-solaris"),
   ).length;
   const notExecutable = tools.filter(
     (s) =>
-      s.tool.status === "not_executable" || s.tool.source !== "f08-companion",
+      s.tool.status === "not_executable" ||
+      (s.tool.source !== "f08-companion" && s.tool.source !== "f13-solaris"),
   ).length;
   const disabled = tools.filter((s) => !s.tool.enabled).length;
   return { bound, ready, notExecutable, disabled };
 });
 
+function mapSolarisCategoryName(categoryId: string): string {
+  if (categoryId === "filesystem") return "filesystem";
+  if (categoryId === "memory") return "memory & knowledge";
+  return "system";
+}
+
+function isSolarisToolId(toolId: string): boolean {
+  return store.state.solarisTools.some((s) => s.id === toolId);
+}
+
 const unassignedCategoryTools = computed(() => {
   if (props.isDemo || !props.agentId) return [];
   const boundIds = new Set(props.planet.tools.map((s) => s.tool.id));
   const categoryKey = props.planet.category.toLowerCase();
-  return store.state.tools.filter((t) => {
-    if (boundIds.has(t.id)) return false;
-    return t.category.toLowerCase() === categoryKey;
-  });
+  const f08 = store.state.tools
+    .filter(
+      (t) => !boundIds.has(t.id) && t.category.toLowerCase() === categoryKey,
+    )
+    .map((t) => ({
+      id: t.id,
+      name: t.name,
+      handlerAvailable: t.handlerAvailable,
+      permissionLevel: t.permissionLevel,
+    }));
+  const solaris = store.state.solarisTools
+    .filter(
+      (s) =>
+        !boundIds.has(s.id) &&
+        mapSolarisCategoryName(s.categoryId) === categoryKey,
+    )
+    .map((s) => ({
+      id: s.id,
+      name: `${s.name} [SOLARIS]`,
+      handlerAvailable: s.availability === "available",
+      permissionLevel:
+        s.permissionScope === "scoped-action" ? "user-action" : "read-only",
+    }));
+  return [...f08, ...solaris];
 });
 
 async function handleToggleTool(toolId: string, currentEnabled: boolean) {
@@ -52,13 +83,22 @@ async function handleToggleTool(toolId: string, currentEnabled: boolean) {
   actionError.value = null;
   busyToolId.value = toolId;
   try {
-    const ok = await store.updateAgentToolBinding(props.agentId, toolId, {
-      enabled: !currentEnabled,
-    });
+    const ok = isSolarisToolId(toolId)
+      ? await store.updateAgentSolarisToolBinding(props.agentId, toolId, {
+          enabled: !currentEnabled,
+        })
+      : await store.updateAgentToolBinding(props.agentId, toolId, {
+          enabled: !currentEnabled,
+        });
     if (!ok) {
       actionError.value =
         store.state.errorMessage || "Failed to update tool binding.";
     }
+  } catch (err) {
+    actionError.value =
+      err instanceof Error
+        ? err.message
+        : store.state.errorMessage || "Failed to update tool binding.";
   } finally {
     busyToolId.value = null;
   }
@@ -69,7 +109,11 @@ async function handleUnassignTool(toolId: string) {
   actionError.value = null;
   busyToolId.value = toolId;
   try {
-    await store.unassignToolFromAgent(props.agentId, toolId);
+    if (isSolarisToolId(toolId)) {
+      await store.unassignSolarisToolFromAgent(props.agentId, toolId);
+    } else {
+      await store.unassignToolFromAgent(props.agentId, toolId);
+    }
   } catch (err) {
     actionError.value =
       err instanceof Error
@@ -85,17 +129,28 @@ async function handleAssignExisting() {
   actionError.value = null;
   busyToolId.value = selectedToolToAssign.value;
   try {
-    const ok = await store.assignToolToAgent(
-      props.agentId,
-      selectedToolToAssign.value,
-      { enabled: true },
-    );
+    const ok = isSolarisToolId(selectedToolToAssign.value)
+      ? await store.assignSolarisToolToAgent(
+          props.agentId,
+          selectedToolToAssign.value,
+          { enabled: true },
+        )
+      : await store.assignToolToAgent(
+          props.agentId,
+          selectedToolToAssign.value,
+          { enabled: true },
+        );
     if (!ok) {
       actionError.value =
         store.state.errorMessage || "Failed to assign tool to agent.";
       return;
     }
     selectedToolToAssign.value = "";
+  } catch (err) {
+    actionError.value =
+      err instanceof Error
+        ? err.message
+        : store.state.errorMessage || "Failed to assign tool to agent.";
   } finally {
     busyToolId.value = null;
   }

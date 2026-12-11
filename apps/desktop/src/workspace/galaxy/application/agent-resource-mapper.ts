@@ -1,8 +1,10 @@
 import type {
   AgentProfile,
+  AgentSolarisToolBinding,
   RuleItem,
   SolarisToolDefinition,
   ToolItem,
+  ToolParameterSchema,
   SkillItem,
 } from "@vrm/platform-contracts";
 import type {
@@ -96,35 +98,120 @@ export function adaptF08ToolToGalaxy(
   };
 }
 
+function mapSolarisCategoryToGalaxy(
+  categoryId: SolarisToolDefinition["categoryId"],
+): ToolItem["category"] {
+  switch (categoryId) {
+    case "filesystem":
+      return "Filesystem";
+    case "memory":
+      return "Memory & Knowledge";
+    case "system":
+    default:
+      return "System";
+  }
+}
+
+function buildSolarisParameterRecord(
+  solarisTool: SolarisToolDefinition,
+): Record<string, ToolParameterSchema> {
+  const params: Record<string, ToolParameterSchema> = {};
+  for (const field of solarisTool.inputSchema) {
+    const type: ToolParameterSchema["type"] =
+      field.type === "number" ||
+      field.type === "boolean" ||
+      field.type === "array" ||
+      field.type === "object"
+        ? field.type
+        : "string";
+    params[field.key] = {
+      type,
+      description: field.description,
+      required: Boolean(field.required),
+      ...(field.defaultValue !== undefined
+        ? { default: field.defaultValue }
+        : {}),
+      ...(field.enumOptions && field.enumOptions.length > 0
+        ? { enum: field.enumOptions.map((o) => o.value) }
+        : {}),
+      ...(field.type === "array"
+        ? {
+            items: {
+              type: "string",
+              description: field.itemLabel || "Item",
+            },
+          }
+        : {}),
+    };
+  }
+  return params;
+}
+
 /**
- * Read-only adapter: projects an F13 SOLARIS tool definition into Galaxy inspection metadata.
- * Preserves domain separation: never grants agent execution capability automatically.
+ * Projects an F13 SOLARIS tool definition into Galaxy inspection & bridge metadata.
+ * Preserves domain separation: never auto-authorizes via F08 associatedToolIds;
+ * authorization requires an explicit AgentSolarisToolBinding from agent_solaris_tool_bindings.
  */
 export function adaptF13SolarisToolToGalaxy(
   solarisTool: SolarisToolDefinition,
-  agent?: AgentProfile,
+  _agent?: AgentProfile,
+  solarisBinding?: AgentSolarisToolBinding,
 ): GalaxyToolResource {
-  const explicitlyAuthorized = Boolean(
-    agent?.associatedToolIds.includes(solarisTool.id),
-  );
+  const explicitlyAuthorized = Boolean(solarisBinding);
+  const bindingEnabled = solarisBinding ? solarisBinding.enabled : false;
+  const available = solarisTool.availability === "available";
+  const status: ToolItem["status"] = !solarisBinding
+    ? available
+      ? "ready"
+      : solarisTool.availability === "limited"
+        ? "needs-config"
+        : "disabled"
+    : !solarisBinding.enabled
+      ? "disabled"
+      : available
+        ? "ready"
+        : solarisTool.availability === "limited"
+          ? "needs-config"
+          : "disabled";
+  const confirmationPolicy = solarisBinding?.confirmationPolicy ?? "inherit";
+  const requiresConfirmation =
+    Boolean(solarisTool.requiresConfirmation) ||
+    confirmationPolicy === "always";
+  const permissionLevel =
+    solarisTool.permissionScope === "scoped-action"
+      ? "user-action"
+      : "read-only";
+
   return {
     id: solarisTool.id,
     name: solarisTool.name,
     description: solarisTool.shortDescription,
-    category:
-      solarisTool.categoryId === "system" ? "System" : "Filesystem (Read-Only)",
-    permissionLevel: "read-only",
-    requiresConfirmation: true,
-    enabled: solarisTool.availability !== "unavailable",
-    status:
-      solarisTool.availability === "available"
-        ? "ready"
-        : solarisTool.availability === "limited"
-          ? "needs-config"
-          : "disabled",
+    category: mapSolarisCategoryToGalaxy(solarisTool.categoryId),
+    permissionLevel,
+    requiresConfirmation,
+    enabled: solarisBinding ? solarisBinding.enabled && available : available,
+    status,
+    executionSource: "f13-solaris",
+    handlerAvailable: available,
+    sourceType: "solaris-catalog",
+    parameters: buildSolarisParameterRecord(solarisTool),
     source: "f13-solaris",
     agentAuthorized: explicitlyAuthorized,
     isDemo: false,
+    binding: solarisBinding
+      ? {
+          id: solarisBinding.id,
+          agentId: solarisBinding.agentId,
+          toolId: solarisBinding.solarisToolId,
+          enabled: bindingEnabled,
+          priority: solarisBinding.priority,
+          confirmationPolicy,
+          createdAt: solarisBinding.createdAt,
+          updatedAt: solarisBinding.updatedAt,
+        }
+      : undefined,
+    bindingEnabled: solarisBinding ? bindingEnabled : undefined,
+    confirmationPolicy,
   };
 }
 
@@ -140,6 +227,7 @@ export function buildLiveAgentBundle(params: {
   rules: readonly RuleItem[];
   tools: readonly ToolItem[];
   solarisTools?: readonly SolarisToolDefinition[];
+  solarisBindings?: readonly AgentSolarisToolBinding[];
 }): AgentResourceBundle {
   const { agent, skills, rules, tools } = params;
 
@@ -210,6 +298,20 @@ export function buildLiveAgentBundle(params: {
     if (!boundToolIds.has(t.id)) continue;
     seenToolIds.add(t.id);
     galaxyTools.push(adaptF08ToolToGalaxy(t, agent, false));
+  }
+
+  if (params.solarisTools && params.solarisBindings) {
+    const solarisById = new Map(params.solarisTools.map((s) => [s.id, s]));
+    const orderedSolarisBindings = [...params.solarisBindings]
+      .filter((b) => b.agentId === agent.id)
+      .sort((a, b) => b.priority - a.priority);
+    for (const binding of orderedSolarisBindings) {
+      if (seenToolIds.has(binding.solarisToolId)) continue;
+      const def = solarisById.get(binding.solarisToolId);
+      if (!def) continue;
+      seenToolIds.add(def.id);
+      galaxyTools.push(adaptF13SolarisToolToGalaxy(def, agent, binding));
+    }
   }
 
   return {
