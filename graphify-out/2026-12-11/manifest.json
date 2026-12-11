@@ -108,9 +108,9 @@
     "semantic_hash": "1ed038f91f36deb79ee01660125d9ee8"
   },
   "apps/desktop/electron/server/companion-repository.ts": {
-    "mtime": 1796739378.1537087,
-    "seen": 1796910068.4669993,
-    "ast_hash": "6a1db709585963e485781cae902ec34e",
+    "mtime": 1796999244.2506301,
+    "seen": 1796999454.2108185,
+    "ast_hash": "a4ecfc1c408ea72f982620524a611933",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/crypto.ts": {
@@ -120,9 +120,9 @@
     "semantic_hash": "fa5ca20dd2edef17141b1259c63b233d"
   },
   "apps/desktop/electron/server/database.ts": {
-    "mtime": 1796906837.1081822,
-    "seen": 1796910068.4669993,
-    "ast_hash": "91d4892ae6c64e851aa27fe459c3ebe8",
+    "mtime": 1796999244.2945738,
+    "seen": 1796999454.2108185,
+    "ast_hash": "77cb2d9c7d2bad11982426508b138c55",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/http/http-helpers.ts": {
@@ -342,22 +342,22 @@
     "semantic_hash": "efaf5f54b6a52e589b7017c165f3730f"
   },
   "apps/desktop/electron/server/routes/chat.routes.ts": {
-    "mtime": 1796739378.1547089,
-    "seen": 1796910068.4669993,
-    "ast_hash": "d83c0d4953ca89bb883a22c633486a7f",
+    "mtime": 1796998350.0052946,
+    "seen": 1796999454.2108185,
+    "ast_hash": "b21cb2df126ec8af7ea95aeba6b818ed",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/routes/companion.routes.ts": {
-    "mtime": 1796378458.4250293,
-    "seen": 1796562348.4382873,
-    "ast_hash": "416ddabafba3487134d5eb2ce1744c7c",
-    "semantic_hash": "416ddabafba3487134d5eb2ce1744c7c"
+    "mtime": 1796999245.149684,
+    "seen": 1796999454.2108185,
+    "ast_hash": "b31f6123cff3d8563740c47699b0fd9d",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/routes/conversations.routes.ts": {
-    "mtime": 1796378458.4250293,
-    "seen": 1796562348.4382873,
-    "ast_hash": "2a28b7fe4ea0c4888b2b3dc47185c6f1",
-    "semantic_hash": "2a28b7fe4ea0c4888b2b3dc47185c6f1"
+    "mtime": 1796998356.1204498,
+    "seen": 1796999454.2108185,
+    "ast_hash": "69ead7bd409bbb2e116d1f7329583600",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/routes/health-assets.routes.ts": {
     "mtime": 1796739181.8060925,
@@ -390,10 +390,10 @@
     "semantic_hash": "16f1b813e561fc98e7b80855c1bbc3c1"
   },
   "apps/desktop/electron/server/routes/tools.routes.ts": {
-    "mtime": 1795923933.364514,
-    "seen": 1796562348.4382873,
-    "ast_hash": "0f060778acc3b26a3242fa066276d2e5",
-    "semantic_hash": "0f060778acc3b26a3242fa066276d2e5"
+    "mtime": 1796998320.479828,
+    "seen": 1796999454.2108185,
+    "ast_hash": "e2862ca8364c0db796004e2ab6595c87",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/routes/users-secrets.routes.ts": {
     "mtime": 1796378458.4270298,
@@ -438,21 +438,21 @@
     "semantic_hash": "98ef70559ae4d190df276787cfe85688"
   },
   "apps/desktop/electron/server/server.ts": {
-    "mtime": 1796906837.1091826,
-    "seen": 1796910068.4669993,
-    "ast_hash": "d1c8d6228f4256bd01a23d990b224dba",
+    "mtime": 1796998356.039504,
+    "seen": 1796999454.2108185,
+    "ast_hash": "66f6d0f6fa732c7c99bf3722e424c7b0",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/context-composer.service.ts": {
-    "mtime": 1796739378.1597104,
-    "seen": 1796910068.4669993,
-    "ast_hash": "c5c5bcfcac86df6f7a285ce0a5a66fd0",
+    "mtime": 1796999245.5361013,
+    "seen": 1796999454.2108185,
+    "ast_hash": "adc4d2bf3af909c68761acacb81975db",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/conversation.service.ts": {
-    "mtime": 1796739378.1607168,
-    "seen": 1796910068.4669993,
-    "ast_hash": "7fb96119de2f06a93a3601cc98022a72",
+    "mtime": 1796998349.8179605,
+    "seen": 1796999454.2108185,
+    "ast_hash": "59492db16baded20d83b047790b90acb",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/hardware-evaluator.service.ts": {
@@ -480,10 +480,10 @@
     "semantic_hash": "ac77bece26ec1c63f5cf9a4b37348dc7"
   },
   "apps/desktop/electron/server/tool-executor.ts": {
-    "mtime": 1796378458.4300292,
-    "seen": 1796562348.4382873,
-    "ast_hash": "697f4b6a6cb15d40b497f92a48bc9f39",
-    "semantic_hash": "697f4b6a6cb15d40b497f92a48bc9f39"
+    "mtime": 1796999124.6306586,
+    "seen": 1796999454.2108185,
+    "ast_hash": "8456d47ff756a7793c17939af9486427",
+    "semantic_hash": ""
   },
   "apps/desktop/package.json": {
     "mtime": 1796378458.4310308,
@@ -684,9 +684,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/stores/store.ts": {
-    "mtime": 1796909662.8818765,
-    "seen": 1796910068.4669993,
-    "ast_hash": "c7ddceb911dd531fb269bda9ebbe971c",
+    "mtime": 1796998544.9627917,
+    "seen": 1796999454.2108185,
+    "ast_hash": "e63501c5022036067c396a6e4f2cf366",
     "semantic_hash": ""
   },
   "apps/desktop/src/vrm/index.ts": {
@@ -810,9 +810,9 @@
     "semantic_hash": "5d8fcf3cb218cf9ad3680ee05aee8940"
   },
   "apps/desktop/src/workspace/views/ChatView.vue": {
-    "mtime": 1796739378.1717117,
-    "seen": 1796910068.4669993,
-    "ast_hash": "ac5034b18443281dd2d7d42f836a2e72",
+    "mtime": 1796999351.3137083,
+    "seen": 1796999454.2108185,
+    "ast_hash": "7150d5f94651d3cc5a40ac2b3fda658c",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/ConnectionsView.vue": {
@@ -954,9 +954,9 @@
     "semantic_hash": "ac3bed377e75dbf68ad7169f49f840f9"
   },
   "apps/desktop/tests/autonomous-memory-migration.spec.ts": {
-    "mtime": 1796906837.1221821,
-    "seen": 1796910068.4669993,
-    "ast_hash": "296d9e2c0578f057edaf3e13006c7f25",
+    "mtime": 1796999124.953384,
+    "seen": 1796999454.2108185,
+    "ast_hash": "97d9d2929a9637b81e9a65b731272606",
     "semantic_hash": ""
   },
   "apps/desktop/tests/autonomous-memory-retrieval-cutover.spec.ts": {
@@ -990,9 +990,9 @@
     "semantic_hash": "761ed060f9f01eddb0a67a76dc556f5b"
   },
   "apps/desktop/tests/companion-storage.spec.ts": {
-    "mtime": 1796906837.1221821,
-    "seen": 1796910068.4669993,
-    "ast_hash": "506cb5239a9f0c88a4c9d3dba179e1af",
+    "mtime": 1796998393.0641687,
+    "seen": 1796999454.2108185,
+    "ast_hash": "cfe093e278b4c4c21991ba1cfa10aa85",
     "semantic_hash": ""
   },
   "apps/desktop/tests/companion-ui.spec.ts": {
@@ -1074,9 +1074,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/migration-006.spec.ts": {
-    "mtime": 1796906837.123182,
-    "seen": 1796910068.4669993,
-    "ast_hash": "79cd7640e0f7b7a8ba7101b26935fe39",
+    "mtime": 1796999125.057519,
+    "seen": 1796999454.2113228,
+    "ast_hash": "419a5776dd2143d71a7e57d628fec028",
     "semantic_hash": ""
   },
   "apps/desktop/tests/model-manager.spec.ts": {
@@ -1260,9 +1260,9 @@
     "semantic_hash": "b79d905a84342f5bc7bd920155ebfa88"
   },
   "packages/platform-contracts/src/index.ts": {
-    "mtime": 1796906837.1371825,
-    "seen": 1796910068.4669993,
-    "ast_hash": "b4917280c64ecc9ab6798a99c098ebf6",
+    "mtime": 1796999251.2051375,
+    "seen": 1796999454.2113366,
+    "ast_hash": "0c3e4ca2bc7ab3332dd1b0cf6785bccf",
     "semantic_hash": ""
   },
   "packages/platform-contracts/src/neural-memory.ts": {
@@ -3690,9 +3690,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/AgentProfileInspector.vue": {
-    "mtime": 1796911819.5501292,
-    "seen": 1796912126.730137,
-    "ast_hash": "c8520d269a8d3d7afebfb1f592a1050a",
+    "mtime": 1796999247.274313,
+    "seen": 1796999454.2108185,
+    "ast_hash": "e7040788cf3705b02953c7513b686b24",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/GalaxyCanvas.vue": {
@@ -3708,39 +3708,39 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/GalaxyNavigation.vue": {
-    "mtime": 1796911819.2410696,
-    "seen": 1796912126.730137,
-    "ast_hash": "a17eec0009312b368cfaba4f8ea2370f",
+    "mtime": 1796999247.5855105,
+    "seen": 1796999454.2108185,
+    "ast_hash": "dca83ae8f342e676f2c80d4f6fa5a929",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/PlanetInspector.vue": {
-    "mtime": 1796909635.1822805,
-    "seen": 1796910068.4669993,
-    "ast_hash": "67099f97582709c2bbfe7f4461307ede",
+    "mtime": 1796999247.6212995,
+    "seen": 1796999454.2108185,
+    "ast_hash": "ca10b51120fe11d2d47431bfdd9fbda6",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/RuleInspector.vue": {
-    "mtime": 1796909834.5398316,
-    "seen": 1796910068.4669993,
-    "ast_hash": "27980c85724a1af9b94fdbe897332e22",
+    "mtime": 1796999247.6612806,
+    "seen": 1796999454.2108185,
+    "ast_hash": "f2f19ce3741420449b24e113d2f8b96b",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/SkillInspector.vue": {
-    "mtime": 1796909635.4280467,
-    "seen": 1796910068.4669993,
-    "ast_hash": "9764855cd40ab182b97bb98fe665e3fa",
+    "mtime": 1796999247.7001562,
+    "seen": 1796999454.2108185,
+    "ast_hash": "77a51f716e5abd7816aaa07b9f6cf9e5",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/StarSystemWorkbench.vue": {
-    "mtime": 1796911819.3946297,
-    "seen": 1796912126.730137,
-    "ast_hash": "ac5de3c6b5a7b9b3117c60b3772641c9",
+    "mtime": 1796999247.7947197,
+    "seen": 1796999454.2108185,
+    "ast_hash": "e9d01055419d3af8aeb900b466ded387",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/ToolInspector.vue": {
-    "mtime": 1796909834.6219828,
-    "seen": 1796910068.4669993,
-    "ast_hash": "1200ef7953023866db02f3b6b729db5b",
+    "mtime": 1796999247.843539,
+    "seen": 1796999454.2108185,
+    "ast_hash": "957d5266980dfa6c191882cd121b5985",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/solaris/PlanetInformation.vue": {
@@ -3798,15 +3798,15 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/application/agent-resource-mapper.ts": {
-    "mtime": 1796911894.6552336,
-    "seen": 1796912126.730137,
-    "ast_hash": "8cd089e19d8ec739d93964a9242b8ef6",
+    "mtime": 1796999248.570962,
+    "seen": 1796999454.2108185,
+    "ast_hash": "32a1b5de8b9710cdde86bb178174964b",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/application/galaxy-fixture-loader.ts": {
-    "mtime": 1796911611.2124166,
-    "seen": 1796912126.730137,
-    "ast_hash": "ddb9d35cbd4317bb77f05b975d5b0541",
+    "mtime": 1796999248.5805452,
+    "seen": 1796999454.2108185,
+    "ast_hash": "43e2b25cadac8da5fa434ba2dcab10ef",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/application/galaxy-scene-sync.ts": {
@@ -3858,9 +3858,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/domain/resource-bindings.ts": {
-    "mtime": 1796909303.4244304,
-    "seen": 1796910068.4669993,
-    "ast_hash": "3989dc2fe5261917e016043beae325d6",
+    "mtime": 1796998420.3048835,
+    "seen": 1796999454.2108185,
+    "ast_hash": "0fcb8ad6770bc1368a36f10c5e9cc718",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/domain/star-system-model.ts": {
@@ -3906,9 +3906,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/engine/GalaxyScene.ts": {
-    "mtime": 1796913303.9999173,
-    "seen": 1796913466.0564775,
-    "ast_hash": "4ea4f68764e236bde0d830d3794a8bdf",
+    "mtime": 1796998474.5057857,
+    "seen": 1796999454.2108185,
+    "ast_hash": "1cd3ebede91f499fea6bb0ec8388abf9",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/engine/OrbitSystem.ts": {
@@ -3996,9 +3996,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/GalaxyView.vue": {
-    "mtime": 1796913250.350099,
-    "seen": 1796913466.0564775,
-    "ast_hash": "28bce365e8c624b452c4948fbfad5bf1",
+    "mtime": 1796998867.3615637,
+    "seen": 1796999454.2108185,
+    "ast_hash": "2fc71705067a5c36a87f121dcc29772e",
     "semantic_hash": ""
   },
   "apps/desktop/tests/agent-vision.spec.ts": {
@@ -4014,9 +4014,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/galaxy-domain-mapping.spec.ts": {
-    "mtime": 1796911840.685968,
-    "seen": 1796912126.730137,
-    "ast_hash": "7c4873cbb62ba7c1c8d0eaa4fd9bfe5e",
+    "mtime": 1796999288.9079263,
+    "seen": 1796999454.2113228,
+    "ast_hash": "ea7ff11c0da169fdb826167eebb9d703",
     "semantic_hash": ""
   },
   "apps/desktop/tests/galaxy-simulation-sync.spec.ts": {
@@ -4026,9 +4026,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/galaxy-ui.spec.ts": {
-    "mtime": 1796913294.0691507,
-    "seen": 1796913466.057476,
-    "ast_hash": "ce12bac24a9b9f0fd65cf8e26d8f02c8",
+    "mtime": 1796999250.6880279,
+    "seen": 1796999454.2113228,
+    "ast_hash": "a2689bf85c4cd0b85754f39bd4c77088",
     "semantic_hash": ""
   },
   "apps/desktop/tests/model-usage-dashboard.spec.ts": {
@@ -4350,21 +4350,21 @@
     "semantic_hash": ""
   },
   "docs/features/agent-galaxy/IMPLEMENTATION-REPORT.md": {
-    "mtime": 1796913987.272199,
-    "seen": 1796913994.2205486,
-    "ast_hash": "69060369fcdf3920068727862a395d5e",
+    "mtime": 1796999449.8089218,
+    "seen": 1796999454.2113366,
+    "ast_hash": "086ff9c6cc1eaa84ddc6403663df7c26",
     "semantic_hash": ""
   },
   "docs/features/agent-galaxy/README.md": {
-    "mtime": 1796913448.152175,
-    "seen": 1796913466.057476,
-    "ast_hash": "254362ebadd8469bc3d00608db159f63",
+    "mtime": 1796999069.449579,
+    "seen": 1796999454.2113366,
+    "ast_hash": "dbc90a56d46d300c14791d37f546c430",
     "semantic_hash": ""
   },
   "docs/features/agent-galaxy/TEST-PLAN.md": {
-    "mtime": 1796913448.4216752,
-    "seen": 1796913466.057476,
-    "ast_hash": "6d4ae597dacf905e5db563348838d97d",
+    "mtime": 1796999263.475466,
+    "seen": 1796999454.2113366,
+    "ast_hash": "34579da005990593a9fd917f0f005ff7",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/engine/AndromedaGalaxy.ts": {
@@ -4431,6 +4431,108 @@
     "mtime": 1796912908.1956925,
     "seen": 1796913466.057476,
     "ast_hash": "e97aba664ee22a3b8b1a332c396d0b47",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/security/agent-tool-authorization.service.ts": {
+    "mtime": 1796999245.3972988,
+    "seen": 1796999454.2108185,
+    "ast_hash": "a71f1989f9e1769231859ea0600a4e9b",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/services/agent-runtime-resolver.service.ts": {
+    "mtime": 1796999245.443267,
+    "seen": 1796999454.2108185,
+    "ast_hash": "910abfed7da97898e931150764ed1f1c",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/galaxy/AgentCreationWorkbench.vue": {
+    "mtime": 1796999247.1967566,
+    "seen": 1796999454.2108185,
+    "ast_hash": "2d886b02042973ae63a3be39cb16923d",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/galaxy/EffectiveConfigInspector.vue": {
+    "mtime": 1796999247.3425364,
+    "seen": 1796999454.2108185,
+    "ast_hash": "e6708bf82669fef43fd6b545121db583",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/galaxy/application/resource-import-parser.ts": {
+    "mtime": 1796999248.6050093,
+    "seen": 1796999454.2108185,
+    "ast_hash": "bfad493c64b65560e0272da1414d0960",
+    "semantic_hash": ""
+  },
+  "apps/desktop/tests/agent-galaxy-production.spec.ts": {
+    "mtime": 1796999297.1074052,
+    "seen": 1796999454.2108185,
+    "ast_hash": "103e72a21ea132f598fcdd88056231a9",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/API-CONTRACTS.md": {
+    "mtime": 1796999050.1498425,
+    "seen": 1796999454.2113366,
+    "ast_hash": "1c240381755baba5a91bb7513facc673",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/CHAT-INTEGRATION.md": {
+    "mtime": 1796999062.760416,
+    "seen": 1796999454.2113366,
+    "ast_hash": "c55434d38ea98a8d56d3310f23c64b63",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/DATABASE-MIGRATION-PLAN.md": {
+    "mtime": 1796999050.037874,
+    "seen": 1796999454.2113366,
+    "ast_hash": "be5b7528dd6f6fc7d0447e5ac59e5650",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/DOMAIN-AND-DATA-MODEL.md": {
+    "mtime": 1796999049.917445,
+    "seen": 1796999454.2113366,
+    "ast_hash": "8e782556c8d40d35ec030ebf4f172f22",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/EFFECTIVE-AGENT-CONFIGURATION.md": {
+    "mtime": 1796999062.6741498,
+    "seen": 1796999454.2113366,
+    "ast_hash": "e4b0d08b1b0d71794f6bd2470f7b7720",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/FUNCTIONAL-REQUIREMENTS.md": {
+    "mtime": 1796999049.7899206,
+    "seen": 1796999454.2113366,
+    "ast_hash": "c6349a002068e757fdcc625c2f56c5c3",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/IMPLEMENTATION-PLAN.md": {
+    "mtime": 1796998082.8547053,
+    "seen": 1796999454.2113366,
+    "ast_hash": "50a69c35db3e0196abd9f4e095274c15",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/PRODUCTION-ANALYSIS.md": {
+    "mtime": 1796998082.679118,
+    "seen": 1796999454.2113366,
+    "ast_hash": "cd5ada4131a0c9243cf966fcd4286d26",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/PRODUCTION-ROADMAP.md": {
+    "mtime": 1796998082.8011875,
+    "seen": 1796999454.2113366,
+    "ast_hash": "3e4751a286d579a1af1b3f1b0a01de56",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/TOOL-AUTHORIZATION.md": {
+    "mtime": 1796999062.9076412,
+    "seen": 1796999454.2113366,
+    "ast_hash": "7308418018120231f8dc54055c0dc4dd",
+    "semantic_hash": ""
+  },
+  "docs/features/agent-galaxy/UX-FLOWS.md": {
+    "mtime": 1796999063.020857,
+    "seen": 1796999454.2113366,
+    "ast_hash": "2389fe13f62edf41f14dc84265c9f8d0",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {

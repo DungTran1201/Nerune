@@ -402,7 +402,7 @@ async function runAuthorizedTest() {
 .notice-banner {
   padding: 7px 10px;
   border-radius: 7px;
-  background: rgba(15, 23, 42, 0.85);
+  background: rgba(2, 6, 23, 0.22);
   border: 1px solid rgba(56, 189, 248, 0.25);
   font-size: 0.7rem;
   color: #94a3b8;
@@ -417,7 +417,7 @@ async function runAuthorizedTest() {
 .kv-item {
   padding: 8px;
   border-radius: 7px;
-  background: rgba(15, 23, 42, 0.68);
+  background: rgba(2, 6, 23, 0.2);
   border: 1px solid rgba(148, 163, 184, 0.14);
   display: flex;
   flex-direction: column;
@@ -460,7 +460,7 @@ async function runAuthorizedTest() {
 .param-row {
   padding: 8px;
   border-radius: 7px;
-  background: rgba(15, 23, 42, 0.62);
+  background: rgba(2, 6, 23, 0.2);
   border: 1px solid rgba(148, 163, 184, 0.14);
 }
 
@@ -543,7 +543,7 @@ async function runAuthorizedTest() {
   gap: 8px;
   padding: 10px;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.65);
+  background: rgba(2, 6, 23, 0.2);
   border: 1px solid rgba(148, 163, 184, 0.16);
 }
 
@@ -558,7 +558,7 @@ async function runAuthorizedTest() {
   padding: 6px 10px;
   border-radius: 7px;
   border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(15, 23, 42, 0.85);
+  background: rgba(2, 6, 23, 0.22);
   color: #e2e8f0;
   font-size: 0.72rem;
   font-weight: 600;
@@ -591,7 +591,7 @@ async function runAuthorizedTest() {
   padding: 5px 7px;
   border-radius: 6px;
   border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(15, 23, 42, 0.9);
+  background: rgba(2, 6, 23, 0.28);
   color: #f8fafc;
   font-size: 0.72rem;
 }

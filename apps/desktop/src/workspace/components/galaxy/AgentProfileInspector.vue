@@ -8,12 +8,14 @@ const props = defineProps<{
   star: StarDefinition;
   systemName: string;
   role: string;
+  closable?: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: "agent-updated"): void;
   (e: "agent-cloned", newAgentId: string): void;
   (e: "agent-deleted"): void;
+  (e: "close"): void;
 }>();
 
 const store = useAppStore();
@@ -281,6 +283,16 @@ async function executeConfirmedLifecycle() {
         <span v-else class="live-badge">SAVED</span>
         <span v-if="isActiveDefault" class="active-badge">ACTIVE DEFAULT</span>
         <span v-if="isDirty" class="dirty-badge">UNSAVED</span>
+        <button
+          v-if="closable"
+          id="profile-inspector-close-btn"
+          type="button"
+          class="panel-close-btn"
+          aria-label="Close profile inspector"
+          @click="emit('close')"
+        >
+          ✕
+        </button>
       </div>
       <h4>{{ star.profile.name }}</h4>
       <p class="role-line">
@@ -665,8 +677,8 @@ async function executeConfirmedLifecycle() {
 .kv-item {
   padding: 8px;
   border-radius: 7px;
-  background: rgba(15, 23, 42, 0.68);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: rgba(2, 6, 23, 0.2);
+  border: 1px solid rgba(148, 163, 184, 0.2);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -694,11 +706,22 @@ async function executeConfirmedLifecycle() {
 .field-card {
   padding: 9px 10px;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.62);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: rgba(2, 6, 23, 0.2);
+  border: 1px solid rgba(148, 163, 184, 0.2);
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.panel-close-btn {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: transparent;
+  color: #e2e8f0;
+  font-size: 0.7rem;
+  cursor: pointer;
 }
 
 .field-label {
@@ -778,9 +801,9 @@ async function executeConfirmedLifecycle() {
   flex: 1 1 auto;
   padding: 7px 10px;
   border-radius: 7px;
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  background: rgba(15, 23, 42, 0.78);
-  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(2, 6, 23, 0.22);
+  color: #f1f5f9;
   font-size: 0.72rem;
   font-weight: 600;
   cursor: pointer;
@@ -815,8 +838,8 @@ async function executeConfirmedLifecycle() {
   width: 100%;
   padding: 6px 8px;
   border-radius: 6px;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(2, 6, 23, 0.28);
   color: #f8fafc;
   font-size: 0.74rem;
 }
@@ -831,8 +854,8 @@ async function executeConfirmedLifecycle() {
   gap: 6px;
   padding: 8px;
   border-radius: 7px;
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: rgba(2, 6, 23, 0.2);
+  border: 1px solid rgba(148, 163, 184, 0.2);
 }
 
 .checkbox-row,

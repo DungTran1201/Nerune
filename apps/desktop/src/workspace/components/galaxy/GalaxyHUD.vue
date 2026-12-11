@@ -270,7 +270,7 @@ function handleSystemSelect(event: Event) {
       </button>
 
       <button
-        v-if="!hyperspace.active"
+        v-if="!hyperspace.active && !isLocalFocus"
         id="galaxy-inspector-toggle-btn"
         type="button"
         class="hud-action-btn"
@@ -510,7 +510,7 @@ function handleSystemSelect(event: Event) {
   position: absolute;
   top: 12px;
   left: 14px;
-  right: 14px;
+  right: 118px;
   z-index: 20;
   display: flex;
   justify-content: space-between;

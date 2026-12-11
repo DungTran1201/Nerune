@@ -3690,9 +3690,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/AgentProfileInspector.vue": {
-    "mtime": 1796999247.274313,
-    "seen": 1796999454.2108185,
-    "ast_hash": "e7040788cf3705b02953c7513b686b24",
+    "mtime": 1797004166.7802308,
+    "seen": 1797004343.0374987,
+    "ast_hash": "739258d75dca3bd12a0fcb5e9af40b4b",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/GalaxyCanvas.vue": {
@@ -3702,45 +3702,45 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/GalaxyHUD.vue": {
-    "mtime": 1796913250.175423,
-    "seen": 1796913466.0564775,
-    "ast_hash": "f60a2deaec015c7b18dcc26ff8111f79",
+    "mtime": 1797004167.1392536,
+    "seen": 1797004343.0374987,
+    "ast_hash": "201c1d77d9322cdb7d840a4965e3ada1",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/GalaxyNavigation.vue": {
-    "mtime": 1796999247.5855105,
-    "seen": 1796999454.2108185,
-    "ast_hash": "dca83ae8f342e676f2c80d4f6fa5a929",
+    "mtime": 1797004266.5841634,
+    "seen": 1797004343.0374987,
+    "ast_hash": "8fb34895ae8a00680e7ea70067e9bbb0",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/PlanetInspector.vue": {
-    "mtime": 1796999247.6212995,
-    "seen": 1796999454.2108185,
-    "ast_hash": "ca10b51120fe11d2d47431bfdd9fbda6",
+    "mtime": 1797004220.965455,
+    "seen": 1797004343.0374987,
+    "ast_hash": "7ea889b1da2a3f36d7606b4470479397",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/RuleInspector.vue": {
-    "mtime": 1796999247.6612806,
-    "seen": 1796999454.2108185,
-    "ast_hash": "f2f19ce3741420449b24e113d2f8b96b",
+    "mtime": 1797004221.3159256,
+    "seen": 1797004343.0374987,
+    "ast_hash": "8acaae2a7ba8a5078326ad3e7c48e892",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/SkillInspector.vue": {
-    "mtime": 1796999247.7001562,
-    "seen": 1796999454.2108185,
-    "ast_hash": "77a51f716e5abd7816aaa07b9f6cf9e5",
+    "mtime": 1797004221.1904683,
+    "seen": 1797004343.0374987,
+    "ast_hash": "cad41475ef5b66b78ecde84e69ac2efa",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/StarSystemWorkbench.vue": {
-    "mtime": 1796999247.7947197,
-    "seen": 1796999454.2108185,
-    "ast_hash": "e9d01055419d3af8aeb900b466ded387",
+    "mtime": 1797004166.3961008,
+    "seen": 1797004343.0374987,
+    "ast_hash": "a124ec1c80db37354743c8e62ce90d28",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/ToolInspector.vue": {
-    "mtime": 1796999247.843539,
-    "seen": 1796999454.2108185,
-    "ast_hash": "957d5266980dfa6c191882cd121b5985",
+    "mtime": 1797004221.0737548,
+    "seen": 1797004343.0374987,
+    "ast_hash": "ad4077baf20b7e0ae1af2ce49678e4e4",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/solaris/PlanetInformation.vue": {
@@ -3882,15 +3882,15 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/engine/GalaxyCamera.ts": {
-    "mtime": 1796913303.8710454,
-    "seen": 1796913466.0564775,
-    "ast_hash": "26054beaf520a06b4471df2b9ef7b35c",
+    "mtime": 1797004081.2884727,
+    "seen": 1797004343.0374987,
+    "ast_hash": "8dbf718e606347a8da5bcc8327efc879",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/engine/GalaxyEngine.ts": {
-    "mtime": 1796913303.9560544,
-    "seen": 1796913466.0564775,
-    "ast_hash": "8cd9fab4874bfe57bd85fd6b91543ece",
+    "mtime": 1797004081.432352,
+    "seen": 1797004343.0374987,
+    "ast_hash": "5d489fb106ef8e8047efa2e69fdc0784",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/engine/GalaxyLOD.ts": {
@@ -3996,9 +3996,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/GalaxyView.vue": {
-    "mtime": 1796998867.3615637,
-    "seen": 1796999454.2108185,
-    "ast_hash": "2fc71705067a5c36a87f121dcc29772e",
+    "mtime": 1797004268.9544585,
+    "seen": 1797004343.0374987,
+    "ast_hash": "d0ffe8a999a41c88934fd79cf417d477",
     "semantic_hash": ""
   },
   "apps/desktop/tests/agent-vision.spec.ts": {
@@ -4026,9 +4026,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/galaxy-ui.spec.ts": {
-    "mtime": 1796999250.6880279,
-    "seen": 1796999454.2113228,
-    "ast_hash": "a2689bf85c4cd0b85754f39bd4c77088",
+    "mtime": 1797004270.1721518,
+    "seen": 1797004343.0374987,
+    "ast_hash": "9a330ad2026bd3a9cf8a4d376a120554",
     "semantic_hash": ""
   },
   "apps/desktop/tests/model-usage-dashboard.spec.ts": {
@@ -4452,9 +4452,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/EffectiveConfigInspector.vue": {
-    "mtime": 1796999247.3425364,
-    "seen": 1796999454.2108185,
-    "ast_hash": "e6708bf82669fef43fd6b545121db583",
+    "mtime": 1797004167.1003468,
+    "seen": 1797004343.0374987,
+    "ast_hash": "1a6402553210340f24d3e54d915eecfe",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/application/resource-import-parser.ts": {
@@ -4533,6 +4533,12 @@
     "mtime": 1796999063.020857,
     "seen": 1796999454.2113366,
     "ast_hash": "2389fe13f62edf41f14dc84265c9f8d0",
+    "semantic_hash": ""
+  },
+  "apps/desktop/src/workspace/components/galaxy/StarSystemRadialMenu.vue": {
+    "mtime": 1797004266.7375503,
+    "seen": 1797004343.0374987,
+    "ast_hash": "cba0813355834a69583d0d23e24693dd",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {

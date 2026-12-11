@@ -237,7 +237,7 @@ export class GalaxyCamera {
       SYSTEM_BOUNDS.maxDistance,
       boundaryRadius * 3.8,
     );
-    this.targetDistance = Math.max(starRadius * 6.8, 26);
+    this.targetDistance = Math.max(starRadius * 5.2, 20);
     this.updateDynamicClipping(0.3, this.galaxyBounds.deepSpaceRadius * 1.8);
   }
 

@@ -306,7 +306,7 @@ async function handleAssignExisting() {
 .kv-item {
   padding: 8px;
   border-radius: 7px;
-  background: rgba(15, 23, 42, 0.68);
+  background: rgba(2, 6, 23, 0.2);
   border: 1px solid rgba(148, 163, 184, 0.14);
   display: flex;
   flex-direction: column;
@@ -351,7 +351,7 @@ async function handleAssignExisting() {
   text-align: left;
   padding: 9px 10px;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.7);
+  background: rgba(2, 6, 23, 0.2);
   border: 1px solid rgba(148, 163, 184, 0.16);
   color: #f1f5f9;
   cursor: pointer;
@@ -411,7 +411,7 @@ async function handleAssignExisting() {
   gap: 6px;
   padding: 9px;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.65);
+  background: rgba(2, 6, 23, 0.2);
   border: 1px solid rgba(148, 163, 184, 0.16);
 }
 
@@ -426,7 +426,7 @@ async function handleAssignExisting() {
   padding: 5px 7px;
   border-radius: 6px;
   border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(15, 23, 42, 0.9);
+  background: rgba(2, 6, 23, 0.28);
   color: #f8fafc;
   font-size: 0.72rem;
 }
@@ -447,7 +447,7 @@ async function handleAssignExisting() {
   padding: 4px 8px;
   border-radius: 6px;
   border: 1px solid rgba(148, 163, 184, 0.25);
-  background: rgba(15, 23, 42, 0.8);
+  background: rgba(2, 6, 23, 0.22);
   color: #e2e8f0;
   font-size: 0.68rem;
   font-weight: 600;

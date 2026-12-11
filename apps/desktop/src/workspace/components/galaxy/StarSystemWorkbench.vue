@@ -15,6 +15,7 @@ export type SystemWorkbenchTab =
 const props = defineProps<{
   system: StarSystemDefinition;
   initialTab?: SystemWorkbenchTab;
+  focusedTabOnly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -28,6 +29,7 @@ const emit = defineEmits<{
   ): void;
   (e: "agent-cloned", newAgentId: string): void;
   (e: "agent-deleted"): void;
+  (e: "close"): void;
 }>();
 
 const store = useAppStore();
@@ -379,7 +381,36 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
 
 <template>
   <div id="galaxy-system-workbench" class="system-workbench">
-    <div class="system-header">
+    <div v-if="focusedTabOnly" class="radial-panel-topbar">
+      <div class="radial-panel-title-wrap">
+        <span class="type-badge">{{
+          TABS.find((t) => t.id === activeTab)?.label?.toUpperCase() || "PANEL"
+        }}</span>
+        <span class="radial-sys-title">{{ system.star.profile.name }}</span>
+      </div>
+      <div class="radial-top-actions">
+        <button
+          v-if="!system.isDemo"
+          id="workbench-start-chat-btn"
+          type="button"
+          class="inline-tiny-btn primary"
+          @click="handleStartChat"
+        >
+          Chat
+        </button>
+        <button
+          id="workbench-close-panel-btn"
+          type="button"
+          class="inline-tiny-btn"
+          aria-label="Close panel"
+          @click="emit('close')"
+        >
+          ✕
+        </button>
+      </div>
+    </div>
+
+    <div v-else class="system-header">
       <div class="badges-row">
         <span class="type-badge">STAR SYSTEM</span>
         <span v-if="system.isDemo" class="demo-badge">DEMO</span>
@@ -418,7 +449,12 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
       {{ actionNotice }}
     </div>
 
-    <div class="tab-bar" role="tablist" aria-label="Star System Sections">
+    <div
+      v-if="!focusedTabOnly"
+      class="tab-bar"
+      role="tablist"
+      aria-label="Star System Sections"
+    >
       <button
         v-for="tab in TABS"
         :key="tab.id"
@@ -1240,10 +1276,11 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
   width: 100%;
   padding: 6px 8px;
   border-radius: 7px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(2, 6, 23, 0.22);
   color: #f8fafc;
   font-size: 0.72rem;
+  backdrop-filter: blur(4px);
 }
 
 .filter-row {
@@ -1285,9 +1322,9 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
 .inline-tiny-btn {
   padding: 5px 8px;
   border-radius: 6px;
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  background: rgba(15, 23, 42, 0.85);
-  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(2, 6, 23, 0.22);
+  color: #e2e8f0;
   font-size: 0.67rem;
   font-weight: 600;
   cursor: pointer;
@@ -1325,8 +1362,8 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
   gap: 6px;
   padding: 9px;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.65);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(2, 6, 23, 0.2);
+  border: 1px solid rgba(148, 163, 184, 0.2);
 }
 
 .catalog-row {
@@ -1336,8 +1373,40 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
   gap: 8px;
   padding: 6px 8px;
   border-radius: 6px;
-  background: rgba(2, 6, 23, 0.45);
-  border: 1px solid rgba(148, 163, 184, 0.12);
+  background: transparent;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.radial-panel-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.radial-panel-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.radial-sys-title {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #f8fafc;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.radial-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .empty-tab-note,

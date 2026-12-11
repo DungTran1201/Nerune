@@ -104,6 +104,7 @@ export class GalaxyEngine {
   private lastPointerPos: { x: number; y: number } | null = null;
   private dragButton = 0;
   private isDraggingCamera = false;
+  private pendingStarFocusId: string | null = null;
 
   private resizeObserver: ResizeObserver | null = null;
   private reducedMotionMedia: MediaQueryList | null = null;
@@ -337,6 +338,23 @@ export class GalaxyEngine {
       out.cameraFlightAlpha,
       out.fovOffsetDeg,
     );
+
+    if (
+      out.phase === "STAR_SYSTEM_FOCUS" &&
+      this.focusedSystemId &&
+      this.pendingStarFocusId === this.focusedSystemId
+    ) {
+      this.pendingStarFocusId = null;
+      const sys = this.galaxyScene.systems.get(this.focusedSystemId);
+      if (sys) {
+        const starPos = sys.getStarWorldPosition(this.tempVec);
+        this.cameraController.focusStar(
+          starPos,
+          sys.definition.star.radius,
+          sys.definition.orbit.boundaryRadius,
+        );
+      }
+    }
   }
 
   public skipHyperspace(): void {
@@ -349,10 +367,20 @@ export class GalaxyEngine {
         if (!sys.isLocalRebased()) {
           sys.setLocalRebaseActive(true, this.galacticTime);
         }
-        this.cameraController?.focusSystem(
-          { x: 0, y: 0, z: 0 },
-          sys.definition.orbit.boundaryRadius,
-        );
+        if (this.pendingStarFocusId === this.focusedSystemId) {
+          this.pendingStarFocusId = null;
+          const starPos = sys.getStarWorldPosition(this.tempVec);
+          this.cameraController?.focusStar(
+            starPos,
+            sys.definition.star.radius,
+            sys.definition.orbit.boundaryRadius,
+          );
+        } else {
+          this.cameraController?.focusSystem(
+            { x: 0, y: 0, z: 0 },
+            sys.definition.orbit.boundaryRadius,
+          );
+        }
         this.cameraController?.syncImmediate();
       }
     } else if (out.phase === "GALAXY_OVERVIEW") {
@@ -586,9 +614,11 @@ export class GalaxyEngine {
       this.hyperspace.getEnvironmentMode() !== "local" ||
       this.focusedSystemId !== systemId
     ) {
+      this.pendingStarFocusId = systemId;
       this.selectSystem(systemId);
       return;
     }
+    this.pendingStarFocusId = null;
     const start = performance.now();
     this.mode = "system";
     this.focusedSystemId = systemId;

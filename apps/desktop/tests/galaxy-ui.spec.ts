@@ -42,124 +42,99 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     expect(wrapper.find("#agent-galaxy-view").exists()).toBe(true);
   });
 
-  it("displays Production mode by default and reveals 10 Demo Systems only when Demo Mode is toggled ON", async () => {
+  it("renders minimal transparent Overview (Search + Filter beside, Star Systems list, New Star System at bottom-right) without Demo or redundant legend/metrics", async () => {
     const wrapper = mount(GalaxyView);
     await flushPromises();
 
-    // Production mode defaults Demo Mode OFF
+    // Minimal Overview panel exists without Demo, intro, metrics grid, or color legend
     expect(wrapper.find("#galaxy-overview-inspector").exists()).toBe(true);
-    expect(wrapper.find("#galaxy-demo-mode-toggle").text()).toContain("OFF");
-    expect(wrapper.find("#galaxy-create-agent-btn").exists()).toBe(true);
     expect(wrapper.find("#galaxy-overview-search").exists()).toBe(true);
     expect(wrapper.find("#galaxy-overview-filter").exists()).toBe(true);
-    const prodSystems = Number(wrapper.find("#galaxy-metric-systems").text());
-    expect(prodSystems).toBe(store.state.agents.length);
+    expect(wrapper.find("#galaxy-new-star-system-btn").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-new-star-system-btn").text()).toContain(
+      "New Star System",
+    );
+
+    expect(wrapper.find("#galaxy-demo-mode-toggle").exists()).toBe(false);
+    expect(wrapper.find("#galaxy-create-agent-btn").exists()).toBe(false);
+    expect(wrapper.find("#galaxy-metric-systems").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("SOLARIS OBSERVATORY");
+    expect(wrapper.text()).not.toContain("Central Star = Agent Profile");
     expect(
       wrapper.find("#galaxy-fallback-system-sys_researcher").exists(),
     ).toBe(false);
 
-    // Toggle Demo Mode ON
-    await wrapper.find("#galaxy-demo-mode-toggle").trigger("click");
-    await flushPromises();
-    expect(wrapper.find("#galaxy-demo-mode-toggle").text()).toContain("ON");
-    const totalSystems = Number(wrapper.find("#galaxy-metric-systems").text());
-    expect(totalSystems).toBeGreaterThanOrEqual(10);
-
-    // Fallback spatial overview renders all systems including the 10 demo systems
-    expect(
-      wrapper.find("#galaxy-fallback-system-sys_researcher").exists(),
-    ).toBe(true);
-    expect(
-      wrapper.find("#galaxy-fallback-system-sys_system_architect").exists(),
-    ).toBe(true);
-
-    // 1. Click Star System -> Star System Workbench
-    await wrapper
-      .find("#galaxy-fallback-system-sys_researcher")
-      .trigger("click");
-    expect(wrapper.find("#galaxy-system-workbench").exists()).toBe(true);
-    expect(wrapper.find("#galaxy-system-workbench").text()).toContain(
-      "Researcher System",
-    );
-    expect(wrapper.find("#galaxy-breadcrumb").text()).toContain(
-      "Researcher System",
-    );
-
-    // 2. Click Central Star -> Agent Profile Inspector (read-only for DEMO)
-    await wrapper.find("#galaxy-fallback-star-sys_researcher").trigger("click");
-    expect(wrapper.find("#galaxy-profile-inspector").exists()).toBe(true);
-    expect(wrapper.find("#galaxy-profile-inspector").text()).toContain(
-      "Lyra (DEMO)",
-    );
-    // Demo star inspector must remain strictly read-only
-    expect(wrapper.find("#galaxy-profile-inspector input").exists()).toBe(
-      false,
-    );
-    expect(wrapper.find("#galaxy-profile-inspector textarea").exists()).toBe(
-      false,
-    );
-    expect(wrapper.find("#galaxy-edit-profile-btn").exists()).toBe(false);
-
-    // 3. Click Planet -> Planet (Tool Category) Inspector
-    await wrapper
-      .find("#galaxy-fallback-planet-planet_sys_researcher_sources")
-      .trigger("click");
-    expect(wrapper.find("#galaxy-planet-inspector").exists()).toBe(true);
-    expect(wrapper.find("#galaxy-planet-inspector").text()).toContain(
-      "Sources",
-    );
-
-    // 4. Click Satellite -> Tool Inspector (read-only)
-    await wrapper
-      .find("#galaxy-fallback-sat-sat_sys_researcher_demo_tool_res_doi_verify")
-      .trigger("click");
-    expect(wrapper.find("#galaxy-tool-inspector").exists()).toBe(true);
-    expect(wrapper.find("#galaxy-tool-inspector").text()).toContain(
-      "DOI Metadata Check",
-    );
-    expect(wrapper.find("#galaxy-tool-inspector").text()).toContain(
-      "read-only",
-    );
-
-    // 5. Click Inner Belt Skill Asteroid -> Skill Inspector
-    await wrapper
-      .find("#galaxy-fallback-skill-demo_skill_res_lit_review")
-      .trigger("click");
-    expect(wrapper.find("#galaxy-skill-inspector").exists()).toBe(true);
-    expect(wrapper.find("#galaxy-skill-inspector").text()).toContain(
-      "Systematic Literature Sweep",
-    );
-
-    // 6. Click Outer Belt Rule Asteroid -> Rule Inspector (Global vs Agent)
-    await wrapper
-      .find("#galaxy-fallback-rule-demo_rule_global_read_only_boundary")
-      .trigger("click");
-    expect(wrapper.find("#galaxy-rule-inspector").exists()).toBe(true);
-    expect(wrapper.find("#galaxy-rule-inspector").text()).toContain(
-      "GLOBAL RULE",
-    );
-
-    await wrapper
-      .find("#galaxy-fallback-rule-demo_rule_res_primary_sources")
-      .trigger("click");
-    expect(wrapper.find("#galaxy-rule-inspector").text()).toContain(
-      "AGENT RULE",
-    );
-
-    // 7. Collapse and expand Inspector without losing selection state
-    await wrapper.find("#galaxy-inspector-toggle-btn").trigger("click");
-    expect(wrapper.find("#galaxy-inspector-panel").exists()).toBe(false);
-    expect(wrapper.find("#galaxy-canvas-container").exists()).toBe(true);
-
-    await wrapper.find("#galaxy-inspector-toggle-btn").trigger("click");
-    expect(wrapper.find("#galaxy-inspector-panel").exists()).toBe(true);
-    expect(wrapper.find("#galaxy-rule-inspector").exists()).toBe(true);
+    // Click "+ New Star System" -> opens creation modal
+    await wrapper.find("#galaxy-new-star-system-btn").trigger("click");
+    expect(wrapper.find("#agent-creation-workbench").exists()).toBe(true);
+    await wrapper.find("#close-create-agent-btn").trigger("click");
+    expect(wrapper.find("#agent-creation-workbench").exists()).toBe(false);
   });
 
-  it("supports simulation controls, Andromeda layer toggles, and strictly omits forbidden HUD/Demo actions", async () => {
+  it("removes legacy Star System sidebar, renders bottom-right quarter-circle radial menu with 5 fan actions, and focuses star on Profile", async () => {
+    const liveAgent = store.state.agents[0]!;
+    const liveSysId = `live_${liveAgent.id}`;
     const wrapper = mount(GalaxyView);
     await flushPromises();
-    await wrapper.find("#galaxy-demo-mode-toggle").trigger("click");
+
+    // Enter Star System focus
+    await wrapper.find(`#galaxy-dir-${liveSysId}`).trigger("click");
+    await flushPromises();
+
+    // Legacy right sidebar must be gone when initially entering Star System
+    expect(wrapper.find("#galaxy-inspector-panel").exists()).toBe(false);
+    expect(wrapper.find("#galaxy-system-workbench").exists()).toBe(false);
+
+    // Bottom-right quarter-circle radial trigger is visible
+    const trigger = wrapper.find("#galaxy-radial-trigger");
+    expect(trigger.exists()).toBe(true);
+    expect(trigger.attributes("aria-expanded")).toBe("false");
+
+    // Click trigger -> fans out 5 actions: Profile, Tools, Skills, Rules, Config
+    await trigger.trigger("click");
+    expect(
+      wrapper.find("#galaxy-radial-trigger").attributes("aria-expanded"),
+    ).toBe("true");
+    expect(wrapper.find("#radial-action-profile").text()).toContain("Profile");
+    expect(wrapper.find("#radial-action-tools").text()).toContain("Tools");
+    expect(wrapper.find("#radial-action-skills").text()).toContain("Skills");
+    expect(wrapper.find("#radial-action-rules").text()).toContain("Rules");
+    expect(wrapper.find("#radial-action-effective").text()).toContain("Config");
+
+    // Click Profile -> opens AgentProfileInspector (centered on star) with close button
+    await wrapper.find("#radial-action-profile").trigger("click");
+    expect(wrapper.find("#galaxy-profile-inspector").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-profile-inspector").text()).toContain(
+      liveAgent.name,
+    );
+    expect(wrapper.find("#galaxy-start-chat-btn").exists()).toBe(true);
+    expect(wrapper.find("#galaxy-edit-profile-btn").exists()).toBe(true);
+
+    // Click Tools -> opens focused Tools panel without legacy 6-tab bar
+    await wrapper.find("#radial-action-tools").trigger("click");
+    expect(wrapper.find("#galaxy-system-workbench").exists()).toBe(true);
+    expect(wrapper.find("#workbench-tab-overview").exists()).toBe(false);
+    expect(wrapper.find("#workbench-tools-search").exists()).toBe(true);
+
+    // Click Skills, Rules, Config
+    await wrapper.find("#radial-action-skills").trigger("click");
+    expect(wrapper.find("#workbench-skills-search").exists()).toBe(true);
+
+    await wrapper.find("#radial-action-rules").trigger("click");
+    expect(wrapper.find("#workbench-rules-search").exists()).toBe(true);
+
+    await wrapper.find("#radial-action-effective").trigger("click");
+    expect(wrapper.find("#galaxy-effective-config").exists()).toBe(true);
+
+    // Closing focused panel restores completely clean 3D view + quarter-circle trigger
+    await wrapper.find("#workbench-close-panel-btn").trigger("click");
+    expect(wrapper.find("#galaxy-inspector-panel").exists()).toBe(false);
+    expect(wrapper.find("#galaxy-radial-trigger").exists()).toBe(true);
+  });
+
+  it("supports simulation controls, Andromeda layer toggles, and 3D celestial fallback drill-down", async () => {
+    const liveSysId = `live_${store.state.agents[0]!.id}`;
+    const wrapper = mount(GalaxyView);
     await flushPromises();
 
     expect(wrapper.find("#galaxy-sim-controls").exists()).toBe(true);
@@ -178,10 +153,15 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     expect(wrapper.find("#galaxy-toggle-belts-btn").exists()).toBe(true);
     expect(wrapper.find("#galaxy-reset-camera-btn").exists()).toBe(true);
 
+    // Collapsing overview inspector hides panel without unmounting 3D canvas
+    await wrapper.find("#galaxy-inspector-toggle-btn").trigger("click");
+    expect(wrapper.find("#galaxy-inspector-panel").exists()).toBe(false);
+    expect(wrapper.find("#galaxy-canvas-container").exists()).toBe(true);
+    await wrapper.find("#galaxy-inspector-toggle-btn").trigger("click");
+    expect(wrapper.find("#galaxy-overview-inspector").exists()).toBe(true);
+
     // Scoped Local HUD check: selecting a system removes Overview-only layer controls and reveals Return to Galaxy
-    await wrapper
-      .find("#galaxy-fallback-system-sys_developer")
-      .trigger("click");
+    await wrapper.find(`#galaxy-fallback-system-${liveSysId}`).trigger("click");
     expect(wrapper.find("#galaxy-return-btn").exists()).toBe(true);
     expect(wrapper.find("#galaxy-fit-btn").exists()).toBe(false);
     expect(wrapper.find("#galaxy-toggle-rotation-btn").exists()).toBe(false);
@@ -195,15 +175,6 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     // Honest telemetry card checks
     await wrapper.find("#galaxy-perf-toggle-btn").trigger("click");
     expect(wrapper.find("#galaxy-perf-card").text()).toContain("Unavailable");
-
-    // Forbidden UI actions must not exist
-    const text = wrapper.text();
-    expect(text).not.toContain("+ New Skill");
-    expect(text).not.toContain("+ New Rule");
-    expect(text).not.toContain("Create Star System");
-    expect(text).not.toContain("Delete Star System");
-    expect(text).not.toContain("Upload Skill");
-    expect(text).not.toContain("Execute Tool");
   });
 
   it("dynamically reflects added/removed Skills in live agent system without duplicate asteroids", async () => {
@@ -237,7 +208,7 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     );
   });
 
-  it("opens Agent Creation Workbench modal, previews Effective Config, and separates Focused Agent from Active Default Agent", async () => {
+  it("filters Star Systems by search and separates Focused Agent from Active Default Agent", async () => {
     const secondAgent = {
       ...store.state.agents[0]!,
       id: "agent_second_focus",
@@ -255,12 +226,6 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     const wrapper = mount(GalaxyView);
     await flushPromises();
 
-    // Open Create Agent Modal
-    await wrapper.find("#galaxy-create-agent-btn").trigger("click");
-    expect(wrapper.find("#agent-creation-workbench").exists()).toBe(true);
-    await wrapper.find("#close-create-agent-btn").trigger("click");
-    expect(wrapper.find("#agent-creation-workbench").exists()).toBe(false);
-
     // Search filters live systems
     await wrapper.find("#galaxy-overview-search").setValue("Vega Focused");
     expect(wrapper.find("#galaxy-dir-live_agent_second_focus").exists()).toBe(
@@ -273,15 +238,13 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     expect(store.state.focusedAgentId).toBe("agent_second_focus");
     expect(store.state.activeAgentId).toBe(originalActive);
 
-    // Open Config tab (Effective Config Preview) & Profile edit button
-    await wrapper.find("#workbench-tab-effective").trigger("click");
+    // Radial menu -> Config opens Effective Config without mutating activeAgentId
+    await wrapper.find("#galaxy-radial-trigger").trigger("click");
+    await wrapper.find("#radial-action-effective").trigger("click");
     expect(wrapper.find("#galaxy-effective-config").exists()).toBe(true);
     expect(wrapper.find("#galaxy-effective-config").text()).toContain(
       "Vega Focused",
     );
-
-    await wrapper.find("#workbench-tab-profile").trigger("click");
-    expect(wrapper.find("#galaxy-start-chat-btn").exists()).toBe(true);
-    expect(wrapper.find("#galaxy-edit-profile-btn").exists()).toBe(true);
+    expect(store.state.activeAgentId).toBe(originalActive);
   });
 });

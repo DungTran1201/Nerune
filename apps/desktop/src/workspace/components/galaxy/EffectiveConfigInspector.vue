@@ -439,8 +439,8 @@ watch(
 .summary-card {
   padding: 9px 10px;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.68);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(2, 6, 23, 0.22);
+  border: 1px solid rgba(148, 163, 184, 0.2);
   display: flex;
   flex-direction: column;
   gap: 6px;
