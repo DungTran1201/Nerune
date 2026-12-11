@@ -112,6 +112,32 @@ export function sanitizeToolFunctionName(nameOrId: string): string {
   return prefixed.slice(0, 64);
 }
 
+function serializeToolParameterSchema(
+  paramDef: ToolParameterSchema,
+  includeDefault: boolean,
+): Record<string, unknown> {
+  const description =
+    !includeDefault && paramDef.default !== undefined
+      ? `${paramDef.description} (default: ${String(paramDef.default)})`.trim()
+      : paramDef.description;
+  const prop: Record<string, unknown> = {
+    type: paramDef.type,
+    description,
+  };
+  if (paramDef.enum) {
+    prop.enum = paramDef.enum;
+  }
+  if (includeDefault && paramDef.default !== undefined) {
+    prop.default = paramDef.default;
+  }
+  if (paramDef.type === "array") {
+    prop.items = paramDef.items
+      ? serializeToolParameterSchema(paramDef.items, includeDefault)
+      : { type: "string" };
+  }
+  return prop;
+}
+
 /**
  * Converts ToolParameterSchema records into JSON Schema object format expected by LLM providers.
  */
@@ -128,21 +154,10 @@ export function toToolJsonSchema(
   const required: string[] = [];
 
   for (const [paramName, paramDef] of Object.entries(parameters)) {
-    const description =
-      !includeDefault && paramDef.default !== undefined
-        ? `${paramDef.description} (default: ${String(paramDef.default)})`.trim()
-        : paramDef.description;
-    const prop: Record<string, unknown> = {
-      type: paramDef.type,
-      description,
-    };
-    if (paramDef.enum) {
-      prop.enum = paramDef.enum;
-    }
-    if (includeDefault && paramDef.default !== undefined) {
-      prop.default = paramDef.default;
-    }
-    properties[paramName] = prop;
+    properties[paramName] = serializeToolParameterSchema(
+      paramDef,
+      includeDefault,
+    );
     if (paramDef.required) {
       required.push(paramName);
     }

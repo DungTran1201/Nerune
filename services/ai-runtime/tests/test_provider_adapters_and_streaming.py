@@ -174,7 +174,18 @@ def test_gemini_strips_default_from_tool_schema_and_distinguishes_400_from_401()
                     description="Intensity scale",
                     required=False,
                     default=1.0,
-                )
+                ),
+                "extensions": ToolParameterSchema(
+                    type="array",
+                    description="File extensions",
+                    required=False,
+                    items=ToolParameterSchema(type="string", description="Extension"),
+                ),
+                "tags": ToolParameterSchema(
+                    type="array",
+                    description="Fallback array without explicit items",
+                    required=False,
+                ),
             },
         )
     ]
@@ -257,9 +268,14 @@ def test_gemini_strips_default_from_tool_schema_and_distinguishes_400_from_401()
             stream=False,
         )
         assert res.content == "Schema ok"
-        prop = captured_payload["tools"][0]["functionDeclarations"][0]["parameters"]["properties"]["intensity"]
+        props = captured_payload["tools"][0]["functionDeclarations"][0]["parameters"]["properties"]
+        prop = props["intensity"]
         assert "default" not in prop
         assert "1.0" in prop["description"]
+        assert props["extensions"]["type"].lower() == "array"
+        assert props["extensions"]["items"]["type"].lower() == "string"
+        assert props["tags"]["type"].lower() == "array"
+        assert props["tags"]["items"]["type"].lower() == "string"
 
         # 4. Non-auth HTTP 400 INVALID_ARGUMENT must map to 400 invalid_request (NOT 401 provider_auth_error)
         mode = "bad_schema"

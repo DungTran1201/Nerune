@@ -407,6 +407,7 @@ export interface ToolParameterSchema {
   required?: boolean;
   enum?: (string | number)[];
   default?: unknown;
+  items?: ToolParameterSchema;
 }
 
 export interface ToolDefinition {

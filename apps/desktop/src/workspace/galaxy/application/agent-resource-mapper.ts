@@ -134,6 +134,14 @@ function buildSolarisParameterRecord(
       ...(field.enumOptions && field.enumOptions.length > 0
         ? { enum: field.enumOptions.map((o) => o.value) }
         : {}),
+      ...(field.type === "array"
+        ? {
+            items: {
+              type: "string",
+              description: field.itemLabel || "Item",
+            },
+          }
+        : {}),
     };
   }
   return params;

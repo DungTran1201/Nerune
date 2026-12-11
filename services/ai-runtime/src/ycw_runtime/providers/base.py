@@ -14,6 +14,7 @@ from ..protocol.models import (
     ProviderId,
     StructuredToolCall,
     TokenUsage,
+    ToolParameterSchema,
     ToolSpec,
 )
 
@@ -29,24 +30,38 @@ def sanitize_tool_name(name_or_id: str) -> str:
     return cleaned[:64]
 
 
+def _serialize_param_schema(
+    param_def: ToolParameterSchema, *, include_default: bool = True
+) -> dict[str, Any]:
+    desc = param_def.description
+    if not include_default and param_def.default is not None:
+        desc = f"{desc} (default: {param_def.default})".strip()
+    prop: dict[str, Any] = {
+        "type": param_def.type,
+        "description": desc,
+    }
+    if param_def.enum is not None:
+        prop["enum"] = list(param_def.enum)
+    if include_default and param_def.default is not None:
+        prop["default"] = param_def.default
+    if param_def.type == "array":
+        prop["items"] = (
+            _serialize_param_schema(param_def.items, include_default=include_default)
+            if param_def.items is not None
+            else {"type": "string"}
+        )
+    return prop
+
+
 def to_json_schema_parameters(
     tool: ToolSpec, *, include_default: bool = True
 ) -> dict[str, Any]:
     properties: dict[str, Any] = {}
     required: list[str] = []
     for param_name, param_def in tool.parameters.items():
-        desc = param_def.description
-        if not include_default and param_def.default is not None:
-            desc = f"{desc} (default: {param_def.default})".strip()
-        prop: dict[str, Any] = {
-            "type": param_def.type,
-            "description": desc,
-        }
-        if param_def.enum is not None:
-            prop["enum"] = list(param_def.enum)
-        if include_default and param_def.default is not None:
-            prop["default"] = param_def.default
-        properties[param_name] = prop
+        properties[param_name] = _serialize_param_schema(
+            param_def, include_default=include_default
+        )
         if param_def.required:
             required.append(param_name)
     return {

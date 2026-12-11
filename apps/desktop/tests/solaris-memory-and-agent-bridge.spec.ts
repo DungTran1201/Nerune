@@ -13,7 +13,10 @@ import {
 import { initSchema } from "../electron/server/database.js";
 import { AuthService } from "../electron/server/auth-service.js";
 import { CompanionRepository } from "../electron/server/companion-repository.js";
-import { ToolExecutor } from "../electron/server/tool-executor.js";
+import {
+  ToolExecutor,
+  toToolJsonSchema,
+} from "../electron/server/tool-executor.js";
 import { ContextComposerService } from "../electron/server/services/context-composer.service.js";
 import { AgentRuntimeResolverService } from "../electron/server/services/agent-runtime-resolver.service.js";
 import { createServer } from "../electron/server/server.js";
@@ -532,12 +535,33 @@ describe("SOLARIS System, Filesystem & Memory Tools + Agent-F13 Bridge (ADR-0020
     expect(spoofed.error?.code).toBe("permission_denied");
 
     // Effective Configuration + ContextComposer reflect per-agent F13 bridge tools accurately
+    solarisBridge.bindTool(userAId, agentA.id, { toolId: "file_search" });
     const configA = resolver.resolveEffectiveConfiguration(userAId, agentA.id);
     const configB = resolver.resolveEffectiveConfiguration(userAId, agentB.id);
     expect(configA.allowedTools.some((t) => t.id === "file_reader")).toBe(true);
     expect(configB.allowedTools.some((t) => t.id === "file_reader")).toBe(
       false,
     );
+
+    // Array parameters (e.g. file_search.extensions) MUST include `items` for Gemini function_declarations
+    const fileSearchTool = configA.allowedTools.find(
+      (t) => t.id === "file_search",
+    )!;
+    expect(fileSearchTool.parameters.extensions?.type).toBe("array");
+    expect(fileSearchTool.parameters.extensions?.items?.type).toBe("string");
+    const geminiJsonSchema = toToolJsonSchema(fileSearchTool.parameters, {
+      includeDefault: false,
+    });
+    expect(
+      (geminiJsonSchema.properties.extensions as Record<string, unknown>).items,
+    ).toEqual({
+      type: "string",
+      description: "Extension",
+    });
+    expect(
+      (geminiJsonSchema.properties.extensions as Record<string, unknown>)
+        .default,
+    ).toBeUndefined();
 
     // Disable file_reader for Agent A -> moves to ineligibleTools
     solarisBridge.updateBinding(userAId, agentA.id, "file_reader", {

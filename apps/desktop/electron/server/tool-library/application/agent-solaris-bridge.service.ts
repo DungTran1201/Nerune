@@ -112,6 +112,12 @@ export class AgentSolarisBridgeService {
       if (field.enumOptions && field.enumOptions.length > 0) {
         schema.enum = field.enumOptions.map((o) => o.value);
       }
+      if (field.type === "array") {
+        schema.items = {
+          type: "string",
+          description: field.itemLabel || "Item",
+        };
+      }
       parameters[field.key] = schema;
     }
 

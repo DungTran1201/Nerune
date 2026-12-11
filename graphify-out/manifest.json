@@ -480,9 +480,9 @@
     "semantic_hash": "ac77bece26ec1c63f5cf9a4b37348dc7"
   },
   "apps/desktop/electron/server/tool-executor.ts": {
-    "mtime": 1796999124.6306586,
-    "seen": 1796999454.2108185,
-    "ast_hash": "8456d47ff756a7793c17939af9486427",
+    "mtime": 1797011744.7636137,
+    "seen": 1797011863.1519022,
+    "ast_hash": "2e6e88a5b840da962e1a0b90e83bca69",
     "semantic_hash": ""
   },
   "apps/desktop/package.json": {
@@ -1260,9 +1260,9 @@
     "semantic_hash": "b79d905a84342f5bc7bd920155ebfa88"
   },
   "packages/platform-contracts/src/index.ts": {
-    "mtime": 1797009548.8129811,
-    "seen": 1797010651.4408298,
-    "ast_hash": "de1d18f115f9733675170ecfda7a057f",
+    "mtime": 1797011744.4561832,
+    "seen": 1797011863.1519022,
+    "ast_hash": "3a77249ddcb1e519c4a56da752bc7e8e",
     "semantic_hash": ""
   },
   "packages/platform-contracts/src/neural-memory.ts": {
@@ -1350,10 +1350,10 @@
     "semantic_hash": ""
   },
   "schemas/ai-runtime/tool-execution.schema.json": {
-    "mtime": 1795923632.1760035,
-    "seen": 1796562348.439285,
-    "ast_hash": "f6b8474c759a62548e66fbb221d97af8",
-    "semantic_hash": "f6b8474c759a62548e66fbb221d97af8"
+    "mtime": 1797011744.5738146,
+    "seen": 1797011863.1519022,
+    "ast_hash": "244a218b2fed7681962fbba3c4884af5",
+    "semantic_hash": ""
   },
   "schemas/backend/system-diagnostics.schema.json": {
     "mtime": 1795925546.895069,
@@ -1524,9 +1524,9 @@
     "semantic_hash": "4dc5ceceb0ea967d5e61e04c670cf031"
   },
   "services/ai-runtime/src/ycw_runtime/protocol/models.py": {
-    "mtime": 1796739378.1937077,
-    "seen": 1796910068.4669993,
-    "ast_hash": "f137a03022b47a6df3711e4a17c45a84",
+    "mtime": 1797011745.110188,
+    "seen": 1797011863.1519022,
+    "ast_hash": "6859cde398b85924c6905e466dcab826",
     "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/protocol/ndjson.py": {
@@ -1548,9 +1548,9 @@
     "semantic_hash": "463b47a03f3b6cd03f64161f8bedcfd1"
   },
   "services/ai-runtime/src/ycw_runtime/providers/base.py": {
-    "mtime": 1796739378.1937077,
-    "seen": 1796910068.4669993,
-    "ast_hash": "08f46c0176f4fe33d8a42cf44057c319",
+    "mtime": 1797011745.251729,
+    "seen": 1797011863.1519022,
+    "ast_hash": "cb59ce899326828761b869ab9661ef2c",
     "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/providers/gemini.py": {
@@ -1644,10 +1644,10 @@
     "semantic_hash": "c40d2df55726ecc40cf1784e65ec43dc"
   },
   "services/ai-runtime/tests/test_provider_adapters_and_streaming.py": {
-    "mtime": 1796378458.5310316,
-    "seen": 1796562348.439285,
-    "ast_hash": "48742cc89001f78ffe6cd5e3bb814d75",
-    "semantic_hash": "48742cc89001f78ffe6cd5e3bb814d75"
+    "mtime": 1797011814.4810061,
+    "seen": 1797011863.1519022,
+    "ast_hash": "a2b7af60ffc87cfabada61556cd07cd2",
+    "semantic_hash": ""
   },
   "services/ai-runtime/tests/test_runtime_lifecycle_and_concurrency.py": {
     "mtime": 1795942284.440769,
@@ -3798,9 +3798,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/application/agent-resource-mapper.ts": {
-    "mtime": 1797010536.9853306,
-    "seen": 1797010651.4408298,
-    "ast_hash": "9ac6f41020379cd8da89db91fc798a03",
+    "mtime": 1797011745.0252326,
+    "seen": 1797011863.1519022,
+    "ast_hash": "f452eafa2ed7a022d26acb54312718a7",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/galaxy/application/galaxy-fixture-loader.ts": {
@@ -4548,9 +4548,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/tool-library/application/agent-solaris-bridge.service.ts": {
-    "mtime": 1797010184.5289402,
-    "seen": 1797010651.4408298,
-    "ast_hash": "1245159233179fa5158e940f71b77b24",
+    "mtime": 1797011744.8632572,
+    "seen": 1797011863.1519022,
+    "ast_hash": "d14f0b20dd41dbd3930df84d31b21538",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/tool-library/catalog/memory/memory-tools.ts": {
@@ -4560,9 +4560,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/solaris-memory-and-agent-bridge.spec.ts": {
-    "mtime": 1797010569.270437,
-    "seen": 1797010651.4408298,
-    "ast_hash": "e39d9eac0519d074e77dfc9bab7c7291",
+    "mtime": 1797011790.3592012,
+    "seen": 1797011863.1519022,
+    "ast_hash": "b183e1aa7bc2f2aa361932de851ba64a",
     "semantic_hash": ""
   },
   "docs/architecture/decisions/ADR-0021-agent-f13-bridge-and-memory-tools.md": {
