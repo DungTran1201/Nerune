@@ -29,6 +29,7 @@ import { PythonSidecarGateway } from "./runtime/python-sidecar-gateway.js";
 import { RequestRegistry } from "./runtime/request-registry.js";
 import { RuntimeLifecycleManager } from "./runtime/runtime-lifecycle.js";
 import { ContextComposerService } from "./services/context-composer.service.js";
+import { AgentRuntimeResolverService } from "./services/agent-runtime-resolver.service.js";
 import { CodeSandboxService } from "./services/code-sandbox.service.js";
 import { ConversationService } from "./services/conversation.service.js";
 import { HardwareEvaluatorService } from "./services/hardware-evaluator.service.js";
@@ -336,6 +337,13 @@ export function createManagedServer(
       hardwareEvaluator,
     );
   const visionEvaluationService = new VisionEvaluationService(options.db);
+  const agentRuntimeResolver = new AgentRuntimeResolverService(
+    companionRepo,
+    toolExecutor,
+    contextComposer,
+    authService,
+    localModelManager,
+  );
   const toolLibraryGrantReader: DirectoryGrantReader =
     options.toolLibraryGrantReader || new SolarisDirectoryGrantRegistry();
   const toolLibraryRegistry = new ToolDefinitionRegistry();
@@ -652,7 +660,9 @@ export function createManagedServer(
       if (await handleMemoryGraphRoutes(baseCtx)) {
         return;
       }
-      if (handleCompanionCrudRoutes(baseCtx, companionRepo)) {
+      if (
+        handleCompanionCrudRoutes(baseCtx, companionRepo, agentRuntimeResolver)
+      ) {
         return;
       }
       if (await handleConversationsRoutes(baseCtx, companionRepo)) {

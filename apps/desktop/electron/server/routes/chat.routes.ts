@@ -10,7 +10,10 @@ import {
 import { RequestOverloadedError } from "../runtime/request-registry.js";
 import type { RuntimeLifecycleManager } from "../runtime/runtime-lifecycle.js";
 import type { ContextComposerService } from "../services/context-composer.service.js";
-import type { ConversationService } from "../services/conversation.service.js";
+import {
+  ConversationAgentMismatchError,
+  type ConversationService,
+} from "../services/conversation.service.js";
 import type { LocalModelManagerService } from "../services/local-model-manager.service.js";
 import type { ModelUsageService } from "../services/model-usage.service.js";
 import type { ResourceSaverService } from "../services/resource-saver.service.js";
@@ -296,19 +299,46 @@ export async function handleChatRoutes(
       }
     }
 
-    const agent = body.agentId
-      ? companionRepo.getAgentById(userId, body.agentId)
-      : companionRepo.getActiveAgent(userId);
-    if (!agent) {
+    const requestedAgentId =
+      typeof body.agentId === "string" && body.agentId.trim()
+        ? body.agentId.trim()
+        : undefined;
+    const requestedConvId =
+      typeof body.conversationId === "string" && body.conversationId.trim()
+        ? body.conversationId.trim()
+        : undefined;
+
+    let resolvedPair: {
+      conversationId: string;
+      agent: NonNullable<ReturnType<typeof companionRepo.getAgentById>>;
+    } | null = null;
+    try {
+      resolvedPair = conversationService.resolveConversationAndAgent(
+        userId,
+        requestedConvId,
+        requestedAgentId,
+      );
+    } catch (err) {
+      if (err instanceof ConversationAgentMismatchError) {
+        sendError(409, err.code, err.message, rateHeaders);
+        return true;
+      }
+      throw err;
+    }
+
+    if (!resolvedPair) {
       sendError(404, "agent_not_found", "No active Agent profile found");
       return true;
     }
-
-    const conversationId = conversationService.resolveConversationId(
-      userId,
-      agent.id,
-      body.conversationId,
-    );
+    const { conversationId, agent } = resolvedPair;
+    if (agent.status === "archived") {
+      sendError(
+        400,
+        "agent_archived",
+        `Agent '${agent.name}' is archived and cannot be used in chat.`,
+      );
+      return true;
+    }
     const userMsg = conversationService.recordUserMessage(
       userId,
       conversationId,
@@ -606,10 +636,12 @@ export async function handleChatRoutes(
               call.name,
               {
                 toolId: call.name,
+                agentId: agent.id,
+                conversationId,
                 args: call.arguments,
                 confirmed,
               },
-              { timeoutMs: 15000 },
+              { timeoutMs: 15000, requireAgentBinding: true },
             );
           },
         },

@@ -7,7 +7,6 @@ import type {
   RuleItem,
   SkillItem,
   ToolDefinition,
-  ToolItem,
 } from "@vrm/platform-contracts";
 import type { CompanionRepository } from "../companion-repository.js";
 import type { AutonomousRetrievalService } from "../memory/engine/autonomous-retrieval.service.js";
@@ -112,6 +111,43 @@ export class ContextComposerService {
       retrievalOverride ?? companionRepo.autonomousMemory.retrieval;
   }
 
+  public resolveAgentSkills(userId: string, agent: AgentProfile): SkillItem[] {
+    const bindings =
+      agent.skillBindings && agent.skillBindings.length > 0
+        ? agent.skillBindings
+        : this.companionRepo.listAgentSkillBindings(userId, agent.id);
+    if (bindings.length === 0) {
+      return [];
+    }
+
+    const skillsById = new Map(
+      this.companionRepo.listSkills(userId).map((s) => [s.id, s]),
+    );
+    const orderedBindings = [...bindings].sort(
+      (a, b) => a.priority - b.priority || a.position - b.position,
+    );
+
+    const active: SkillItem[] = [];
+    for (const binding of orderedBindings) {
+      if (!binding.enabled) continue;
+      const skill = skillsById.get(binding.skillId);
+      if (
+        !skill ||
+        !skill.enabled ||
+        skill.globalLibraryStatus === "archived"
+      ) {
+        continue;
+      }
+      active.push({
+        ...skill,
+        content: binding.instructionOverride?.trim()
+          ? binding.instructionOverride
+          : skill.content,
+      });
+    }
+    return active;
+  }
+
   public prepareContext(
     userId: string,
     agent: AgentProfile,
@@ -136,9 +172,7 @@ export class ContextComposerService {
       .listRules(userId, agent.id)
       .filter((r) => r.enabled);
 
-    const skills = this.companionRepo
-      .listSkills(userId)
-      .filter((s) => s.enabled && agent.associatedSkillIds.includes(s.id));
+    const skills = this.resolveAgentSkills(userId, agent);
 
     const retentionEnabled =
       agent.behaviorPreferences?.memoryRetention !== false;
@@ -202,32 +236,59 @@ export class ContextComposerService {
     userId: string,
     agent: AgentProfile,
   ): ToolDefinition[] {
-    if (!agent.associatedToolIds || agent.associatedToolIds.length === 0) {
+    const bindings =
+      agent.toolBindings && agent.toolBindings.length > 0
+        ? agent.toolBindings
+        : this.companionRepo.listAgentToolBindings(userId, agent.id);
+    if (bindings.length === 0) {
       return [];
     }
 
-    const userTools = this.companionRepo.listTools(userId);
-    const activeTools = userTools.filter(
-      (t) => t.enabled && agent.associatedToolIds.includes(t.id),
+    const toolsById = new Map(
+      this.companionRepo.listTools(userId).map((t) => [t.id, t]),
+    );
+    const orderedBindings = [...bindings].sort(
+      (a, b) => a.priority - b.priority,
     );
 
-    return activeTools.map((t: ToolItem) => {
-      const enriched = this.toolExecutor.enrichToolItem(t);
-      return {
-        id: t.id,
-        name: this.toolExecutor.getCanonicalToolName(t.name),
-        description: t.description,
+    const resolved: ToolDefinition[] = [];
+    for (const binding of orderedBindings) {
+      if (!binding.enabled) continue;
+      const tool = toolsById.get(binding.toolId);
+      if (!tool || !tool.enabled || tool.status !== "ready") continue;
+
+      const enriched = this.toolExecutor.enrichToolItem(tool);
+      if (!enriched.handlerAvailable) continue;
+      if (
+        enriched.executionSource === "metadata-only" ||
+        enriched.executionSource === "f13-solaris"
+      ) {
+        continue;
+      }
+
+      const def =
+        this.toolExecutor.getDefinition(tool.id) ||
+        this.toolExecutor.getDefinition(tool.name);
+
+      resolved.push({
+        id: tool.id,
+        name: this.toolExecutor.getCanonicalToolName(tool.name),
+        description: tool.description,
         category:
-          t.category === "Presentation" ||
-          t.category === "Context" ||
-          t.category === "System"
-            ? t.category
+          tool.category === "Presentation" ||
+          tool.category === "Context" ||
+          tool.category === "System"
+            ? tool.category
             : "General",
-        permissionLevel: t.permissionLevel,
-        requiresConfirmation: t.requiresConfirmation,
+        permissionLevel: tool.permissionLevel,
+        requiresConfirmation:
+          Boolean(tool.requiresConfirmation) ||
+          Boolean(def?.requiresConfirmation) ||
+          binding.confirmationPolicy === "always",
         parameters: enriched.parameters || {},
-      };
-    });
+      });
+    }
+    return resolved;
   }
 
   public composeSystemPrompt(input: {
@@ -238,8 +299,9 @@ export class ContextComposerService {
     memoryCapsule?: MemoryCapsule | null;
     tools: ToolDefinition[];
   }): string {
+    const roleLabel = input.agent.role?.trim() || "Personal Companion";
     const sections: string[] = [
-      `You are ${input.agent.name}, an attentive personal desktop AI companion.`,
+      `You are ${input.agent.name} (${roleLabel}), an attentive personal desktop AI companion.`,
       `Personality: ${input.agent.personality}. Conversational Style: ${input.agent.conversationalStyle}.`,
       `Code Artifacts: When providing runnable HTML/CSS/JS or Python examples, output complete self-contained fenced Markdown code blocks (\`\`\`html or \`\`\`python) so the user can preview or compile them directly in the chat side pane. For 3D/Three.js HTML artifacts, ALWAYS use modern ES Modules (<script type="importmap"> with "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" and "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/") and OrbitControls for smooth mouse rotate/zoom/pan—never use deprecated build/three.min.js; define every button onclick/keyboard handler you reference, read BufferGeometry vertices via attribute.getX/Y/Z(i) (never .x/.y/.z on Float32Array), never mutate MouseEvent properties, and handle window resize.`,
     ];
