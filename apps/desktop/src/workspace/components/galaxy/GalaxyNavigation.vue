@@ -14,7 +14,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "select-system", systemId: string): void;
   (e: "open-create-agent"): void;
-  (e: "start-chat", agentId: string): void;
 }>();
 
 const searchQuery = ref("");
@@ -154,16 +153,6 @@ function hasConfiguredWarning(sys: StarSystemDefinition): boolean {
               · Needs setup
             </span>
           </div>
-        </button>
-
-        <button
-          :id="'galaxy-dir-chat-' + sys.id"
-          type="button"
-          class="row-chat-btn"
-          title="Start Conversation"
-          @click="emit('start-chat', sys.star.profile.id)"
-        >
-          Chat
         </button>
       </div>
     </div>

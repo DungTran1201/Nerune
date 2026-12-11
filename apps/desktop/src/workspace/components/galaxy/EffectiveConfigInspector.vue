@@ -18,7 +18,6 @@ const error = ref<string | null>(null);
 const config = ref<EffectiveAgentConfiguration | null>(null);
 const versions = ref<AgentConfigVersion[]>([]);
 const auditEvents = ref<AgentAuditEvent[]>([]);
-const showPromptPreview = ref(true);
 const showVersions = ref(false);
 const showAudit = ref(false);
 const snapshotLabel = ref("");
@@ -214,180 +213,175 @@ watch(
       {{ warnMsg }}
     </div>
 
-    <!-- Provider & Model Readiness -->
-    <div class="summary-card">
-      <div class="card-title">Provider & Model</div>
-      <div class="kv-row">
-        <span>Provider</span>
-        <strong>{{ effective.provider }}</strong>
-      </div>
-      <div class="kv-row">
-        <span>Model</span>
-        <strong class="mono">{{ effective.model }}</strong>
-      </div>
-      <div class="kv-row">
-        <span>Readiness</span>
-        <strong :class="effective.providerReady ? 'ok-text' : 'warn-text'">
-          {{
-            effective.providerReady
-              ? "Connected / Ready"
-              : effective.providerStatusMessage || "Not Configured"
-          }}
-        </strong>
-      </div>
-      <div class="kv-row">
-        <span>Memory Policy</span>
-        <strong>
-          {{
-            effective.memoryPolicy.memoryContextEnabled
-              ? "Context On"
-              : "Context Off"
-          }}
-          ·
-          {{
-            effective.memoryPolicy.memoryLearningEnabled
-              ? "Learning On"
-              : "Learning Off"
-          }}
-        </strong>
-      </div>
-    </div>
-
-    <!-- Eligible vs Ineligible Tools -->
-    <div class="summary-card">
-      <div class="card-title">
-        Runtime Tools ({{ effective.allowedTools.length }} Ready /
-        {{ effective.ineligibleTools.length }} Excluded)
-      </div>
-      <div v-if="effective.allowedTools.length === 0" class="empty-note">
-        No executable F08 tools are currently exposed to the LLM.
-      </div>
-      <div v-for="t in effective.allowedTools" :key="t.id" class="item-row">
-        <span class="mono">{{ t.name }}</span>
-        <span class="pill ready">
-          {{ t.requiresConfirmation ? "CONFIRM" : "READY" }}
-        </span>
-      </div>
-      <div
-        v-for="ex in effective.ineligibleTools"
-        :key="ex.tool.id"
-        class="item-row excluded"
-        :title="ex.reason"
-      >
-        <span>{{ ex.tool.name }}</span>
-        <span class="pill off">{{ ex.reasonCode }}</span>
-      </div>
-    </div>
-
-    <!-- Active Skills & Prioritized Rules -->
-    <div class="summary-card">
-      <div class="card-title">
-        Active Skills ({{ effective.activeSkills.length }}) · Rules ({{
-          effective.effectiveRules.length
-        }})
-      </div>
-      <div v-if="effective.activeSkills.length > 0" class="sub-list">
-        <div v-for="s in effective.activeSkills" :key="s.id" class="item-row">
-          <span>{{ s.name }}</span>
-          <span class="pill">{{ s.category }}</span>
+    <div class="effective-two-col">
+      <!-- Left Column: Provider, Tools, Skills/Rules & History -->
+      <div class="eff-col-left">
+        <!-- Provider & Model Readiness -->
+        <div class="summary-card">
+          <div class="card-title">Provider &amp; Model</div>
+          <div class="kv-row">
+            <span
+              >{{ effective.provider }} /
+              <strong class="mono">{{ effective.model }}</strong></span
+            >
+            <strong :class="effective.providerReady ? 'ok-text' : 'warn-text'">
+              {{
+                effective.providerReady
+                  ? "Ready"
+                  : effective.providerStatusMessage || "Offline"
+              }}
+            </strong>
+          </div>
+          <div class="kv-row">
+            <span>Memory Policy</span>
+            <strong>
+              {{
+                effective.memoryPolicy.memoryContextEnabled
+                  ? "Context On"
+                  : "Context Off"
+              }}
+              ·
+              {{
+                effective.memoryPolicy.memoryLearningEnabled
+                  ? "Learning On"
+                  : "Learning Off"
+              }}
+            </strong>
+          </div>
         </div>
-      </div>
-      <div v-else class="empty-note">No active skills bound.</div>
 
-      <div v-if="effective.effectiveRules.length > 0" class="sub-list">
-        <div v-for="r in effective.effectiveRules" :key="r.id" class="item-row">
-          <span>P{{ r.priority }} · {{ r.name }}</span>
-          <span class="pill" :class="r.scope === 'global' ? 'global' : 'agent'">
-            {{ r.scope.toUpperCase() }}
-          </span>
-        </div>
-      </div>
-      <div v-else class="empty-note">No enabled rules apply.</div>
-    </div>
-
-    <!-- System Prompt Preview (ContextComposerService aligned) -->
-    <div class="summary-card">
-      <button
-        id="effective-toggle-prompt-btn"
-        type="button"
-        class="collapse-btn"
-        @click="showPromptPreview = !showPromptPreview"
-      >
-        <span>System Prompt Preview (Chat Runtime)</span>
-        <span>{{ showPromptPreview ? "Hide" : "Show" }}</span>
-      </button>
-      <pre
-        v-if="showPromptPreview"
-        id="effective-prompt-preview"
-        class="prompt-pre"
-        >{{ effective.systemPromptPreview }}</pre>
-    </div>
-
-    <!-- Versioning & Audit (Saved Agents Only) -->
-    <div v-if="!system.isDemo" class="summary-card">
-      <button
-        id="effective-toggle-versions-btn"
-        type="button"
-        class="collapse-btn"
-        @click="showVersions = !showVersions"
-      >
-        <span>Version Snapshots ({{ versions.length }})</span>
-        <span>{{ showVersions ? "Hide" : "Show" }}</span>
-      </button>
-      <div v-if="showVersions" class="version-box">
-        <div class="snapshot-form">
-          <input
-            v-model="snapshotLabel"
-            type="text"
-            class="compact-input"
-            placeholder="Snapshot label (optional)"
-          />
-          <button
-            id="effective-save-version-btn"
-            type="button"
-            class="mini-btn primary"
-            @click="createSnapshot"
+        <!-- Eligible vs Ineligible Tools -->
+        <div class="summary-card">
+          <div class="card-title">
+            Tools ({{ effective.allowedTools.length }} Ready /
+            {{ effective.ineligibleTools.length }} Excluded)
+          </div>
+          <div v-if="effective.allowedTools.length === 0" class="empty-note">
+            No executable F08 tools active.
+          </div>
+          <div v-for="t in effective.allowedTools" :key="t.id" class="item-row">
+            <span class="mono">{{ t.name }}</span>
+            <span class="pill ready">
+              {{ t.requiresConfirmation ? "CONFIRM" : "READY" }}
+            </span>
+          </div>
+          <div
+            v-for="ex in effective.ineligibleTools"
+            :key="ex.tool.id"
+            class="item-row excluded"
+            :title="ex.reason"
           >
-            Save Snapshot
-          </button>
-        </div>
-        <div v-if="versions.length === 0" class="empty-note">
-          No saved configuration snapshots yet.
-        </div>
-        <div v-for="v in versions" :key="v.id" class="item-row">
-          <div>
-            <strong>v{{ v.versionNumber }}</strong> · {{ v.label }}
+            <span>{{ ex.tool.name }}</span>
+            <span class="pill off">{{ ex.reasonCode }}</span>
           </div>
-          <button type="button" class="mini-btn" @click="restoreSnapshot(v.id)">
-            Restore
-          </button>
+        </div>
+
+        <!-- Active Skills & Prioritized Rules Summary -->
+        <div class="summary-card">
+          <div class="card-title">
+            Skills ({{ effective.activeSkills.length }}) · Rules ({{
+              effective.effectiveRules.length
+            }})
+          </div>
+          <div v-for="s in effective.activeSkills" :key="s.id" class="item-row">
+            <span>{{ s.name }}</span>
+            <span class="pill">{{ s.category }}</span>
+          </div>
+          <div
+            v-for="r in effective.effectiveRules"
+            :key="r.id"
+            class="item-row"
+          >
+            <span>P{{ r.priority }} · {{ r.name }}</span>
+            <span
+              class="pill"
+              :class="r.scope === 'global' ? 'global' : 'agent'"
+            >
+              {{ r.scope.toUpperCase() }}
+            </span>
+          </div>
+        </div>
+
+        <!-- Versioning & Audit Toggles (Saved Agents Only) -->
+        <div v-if="!system.isDemo" class="summary-card">
+          <div class="history-tabs">
+            <button
+              id="effective-toggle-versions-btn"
+              type="button"
+              class="mini-btn"
+              :class="{ primary: showVersions }"
+              @click="showVersions = !showVersions"
+            >
+              Snapshots ({{ versions.length }})
+            </button>
+            <button
+              id="effective-toggle-audit-btn"
+              type="button"
+              class="mini-btn"
+              :class="{ primary: showAudit }"
+              @click="showAudit = !showAudit"
+            >
+              Audit ({{ auditEvents.length }})
+            </button>
+          </div>
+          <div v-if="showVersions" class="version-box">
+            <div class="snapshot-form">
+              <input
+                v-model="snapshotLabel"
+                type="text"
+                class="compact-input"
+                placeholder="Label (optional)"
+              />
+              <button
+                id="effective-save-version-btn"
+                type="button"
+                class="mini-btn primary"
+                @click="createSnapshot"
+              >
+                Save
+              </button>
+            </div>
+            <div v-for="v in versions" :key="v.id" class="item-row">
+              <span
+                ><strong>v{{ v.versionNumber }}</strong> · {{ v.label }}</span
+              >
+              <button
+                type="button"
+                class="mini-btn"
+                @click="restoreSnapshot(v.id)"
+              >
+                Restore
+              </button>
+            </div>
+          </div>
+          <div v-if="showAudit" class="version-box">
+            <div v-if="auditEvents.length === 0" class="empty-note">
+              No audit events recorded yet.
+            </div>
+            <div
+              v-for="ev in auditEvents.slice(0, 6)"
+              :key="ev.id"
+              class="item-row"
+            >
+              <span>{{ ev.eventType }}</span>
+              <span class="pill">{{ ev.status }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column Dedicated to Effective System Prompt Preview -->
+      <div class="eff-col-right">
+        <div class="summary-card full-height-card">
+          <div class="card-title">System Prompt Preview (Chat Runtime)</div>
+          <pre id="effective-prompt-preview" class="prompt-pre">{{
+            effective.systemPromptPreview
+          }}</pre>
         </div>
       </div>
     </div>
 
-    <div v-if="!system.isDemo" class="summary-card">
-      <button
-        id="effective-toggle-audit-btn"
-        type="button"
-        class="collapse-btn"
-        @click="showAudit = !showAudit"
-      >
-        <span>Governance Audit Log ({{ auditEvents.length }})</span>
-        <span>{{ showAudit ? "Hide" : "Show" }}</span>
-      </button>
-      <div v-if="showAudit" class="version-box">
-        <div v-if="auditEvents.length === 0" class="empty-note">
-          No audit events recorded for this agent.
-        </div>
-        <div v-for="ev in auditEvents" :key="ev.id" class="audit-row">
-          <div class="audit-top">
-            <span class="mono">{{ ev.eventType }}</span>
-            <span class="pill" :class="ev.status">{{ ev.status }}</span>
-          </div>
-          <div class="audit-summary">{{ ev.summary }}</div>
-        </div>
-      </div>
-    </div>
+    <!-- Versioning & Audit integrated inside Left Column above -->
   </div>
 </template>
 
@@ -395,7 +389,31 @@ watch(
 .effective-panel {
   display: flex;
   flex-direction: column;
+  gap: 8px;
+}
+
+.effective-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
   gap: 10px;
+  align-items: start;
+}
+
+.eff-col-left,
+.eff-col-right {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.full-height-card {
+  height: 100%;
+}
+
+.history-tabs {
+  display: flex;
+  gap: 6px;
 }
 
 .eyebrow {
@@ -522,13 +540,13 @@ watch(
   margin: 4px 0 0;
   padding: 8px;
   border-radius: 6px;
-  background: rgba(2, 6, 23, 0.8);
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  color: #cbd5e1;
+  background: rgba(2, 6, 23, 0.3);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  color: #e2e8f0;
   font-size: 0.68rem;
   line-height: 1.45;
   white-space: pre-wrap;
-  max-height: 220px;
+  max-height: 265px;
   overflow-y: auto;
   font-family: var(--font-family-mono);
 }

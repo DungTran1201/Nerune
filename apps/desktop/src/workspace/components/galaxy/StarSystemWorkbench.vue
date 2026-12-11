@@ -8,6 +8,9 @@ import {
 import type { StarSystemDefinition } from "../../galaxy/domain/star-system-model";
 import AgentProfileInspector from "./AgentProfileInspector.vue";
 import EffectiveConfigInspector from "./EffectiveConfigInspector.vue";
+import RuleInspector from "./RuleInspector.vue";
+import SkillInspector from "./SkillInspector.vue";
+import ToolInspector from "./ToolInspector.vue";
 
 export type SystemWorkbenchTab =
   "overview" | "profile" | "tools" | "skills" | "rules" | "effective";
@@ -43,6 +46,43 @@ const toolSearch = ref("");
 const skillSearch = ref("");
 const ruleSearch = ref("");
 const ruleScopeFilter = ref<"all" | "global" | "agent">("all");
+
+// 2-Column Content Selection State
+const selectedSkillId = ref<string | null>(null);
+const selectedRuleId = ref<string | null>(null);
+const selectedToolId = ref<string | null>(null);
+
+const selectedSkillAsteroid = computed(() => {
+  const list = props.system.skillBelt.items;
+  if (!list.length) return null;
+  return (
+    list.find((s) => s.resourceId === selectedSkillId.value) ?? list[0] ?? null
+  );
+});
+
+const selectedRuleAsteroid = computed(() => {
+  const list = props.system.ruleBelt.items;
+  if (!list.length) return null;
+  return (
+    list.find((r) => r.resourceId === selectedRuleId.value) ?? list[0] ?? null
+  );
+});
+
+const selectedToolEntry = computed(() => {
+  for (const p of props.system.planets) {
+    for (const sat of p.tools) {
+      if (
+        sat.id === selectedToolId.value ||
+        sat.tool.id === selectedToolId.value
+      ) {
+        return { planet: p, satellite: sat };
+      }
+    }
+  }
+  const firstPlanet = props.system.planets.find((p) => p.tools.length > 0);
+  if (!firstPlanet || !firstPlanet.tools[0]) return null;
+  return { planet: firstPlanet, satellite: firstPlanet.tools[0] };
+});
 
 // Inline Create / Import Panels (Saved agents only)
 const showCreateSkill = ref(false);
@@ -538,409 +578,471 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
       />
     </div>
 
-    <!-- 3. Tools Tab -->
-    <div v-else-if="activeTab === 'tools'" class="tab-body">
-      <input
-        id="workbench-tools-search"
-        v-model="toolSearch"
-        type="search"
-        class="tab-search"
-        placeholder="Search bound or catalog tools..."
-        aria-label="Search tools"
-      />
-
-      <div v-if="filteredPlanets.length === 0" class="empty-tab-note">
-        No bound tools for this agent yet. Assign from the catalog below.
-      </div>
-
-      <div
-        v-for="planet in filteredPlanets"
-        :key="planet.id"
-        class="category-group"
-      >
-        <button
-          type="button"
-          class="cat-header-btn"
-          @click="emit('select-planet', planet.id)"
-        >
-          <span
-            class="planet-dot"
-            :style="{ backgroundColor: planet.accentColor }"
-          ></span>
-          <span>{{ planet.name }}</span>
-          <span class="cat-count">{{ planet.tools.length }}</span>
-        </button>
-
-        <div class="sat-mini-list">
-          <div v-for="sat in planet.tools" :key="sat.id" class="bound-item-row">
-            <button
-              :id="'workbench-sat-' + sat.id"
-              type="button"
-              class="resource-row-btn flex-grow"
-              @click="emit('select-satellite', planet.id, sat.id)"
-            >
-              <span class="res-title">{{ sat.name }}</span>
-              <span
-                class="mini-pill"
-                :class="
-                  sat.tool.status === 'not_executable'
-                    ? 'warn'
-                    : sat.tool.enabled
-                      ? 'on'
-                      : 'off'
-                "
-              >
-                {{
-                  sat.tool.status === "not_executable"
-                    ? "NOT EXEC"
-                    : sat.tool.enabled
-                      ? sat.tool.permissionLevel
-                      : "OFF"
-                }}
-              </span>
-            </button>
-            <button
-              v-if="!system.isDemo"
-              type="button"
-              class="inline-tiny-btn"
-              :disabled="busy"
-              :title="
-                sat.tool.enabled ? 'Disable for agent' : 'Enable for agent'
-              "
-              @click="handleToggleTool(sat.tool.id, sat.tool.enabled)"
-            >
-              {{ sat.tool.enabled ? "On" : "Off" }}
-            </button>
-            <button
-              v-if="!system.isDemo"
-              type="button"
-              class="inline-tiny-btn danger"
-              :disabled="busy"
-              title="Unassign tool from agent"
-              @click="handleUnassignTool(sat.tool.id)"
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div v-if="!system.isDemo" class="catalog-box">
-        <div class="block-title">
-          Tool Catalog — Available to Assign ({{ unassignedTools.length }})
-        </div>
-        <div v-if="unassignedTools.length === 0" class="empty-tab-note">
-          All catalog tools matching search are assigned.
-        </div>
-        <div v-for="t in unassignedTools" :key="t.id" class="catalog-row">
-          <div class="res-col">
-            <span class="res-title">{{ t.name }}</span>
-            <span class="res-sub">
-              {{ t.category }} ·
-              {{
-                t.handlerAvailable === false
-                  ? "NOT EXECUTABLE"
-                  : t.permissionLevel
-              }}
-            </span>
-          </div>
-          <button
-            :id="'workbench-assign-tool-' + t.id"
-            type="button"
-            class="inline-tiny-btn primary"
-            :disabled="busy"
-            @click="handleAssignTool(t.id)"
-          >
-            Assign
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 4. Skills Tab -->
-    <div v-else-if="activeTab === 'skills'" class="tab-body">
-      <div class="belt-summary">
-        Inner Belt Pattern:
-        <strong>{{ system.skillBelt.layoutPattern }}</strong>
-      </div>
-
-      <div v-if="!system.isDemo" class="tool-header-actions">
+    <!-- 3. Tools Tab (2-Column Layout) -->
+    <div v-else-if="activeTab === 'tools'" class="workbench-two-col">
+      <div class="wb-col-left">
         <input
-          id="workbench-skills-search"
-          v-model="skillSearch"
+          id="workbench-tools-search"
+          v-model="toolSearch"
           type="search"
           class="tab-search"
-          placeholder="Search skills..."
-          aria-label="Search skills"
+          placeholder="Search bound or catalog tools..."
+          aria-label="Search tools"
         />
-        <div class="inline-action-bar">
+
+        <div v-if="filteredPlanets.length === 0" class="empty-tab-note">
+          No bound tools yet. Assign from catalog below.
+        </div>
+
+        <div
+          v-for="planet in filteredPlanets"
+          :key="planet.id"
+          class="category-group"
+        >
           <button
-            id="workbench-new-skill-btn"
             type="button"
-            class="inline-tiny-btn primary"
-            @click="showCreateSkill = !showCreateSkill"
+            class="cat-header-btn"
+            @click="emit('select-planet', planet.id)"
           >
-            {{ showCreateSkill ? "Close" : "+ Create Skill" }}
+            <span
+              class="planet-dot"
+              :style="{ backgroundColor: planet.accentColor }"
+            ></span>
+            <span>{{ planet.name }}</span>
+            <span class="cat-count">{{ planet.tools.length }}</span>
           </button>
-          <label class="inline-tiny-btn file-import-label">
-            Import .md/.txt
-            <input
-              type="file"
-              accept=".md,.txt,text/markdown,text/plain"
-              class="sr-only-input"
-              @change="handleSkillFileImport"
-            />
-          </label>
-        </div>
-      </div>
 
-      <div v-if="showCreateSkill && !system.isDemo" class="create-card">
-        <div class="block-title">Create &amp; Bind Skill</div>
-        <div v-if="skillImportPreview" class="import-note">
-          {{ skillImportPreview }}
-        </div>
-        <input
-          id="new-skill-name"
-          v-model="newSkill.name"
-          type="text"
-          class="tab-search"
-          placeholder="Skill name *"
-        />
-        <input
-          v-model="newSkill.category"
-          type="text"
-          class="tab-search"
-          placeholder="Category (e.g. Engineering)"
-        />
-        <input
-          v-model="newSkill.description"
-          type="text"
-          class="tab-search"
-          placeholder="Short description"
-        />
-        <textarea
-          id="new-skill-content"
-          v-model="newSkill.content"
-          rows="3"
-          class="tab-textarea"
-          placeholder="Skill instructions content *"
-        />
-        <button
-          id="submit-new-skill-btn"
-          type="button"
-          class="cta-btn primary"
-          :disabled="busy"
-          @click="handleCreateAndBindSkill"
-        >
-          Save Skill &amp; Bind
-        </button>
-      </div>
-
-      <div v-if="filteredSkillItems.length === 0" class="empty-tab-note">
-        No skills currently bound to this agent.
-      </div>
-
-      <div
-        v-for="ast in filteredSkillItems"
-        :key="ast.id"
-        class="bound-item-row"
-      >
-        <button
-          :id="'workbench-skill-' + ast.resourceId"
-          type="button"
-          class="resource-row-btn flex-grow"
-          @click="emit('select-asteroid', 'skills', ast.resourceId)"
-        >
-          <div class="res-col">
-            <span class="res-title">{{ ast.name }}</span>
-            <span class="res-sub">{{ ast.category || "General" }}</span>
+          <div class="sat-mini-list">
+            <div
+              v-for="sat in planet.tools"
+              :key="sat.id"
+              class="bound-item-row"
+            >
+              <button
+                :id="'workbench-sat-' + sat.id"
+                type="button"
+                class="resource-row-btn flex-grow"
+                :class="{
+                  selected: selectedToolEntry?.satellite.id === sat.id,
+                }"
+                @click="selectedToolId = sat.id"
+              >
+                <span class="res-title">{{ sat.name }}</span>
+                <span
+                  class="mini-pill"
+                  :class="
+                    sat.tool.status === 'not_executable'
+                      ? 'warn'
+                      : sat.tool.enabled
+                        ? 'on'
+                        : 'off'
+                  "
+                >
+                  {{
+                    sat.tool.status === "not_executable"
+                      ? "NOT EXEC"
+                      : sat.tool.enabled
+                        ? sat.tool.permissionLevel
+                        : "OFF"
+                  }}
+                </span>
+              </button>
+              <button
+                v-if="!system.isDemo"
+                type="button"
+                class="inline-tiny-btn"
+                :disabled="busy"
+                :title="
+                  sat.tool.enabled ? 'Disable for agent' : 'Enable for agent'
+                "
+                @click="handleToggleTool(sat.tool.id, sat.tool.enabled)"
+              >
+                {{ sat.tool.enabled ? "On" : "Off" }}
+              </button>
+              <button
+                v-if="!system.isDemo"
+                type="button"
+                class="inline-tiny-btn danger"
+                :disabled="busy"
+                title="Unassign tool"
+                @click="handleUnassignTool(sat.tool.id)"
+              >
+                ✕
+              </button>
+            </div>
           </div>
-          <span class="mini-pill" :class="ast.enabled ? 'on' : 'off'">
-            {{ ast.enabled ? "Enabled" : "Disabled" }}
-          </span>
-        </button>
-        <button
-          v-if="!system.isDemo"
-          :id="'workbench-skill-toggle-' + ast.resourceId"
-          type="button"
-          class="inline-tiny-btn"
-          :disabled="busy"
-          @click="handleToggleSkill(ast.resourceId, ast.enabled)"
-        >
-          {{ ast.enabled ? "Disable" : "Enable" }}
-        </button>
-        <button
-          v-if="!system.isDemo"
-          :id="'workbench-skill-unassign-' + ast.resourceId"
-          type="button"
-          class="inline-tiny-btn danger"
-          :disabled="busy"
-          title="Unassign from this agent (keeps catalog entry)"
-          @click="handleUnassignSkill(ast.resourceId)"
-        >
-          ✕
-        </button>
+        </div>
+
+        <div v-if="!system.isDemo" class="catalog-box">
+          <div class="block-title">Catalog ({{ unassignedTools.length }})</div>
+          <div v-if="unassignedTools.length === 0" class="empty-tab-note">
+            All matching tools assigned.
+          </div>
+          <div v-for="t in unassignedTools" :key="t.id" class="catalog-row">
+            <div class="res-col">
+              <span class="res-title">{{ t.name }}</span>
+              <span class="res-sub">
+                {{ t.category }} ·
+                {{
+                  t.handlerAvailable === false
+                    ? "NOT EXECUTABLE"
+                    : t.permissionLevel
+                }}
+              </span>
+            </div>
+            <button
+              :id="'workbench-assign-tool-' + t.id"
+              type="button"
+              class="inline-tiny-btn primary"
+              :disabled="busy"
+              @click="handleAssignTool(t.id)"
+            >
+              Assign
+            </button>
+          </div>
+        </div>
       </div>
 
-      <div v-if="!system.isDemo" class="catalog-box">
-        <div class="block-title">
-          Skill Catalog — Assign Existing ({{ unassignedSkills.length }})
-        </div>
-        <div v-if="unassignedSkills.length === 0" class="empty-tab-note">
-          All catalog skills matching search are already bound.
-        </div>
-        <div v-for="sk in unassignedSkills" :key="sk.id" class="catalog-row">
-          <div class="res-col">
-            <span class="res-title">{{ sk.name }}</span>
-            <span class="res-sub">{{ sk.category }}</span>
-          </div>
-          <button
-            :id="'workbench-assign-skill-' + sk.id"
-            type="button"
-            class="inline-tiny-btn primary"
-            :disabled="busy"
-            @click="handleAssignSkill(sk.id)"
-          >
-            Assign
-          </button>
+      <!-- Tools Right Column: Selected Tool Content & Execution -->
+      <div class="wb-col-right">
+        <ToolInspector
+          v-if="selectedToolEntry"
+          :satellite="selectedToolEntry.satellite"
+          :planet-name="selectedToolEntry.planet.name"
+          :agent-id="system.isDemo ? undefined : system.star.profile.id"
+          hide-back-link
+        />
+        <div v-else class="empty-right-card">
+          Select or assign a tool to inspect details, permissions, and F08 test
+          execution.
         </div>
       </div>
     </div>
 
-    <!-- 5. Rules Tab -->
-    <div v-else-if="activeTab === 'rules'" class="tab-body">
-      <div class="belt-summary">
-        Outer Belt Pattern: <strong>{{ system.ruleBelt.layoutPattern }}</strong>
-      </div>
-
-      <div v-if="!system.isDemo" class="tool-header-actions">
-        <div class="filter-row">
+    <!-- 4. Skills Tab (2-Column Layout) -->
+    <div v-else-if="activeTab === 'skills'" class="workbench-two-col">
+      <div class="wb-col-left">
+        <div v-if="!system.isDemo" class="tool-header-actions">
           <input
-            id="workbench-rules-search"
-            v-model="ruleSearch"
+            id="workbench-skills-search"
+            v-model="skillSearch"
             type="search"
             class="tab-search"
-            placeholder="Search rules..."
-            aria-label="Search rules"
+            placeholder="Search skills..."
+            aria-label="Search skills"
           />
-          <select
-            v-model="ruleScopeFilter"
-            class="scope-select"
-            aria-label="Filter rules by scope"
-          >
-            <option value="all">All</option>
-            <option value="global">Global</option>
-            <option value="agent">Agent</option>
-          </select>
-        </div>
-        <div class="inline-action-bar">
-          <button
-            id="workbench-new-rule-btn"
-            type="button"
-            class="inline-tiny-btn primary"
-            @click="showCreateRule = !showCreateRule"
-          >
-            {{ showCreateRule ? "Close" : "+ Create Rule" }}
-          </button>
-          <label class="inline-tiny-btn file-import-label">
-            Import .md/.txt
-            <input
-              type="file"
-              accept=".md,.txt,text/markdown,text/plain"
-              class="sr-only-input"
-              @change="handleRuleFileImport"
-            />
-          </label>
-        </div>
-      </div>
-
-      <div v-if="showCreateRule && !system.isDemo" class="create-card">
-        <div class="block-title">Create Rule</div>
-        <div v-if="ruleImportPreview" class="import-note">
-          {{ ruleImportPreview }}
-        </div>
-        <div v-if="duplicateRuleWarning" class="warn-inline-box">
-          {{ duplicateRuleWarning }}
-        </div>
-        <input
-          id="new-rule-name"
-          v-model="newRule.name"
-          type="text"
-          class="tab-search"
-          placeholder="Rule name *"
-        />
-        <div class="filter-row">
-          <select v-model="newRule.scope" class="scope-select">
-            <option value="agent">
-              Agent-Specific ({{ system.star.profile.name }})
-            </option>
-            <option value="global">Global (All Agents)</option>
-          </select>
-          <input
-            v-model.number="newRule.priority"
-            type="number"
-            min="1"
-            class="priority-input"
-            aria-label="Priority"
-          />
-        </div>
-        <textarea
-          id="new-rule-content"
-          v-model="newRule.content"
-          rows="3"
-          class="tab-textarea"
-          placeholder="Rule instruction for LLM *"
-        />
-        <button
-          id="submit-new-rule-btn"
-          type="button"
-          class="cta-btn primary"
-          :disabled="busy"
-          @click="handleCreateRule"
-        >
-          Save Rule
-        </button>
-      </div>
-
-      <div v-if="filteredRuleItems.length === 0" class="empty-tab-note">
-        No applicable rules match the current filter.
-      </div>
-
-      <div
-        v-for="ast in filteredRuleItems"
-        :key="ast.id"
-        class="bound-item-row"
-      >
-        <button
-          :id="'workbench-rule-' + ast.resourceId"
-          type="button"
-          class="resource-row-btn flex-grow"
-          @click="emit('select-asteroid', 'rules', ast.resourceId)"
-        >
-          <div class="res-col">
-            <span class="res-title">{{ ast.name }}</span>
-            <span class="res-sub">
-              {{ ast.scope === "global" ? "Global Rule" : "Agent Rule" }} · P{{
-                ast.priority ?? 1
-              }}
-            </span>
+          <div class="inline-action-bar">
+            <button
+              id="workbench-new-skill-btn"
+              type="button"
+              class="inline-tiny-btn primary"
+              @click="showCreateSkill = !showCreateSkill"
+            >
+              {{ showCreateSkill ? "Cancel New" : "+ Create Skill" }}
+            </button>
+            <label class="inline-tiny-btn file-import-label">
+              Import .md/.txt
+              <input
+                type="file"
+                accept=".md,.txt,text/markdown,text/plain"
+                class="sr-only-input"
+                @change="handleSkillFileImport"
+              />
+            </label>
           </div>
-          <span
-            class="mini-pill"
-            :class="ast.scope === 'global' ? 'global' : 'agent'"
-          >
-            {{ ast.scope === "global" ? "GLOBAL" : "AGENT" }}
-          </span>
-        </button>
-        <button
-          v-if="!system.isDemo"
-          type="button"
-          class="inline-tiny-btn"
-          :disabled="busy"
-          @click="handleToggleRule(ast.resourceId, ast.enabled)"
+        </div>
+
+        <div v-if="filteredSkillItems.length === 0" class="empty-tab-note">
+          No bound skills yet.
+        </div>
+
+        <div
+          v-for="ast in filteredSkillItems"
+          :key="ast.id"
+          class="bound-item-row"
         >
-          {{ ast.enabled ? "On" : "Off" }}
-        </button>
+          <button
+            :id="'workbench-skill-' + ast.resourceId"
+            type="button"
+            class="resource-row-btn flex-grow"
+            :class="{
+              selected:
+                !showCreateSkill &&
+                selectedSkillAsteroid?.resourceId === ast.resourceId,
+            }"
+            @click="
+              showCreateSkill = false;
+              selectedSkillId = ast.resourceId;
+            "
+          >
+            <div class="res-col">
+              <span class="res-title">{{ ast.name }}</span>
+              <span class="res-sub">{{ ast.category || "General" }}</span>
+            </div>
+            <span class="mini-pill" :class="ast.enabled ? 'on' : 'off'">
+              {{ ast.enabled ? "On" : "Off" }}
+            </span>
+          </button>
+          <button
+            v-if="!system.isDemo"
+            :id="'workbench-skill-toggle-' + ast.resourceId"
+            type="button"
+            class="inline-tiny-btn"
+            :disabled="busy"
+            @click="handleToggleSkill(ast.resourceId, ast.enabled)"
+          >
+            {{ ast.enabled ? "Off" : "On" }}
+          </button>
+          <button
+            v-if="!system.isDemo"
+            :id="'workbench-skill-unassign-' + ast.resourceId"
+            type="button"
+            class="inline-tiny-btn danger"
+            :disabled="busy"
+            title="Unassign from this agent"
+            @click="handleUnassignSkill(ast.resourceId)"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div v-if="!system.isDemo" class="catalog-box">
+          <div class="block-title">Catalog ({{ unassignedSkills.length }})</div>
+          <div v-if="unassignedSkills.length === 0" class="empty-tab-note">
+            All matching skills assigned.
+          </div>
+          <div v-for="sk in unassignedSkills" :key="sk.id" class="catalog-row">
+            <div class="res-col">
+              <span class="res-title">{{ sk.name }}</span>
+              <span class="res-sub">{{ sk.category }}</span>
+            </div>
+            <button
+              :id="'workbench-assign-skill-' + sk.id"
+              type="button"
+              class="inline-tiny-btn primary"
+              :disabled="busy"
+              @click="handleAssignSkill(sk.id)"
+            >
+              Assign
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Skills Right Column: Dedicated to Skill Content or Creation -->
+      <div class="wb-col-right">
+        <div v-if="showCreateSkill && !system.isDemo" class="create-card">
+          <div class="block-title">Create &amp; Bind Skill</div>
+          <div v-if="skillImportPreview" class="import-note">
+            {{ skillImportPreview }}
+          </div>
+          <input
+            id="new-skill-name"
+            v-model="newSkill.name"
+            type="text"
+            class="tab-search"
+            placeholder="Skill name *"
+          />
+          <input
+            v-model="newSkill.category"
+            type="text"
+            class="tab-search"
+            placeholder="Category (e.g. Engineering)"
+          />
+          <input
+            v-model="newSkill.description"
+            type="text"
+            class="tab-search"
+            placeholder="Short description"
+          />
+          <textarea
+            id="new-skill-content"
+            v-model="newSkill.content"
+            rows="6"
+            class="tab-textarea"
+            placeholder="Skill instructions content *"
+          />
+          <button
+            id="submit-new-skill-btn"
+            type="button"
+            class="cta-btn primary"
+            :disabled="busy"
+            @click="handleCreateAndBindSkill"
+          >
+            Save Skill &amp; Bind
+          </button>
+        </div>
+
+        <SkillInspector
+          v-else-if="selectedSkillAsteroid"
+          :asteroid="selectedSkillAsteroid"
+          :agent-id="system.isDemo ? undefined : system.star.profile.id"
+          hide-back-link
+        />
+
+        <div v-else class="empty-right-card">
+          Select a bound skill or click "+ Create Skill" to view and edit Skill
+          Content.
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. Rules Tab (2-Column Layout) -->
+    <div v-else-if="activeTab === 'rules'" class="workbench-two-col">
+      <div class="wb-col-left">
+        <div v-if="!system.isDemo" class="tool-header-actions">
+          <div class="filter-row">
+            <input
+              id="workbench-rules-search"
+              v-model="ruleSearch"
+              type="search"
+              class="tab-search"
+              placeholder="Search rules..."
+              aria-label="Search rules"
+            />
+            <select
+              v-model="ruleScopeFilter"
+              class="scope-select"
+              aria-label="Filter rules by scope"
+            >
+              <option value="all">All</option>
+              <option value="global">Global</option>
+              <option value="agent">Agent</option>
+            </select>
+          </div>
+          <div class="inline-action-bar">
+            <button
+              id="workbench-new-rule-btn"
+              type="button"
+              class="inline-tiny-btn primary"
+              @click="showCreateRule = !showCreateRule"
+            >
+              {{ showCreateRule ? "Cancel New" : "+ Create Rule" }}
+            </button>
+            <label class="inline-tiny-btn file-import-label">
+              Import .md/.txt
+              <input
+                type="file"
+                accept=".md,.txt,text/markdown,text/plain"
+                class="sr-only-input"
+                @change="handleRuleFileImport"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div v-if="filteredRuleItems.length === 0" class="empty-tab-note">
+          No rules match filter.
+        </div>
+
+        <div
+          v-for="ast in filteredRuleItems"
+          :key="ast.id"
+          class="bound-item-row"
+        >
+          <button
+            :id="'workbench-rule-' + ast.resourceId"
+            type="button"
+            class="resource-row-btn flex-grow"
+            :class="{
+              selected:
+                !showCreateRule &&
+                selectedRuleAsteroid?.resourceId === ast.resourceId,
+            }"
+            @click="
+              showCreateRule = false;
+              selectedRuleId = ast.resourceId;
+            "
+          >
+            <div class="res-col">
+              <span class="res-title">{{ ast.name }}</span>
+              <span class="res-sub">
+                {{ ast.scope === "global" ? "Global" : "Agent" }} · P{{
+                  ast.priority ?? 1
+                }}
+              </span>
+            </div>
+            <span
+              class="mini-pill"
+              :class="ast.scope === 'global' ? 'global' : 'agent'"
+            >
+              {{ ast.scope === "global" ? "GLOBAL" : "AGENT" }}
+            </span>
+          </button>
+          <button
+            v-if="!system.isDemo"
+            type="button"
+            class="inline-tiny-btn"
+            :disabled="busy"
+            @click="handleToggleRule(ast.resourceId, ast.enabled)"
+          >
+            {{ ast.enabled ? "On" : "Off" }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Rules Right Column: Dedicated to Rule Statement or Creation -->
+      <div class="wb-col-right">
+        <div v-if="showCreateRule && !system.isDemo" class="create-card">
+          <div class="block-title">Create Rule</div>
+          <div v-if="ruleImportPreview" class="import-note">
+            {{ ruleImportPreview }}
+          </div>
+          <div v-if="duplicateRuleWarning" class="warn-inline-box">
+            {{ duplicateRuleWarning }}
+          </div>
+          <input
+            id="new-rule-name"
+            v-model="newRule.name"
+            type="text"
+            class="tab-search"
+            placeholder="Rule name *"
+          />
+          <div class="filter-row">
+            <select v-model="newRule.scope" class="scope-select">
+              <option value="agent">
+                Agent ({{ system.star.profile.name }})
+              </option>
+              <option value="global">Global (All Agents)</option>
+            </select>
+            <input
+              v-model.number="newRule.priority"
+              type="number"
+              min="1"
+              class="priority-input"
+              aria-label="Priority"
+            />
+          </div>
+          <textarea
+            id="new-rule-content"
+            v-model="newRule.content"
+            rows="6"
+            class="tab-textarea"
+            placeholder="Rule instruction for LLM *"
+          />
+          <button
+            id="submit-new-rule-btn"
+            type="button"
+            class="cta-btn primary"
+            :disabled="busy"
+            @click="handleCreateRule"
+          >
+            Save Rule
+          </button>
+        </div>
+
+        <RuleInspector
+          v-else-if="selectedRuleAsteroid"
+          :asteroid="selectedRuleAsteroid"
+          :agent-name="system.star.profile.name"
+          :agent-id="system.isDemo ? undefined : system.star.profile.id"
+          hide-back-link
+        />
+
+        <div v-else class="empty-right-card">
+          Select a rule or click "+ Create Rule" to view and edit Rule
+          Statement.
+        </div>
       </div>
     </div>
 
@@ -1431,5 +1533,38 @@ async function handleToggleRule(ruleId: string, currentlyEnabled: boolean) {
 .mini-pill.warn {
   background: rgba(245, 158, 11, 0.2);
   color: #fde68a;
+}
+
+.workbench-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.wb-col-left,
+.wb-col-right {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.resource-row-btn.selected {
+  border-color: rgba(56, 189, 248, 0.8);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.empty-right-card {
+  padding: 14px 12px;
+  border-radius: 8px;
+  border: 1px dashed rgba(148, 163, 184, 0.25);
+  background: rgba(2, 6, 23, 0.16);
+  font-size: 0.72rem;
+  color: #94a3b8;
+  line-height: 1.45;
 }
 </style>

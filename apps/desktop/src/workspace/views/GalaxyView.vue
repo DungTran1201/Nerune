@@ -113,6 +113,8 @@ const showInspectorDrawer = computed(() => {
   return activeFanTab.value !== null;
 });
 
+const isSystemTwoColPanel = computed(() => selection.value.kind !== "overview");
+
 // Keep Focused Agent synchronized with Star System inspection without mutating activeAgentId
 watch(
   () => resolved.value.system,
@@ -125,10 +127,6 @@ watch(
 function handleAgentCreated(agent: AgentProfile) {
   showCreateAgentModal.value = false;
   selectSystem(`live_${agent.id}`);
-}
-
-async function handleStartChatFromOverview(agentId: string) {
-  await store.startConversationWithAgent(agentId);
 }
 
 function selectOverview() {
@@ -376,11 +374,12 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <!-- Transparent Floating Right Panel (Overview list OR Radial-triggered System Tool) -->
+    <!-- Transparent Floating Right Panel (Overview list OR Radial-triggered 2-Column System Panel) -->
     <aside
       v-if="showInspectorDrawer"
       id="galaxy-inspector-panel"
       class="galaxy-inspector-drawer"
+      :class="{ 'system-two-col-panel': isSystemTwoColPanel }"
       aria-label="Agent Galaxy Inspector"
     >
       <GalaxyNavigation
@@ -390,7 +389,6 @@ onBeforeUnmount(() => {
         :focused-agent-id="store.state.focusedAgentId"
         @select-system="selectSystem"
         @open-create-agent="showCreateAgentModal = true"
-        @start-chat="handleStartChatFromOverview"
       />
 
       <AgentProfileInspector
@@ -537,8 +535,8 @@ onBeforeUnmount(() => {
   position: absolute;
   top: 58px;
   right: 14px;
-  bottom: 84px;
-  width: 320px;
+  bottom: 72px;
+  width: 310px;
   max-width: 36vw;
   z-index: 22;
   padding: 6px 4px 16px;
@@ -547,6 +545,12 @@ onBeforeUnmount(() => {
   border-left: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+.galaxy-inspector-drawer.system-two-col-panel {
+  width: 560px;
+  max-width: 52vw;
+  bottom: 248px;
 }
 
 .new-star-system-fab {

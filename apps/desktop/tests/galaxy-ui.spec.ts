@@ -58,11 +58,14 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     expect(wrapper.find("#galaxy-demo-mode-toggle").exists()).toBe(false);
     expect(wrapper.find("#galaxy-create-agent-btn").exists()).toBe(false);
     expect(wrapper.find("#galaxy-metric-systems").exists()).toBe(false);
+    expect(wrapper.find("#galaxy-system-select").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Andromeda Agent Galaxy");
     expect(wrapper.text()).not.toContain("SOLARIS OBSERVATORY");
     expect(wrapper.text()).not.toContain("Central Star = Agent Profile");
     expect(
       wrapper.find("#galaxy-fallback-system-sys_researcher").exists(),
     ).toBe(false);
+    expect(wrapper.find("[id^='galaxy-dir-chat-']").exists()).toBe(false);
 
     // Click "+ New Star System" -> opens creation modal
     await wrapper.find("#galaxy-new-star-system-btn").trigger("click");
@@ -101,11 +104,17 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     expect(wrapper.find("#radial-action-rules").text()).toContain("Rules");
     expect(wrapper.find("#radial-action-effective").text()).toContain("Config");
 
-    // Click Profile -> opens AgentProfileInspector (centered on star) with close button
+    // Click Profile -> opens 2-column AgentProfileInspector (centered on star) positioned above radial fan
     await wrapper.find("#radial-action-profile").trigger("click");
+    expect(wrapper.find("#galaxy-inspector-panel").classes()).toContain(
+      "system-two-col-panel",
+    );
     expect(wrapper.find("#galaxy-profile-inspector").exists()).toBe(true);
     expect(wrapper.find("#galaxy-profile-inspector").text()).toContain(
       liveAgent.name,
+    );
+    expect(wrapper.find("#galaxy-profile-inspector").text()).not.toContain(
+      "Spectral Class",
     );
     expect(wrapper.find("#galaxy-start-chat-btn").exists()).toBe(true);
     expect(wrapper.find("#galaxy-edit-profile-btn").exists()).toBe(true);
@@ -140,7 +149,9 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     expect(wrapper.find("#galaxy-sim-controls").exists()).toBe(true);
     expect(wrapper.find("#galaxy-fit-btn").exists()).toBe(true);
     expect(wrapper.find("#galaxy-toggle-labels-btn").exists()).toBe(true);
-    expect(wrapper.find("#galaxy-quality-btn").exists()).toBe(true);
+    expect(
+      wrapper.find("#galaxy-sim-controls #galaxy-quality-btn").exists(),
+    ).toBe(true);
     expect(wrapper.find("#galaxy-pause-btn").exists()).toBe(true);
     expect(wrapper.find("#galaxy-speed-0\\.25").exists()).toBe(true);
     expect(wrapper.find("#galaxy-reset-sim-btn").exists()).toBe(true);
@@ -152,6 +163,15 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
     expect(wrapper.find("#galaxy-toggle-orbits-btn").exists()).toBe(true);
     expect(wrapper.find("#galaxy-toggle-belts-btn").exists()).toBe(true);
     expect(wrapper.find("#galaxy-reset-camera-btn").exists()).toBe(true);
+
+    // Collapsing bottom simulation bar hides simulation buttons neatly and can re-expand
+    await wrapper.find("#galaxy-sim-collapse-btn").trigger("click");
+    expect(wrapper.find("#galaxy-pause-btn").exists()).toBe(false);
+    expect(wrapper.find("#galaxy-sim-collapse-btn").text()).toContain(
+      "Controls",
+    );
+    await wrapper.find("#galaxy-sim-collapse-btn").trigger("click");
+    expect(wrapper.find("#galaxy-pause-btn").exists()).toBe(true);
 
     // Collapsing overview inspector hides panel without unmounting 3D canvas
     await wrapper.find("#galaxy-inspector-toggle-btn").trigger("click");

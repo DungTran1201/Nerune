@@ -276,336 +276,344 @@ async function executeConfirmedLifecycle() {
 
 <template>
   <div id="galaxy-profile-inspector" class="profile-inspector">
-    <div class="header-block">
-      <div class="badges-row">
-        <span class="type-badge">CENTRAL STAR · AGENT PROFILE</span>
-        <span v-if="star.isDemo" class="demo-badge">DEMO</span>
-        <span v-else class="live-badge">SAVED</span>
-        <span v-if="isActiveDefault" class="active-badge">ACTIVE DEFAULT</span>
-        <span v-if="isDirty" class="dirty-badge">UNSAVED</span>
-        <button
-          v-if="closable"
-          id="profile-inspector-close-btn"
-          type="button"
-          class="panel-close-btn"
-          aria-label="Close profile inspector"
-          @click="emit('close')"
-        >
-          ✕
-        </button>
-      </div>
-      <h4>{{ star.profile.name }}</h4>
-      <p class="role-line">
-        {{ systemName }} · {{ star.profile.role || role }}
-      </p>
-      <p v-if="!editing" class="desc-line">{{ star.profile.description }}</p>
-    </div>
-
     <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
     <div v-if="notice" class="notice-banner">{{ notice }}</div>
 
-    <!-- Primary Saved Agent Actions -->
-    <div v-if="!star.isDemo && !editing" class="action-bar">
-      <button
-        id="galaxy-start-chat-btn"
-        type="button"
-        class="action-btn primary"
-        @click="handleStartConversation"
-      >
-        Start Conversation
-      </button>
-      <button
-        v-if="!isActiveDefault"
-        id="galaxy-set-active-btn"
-        type="button"
-        class="action-btn"
-        @click="handleSetActiveDefault"
-      >
-        Set Active Default
-      </button>
-      <button
-        id="galaxy-edit-profile-btn"
-        type="button"
-        class="action-btn"
-        @click="startEdit"
-      >
-        Edit Profile
-      </button>
-    </div>
-
-    <!-- Edit Mode (Saved Only) -->
-    <div v-if="!star.isDemo && editing" class="edit-form">
-      <div class="field-group">
-        <label for="profile-edit-name">Name *</label>
-        <input
-          id="profile-edit-name"
-          v-model="draft.name"
-          type="text"
-          class="field-input"
-        />
-      </div>
-
-      <div class="field-group">
-        <label for="profile-edit-role">Role *</label>
-        <input
-          id="profile-edit-role"
-          v-model="draft.role"
-          type="text"
-          class="field-input"
-        />
-      </div>
-
-      <div class="field-group">
-        <label for="profile-edit-desc">Description</label>
-        <input
-          id="profile-edit-desc"
-          v-model="draft.description"
-          type="text"
-          class="field-input"
-        />
-      </div>
-
-      <div v-if="providerChoices.length > 0" class="field-group">
-        <label for="profile-edit-conn">Connected Model Preset</label>
-        <select
-          id="profile-edit-conn"
-          :value="`${draft.preferredProvider}::${draft.preferredModel}`"
-          class="field-input"
-          @change="
-            applyProviderChoice(($event.target as HTMLSelectElement).value)
-          "
-        >
-          <option
-            v-for="c in providerChoices"
-            :key="c.label"
-            :value="`${c.provider}::${c.model}`"
+    <!-- Edit Mode: Clean 2-Column Layout -->
+    <div v-if="!star.isDemo && editing" class="profile-two-col">
+      <div class="col-left">
+        <div class="compact-head">
+          <h4>Edit {{ star.profile.name }}</h4>
+          <button
+            v-if="closable"
+            id="profile-inspector-close-btn"
+            type="button"
+            class="panel-close-btn"
+            aria-label="Close profile inspector"
+            @click="emit('close')"
           >
-            {{ c.label }}
-          </option>
-        </select>
-      </div>
+            ✕
+          </button>
+        </div>
 
-      <div class="kv-grid">
+        <div class="kv-grid">
+          <div class="field-group">
+            <label for="profile-edit-name">Name *</label>
+            <input
+              id="profile-edit-name"
+              v-model="draft.name"
+              type="text"
+              class="field-input"
+            />
+          </div>
+          <div class="field-group">
+            <label for="profile-edit-role">Role *</label>
+            <input
+              id="profile-edit-role"
+              v-model="draft.role"
+              type="text"
+              class="field-input"
+            />
+          </div>
+        </div>
+
         <div class="field-group">
-          <label for="profile-edit-provider">Provider</label>
+          <label for="profile-edit-desc">Description</label>
           <input
-            id="profile-edit-provider"
-            v-model="draft.preferredProvider"
+            id="profile-edit-desc"
+            v-model="draft.description"
             type="text"
             class="field-input"
           />
         </div>
-        <div class="field-group">
-          <label for="profile-edit-model">Model</label>
-          <input
-            id="profile-edit-model"
-            v-model="draft.preferredModel"
-            type="text"
-            class="field-input mono"
-          />
+
+        <div v-if="providerChoices.length > 0" class="field-group">
+          <label for="profile-edit-conn">Model Preset</label>
+          <select
+            id="profile-edit-conn"
+            :value="`${draft.preferredProvider}::${draft.preferredModel}`"
+            class="field-input"
+            @change="
+              applyProviderChoice(($event.target as HTMLSelectElement).value)
+            "
+          >
+            <option
+              v-for="c in providerChoices"
+              :key="c.label"
+              :value="`${c.provider}::${c.model}`"
+            >
+              {{ c.label }}
+            </option>
+          </select>
+        </div>
+
+        <div class="kv-grid">
+          <div class="field-group">
+            <label for="profile-edit-provider">Provider</label>
+            <input
+              id="profile-edit-provider"
+              v-model="draft.preferredProvider"
+              type="text"
+              class="field-input"
+            />
+          </div>
+          <div class="field-group">
+            <label for="profile-edit-model">Model</label>
+            <input
+              id="profile-edit-model"
+              v-model="draft.preferredModel"
+              type="text"
+              class="field-input mono"
+            />
+          </div>
+        </div>
+
+        <div class="prefs-box">
+          <label class="checkbox-row">
+            <input v-model="draft.memoryRetention" type="checkbox" />
+            <span>Memory</span>
+          </label>
+          <label class="checkbox-row">
+            <input v-model="draft.proactiveEngagement" type="checkbox" />
+            <span>Proactive</span>
+          </label>
+          <label class="range-row">
+            <span>Tone</span>
+            <select v-model="draft.expressiveness" class="field-input">
+              <option value="subtle">subtle</option>
+              <option value="standard">standard</option>
+              <option value="expressive">expressive</option>
+            </select>
+          </label>
         </div>
       </div>
 
-      <div class="field-group">
-        <label for="profile-edit-personality">Personality</label>
-        <input
-          id="profile-edit-personality"
-          v-model="draft.personality"
-          type="text"
-          class="field-input"
-        />
-      </div>
+      <div class="col-right">
+        <div class="kv-grid">
+          <div class="field-group">
+            <label for="profile-edit-personality">Personality</label>
+            <input
+              id="profile-edit-personality"
+              v-model="draft.personality"
+              type="text"
+              class="field-input"
+            />
+          </div>
+          <div class="field-group">
+            <label for="profile-edit-style">Style</label>
+            <input
+              id="profile-edit-style"
+              v-model="draft.conversationalStyle"
+              type="text"
+              class="field-input"
+            />
+          </div>
+        </div>
 
-      <div class="field-group">
-        <label for="profile-edit-style">Conversational Style</label>
-        <input
-          id="profile-edit-style"
-          v-model="draft.conversationalStyle"
-          type="text"
-          class="field-input"
-        />
-      </div>
+        <div class="field-group flex-fill">
+          <label for="profile-edit-instructions">System Instructions</label>
+          <textarea
+            id="profile-edit-instructions"
+            v-model="draft.systemInstructions"
+            rows="8"
+            class="field-textarea mono instructions-edit-area"
+          />
+        </div>
 
-      <div class="field-group">
-        <label for="profile-edit-instructions">System Instructions</label>
-        <textarea
-          id="profile-edit-instructions"
-          v-model="draft.systemInstructions"
-          rows="4"
-          class="field-textarea mono"
-        />
-      </div>
-
-      <div class="prefs-box">
-        <label class="checkbox-row">
-          <input v-model="draft.memoryRetention" type="checkbox" />
-          <span>Memory Retention</span>
-        </label>
-        <label class="checkbox-row">
-          <input v-model="draft.proactiveEngagement" type="checkbox" />
-          <span>Proactive Engagement</span>
-        </label>
-        <label class="range-row">
-          <span>Expressiveness</span>
-          <select v-model="draft.expressiveness" class="field-input">
-            <option value="subtle">subtle</option>
-            <option value="standard">standard</option>
-            <option value="expressive">expressive</option>
-          </select>
-        </label>
-      </div>
-
-      <div class="action-bar">
-        <button
-          id="galaxy-save-profile-btn"
-          type="button"
-          class="action-btn primary"
-          :disabled="saving"
-          @click="saveEdit"
-        >
-          {{ saving ? "Saving..." : "Save Profile" }}
-        </button>
-        <button
-          id="galaxy-cancel-profile-btn"
-          type="button"
-          class="action-btn"
-          @click="cancelEdit"
-        >
-          Cancel
-        </button>
+        <div class="action-bar">
+          <button
+            id="galaxy-save-profile-btn"
+            type="button"
+            class="action-btn primary"
+            :disabled="saving"
+            @click="saveEdit"
+          >
+            {{ saving ? "Saving..." : "Save Profile" }}
+          </button>
+          <button
+            id="galaxy-cancel-profile-btn"
+            type="button"
+            class="action-btn"
+            @click="cancelEdit"
+          >
+            Cancel
+          </button>
+        </div>
       </div>
     </div>
 
-    <!-- Read-Only Display (Demo Fixtures OR Non-Editing View) -->
-    <template v-else>
-      <div class="kv-grid">
-        <div class="kv-item">
-          <span class="kv-label">Spectral Class</span>
-          <span class="kv-val">Type {{ star.spectralType }}</span>
+    <!-- Display Mode: Compact 2-Column Layout (Identity/Actions Left | Instructions Right) -->
+    <div v-else class="profile-two-col">
+      <div class="col-left">
+        <div class="header-block">
+          <div class="badges-row">
+            <span v-if="star.isDemo" class="demo-badge">DEMO</span>
+            <span v-else class="live-badge">SAVED</span>
+            <span v-if="isActiveDefault" class="active-badge">ACTIVE</span>
+            <span v-if="isDirty" class="dirty-badge">UNSAVED</span>
+            <button
+              v-if="closable"
+              id="profile-inspector-close-btn"
+              type="button"
+              class="panel-close-btn"
+              aria-label="Close profile inspector"
+              @click="emit('close')"
+            >
+              ✕
+            </button>
+          </div>
+          <h4>{{ star.profile.name }}</h4>
+          <p class="role-line">
+            {{ star.profile.role || role }} ·
+            <span class="mono"
+              >{{ star.profile.preferredProvider }}/{{
+                star.profile.preferredModel
+              }}</span
+            >
+          </p>
+          <p class="desc-line">{{ star.profile.description || "—" }}</p>
         </div>
-        <div class="kv-item">
-          <span class="kv-label">Preferred Provider</span>
-          <span class="kv-val">{{ star.profile.preferredProvider }}</span>
-        </div>
-        <div class="kv-item full">
-          <span class="kv-label">{{
-            star.isDemo ? "Preferred Model (Read-Only)" : "Preferred Model"
-          }}</span>
-          <span class="kv-val mono">{{ star.profile.preferredModel }}</span>
-        </div>
-      </div>
 
-      <div class="field-card">
-        <div class="field-label">Personality</div>
-        <div class="field-body">{{ star.profile.personality || "—" }}</div>
-      </div>
-
-      <div class="field-card">
-        <div class="field-label">Conversational Style</div>
-        <div class="field-body">
-          {{ star.profile.conversationalStyle || "—" }}
-        </div>
-      </div>
-
-      <div class="field-card">
-        <div class="field-label">System Instructions</div>
-        <div class="field-body mono">
-          {{ star.profile.systemInstructions || "—" }}
-        </div>
-      </div>
-
-      <div class="field-card">
-        <div class="field-label">Behavior Attributes</div>
-        <ul class="attr-list">
-          <li>
-            <span>Proactive Engagement</span>
-            <strong>{{
+        <div class="behavior-chips">
+          <span class="mini-chip">
+            Memory:
+            {{
+              star.profile.behaviorPreferences.memoryRetention ? "On" : "Off"
+            }}
+          </span>
+          <span class="mini-chip">
+            Proactive:
+            {{
               star.profile.behaviorPreferences.proactiveEngagement
-                ? "Enabled"
-                : "Disabled"
-            }}</strong>
-          </li>
-          <li>
-            <span>Memory Retention</span>
-            <strong>{{
-              star.profile.behaviorPreferences.memoryRetention
-                ? "Enabled"
-                : "Disabled"
-            }}</strong>
-          </li>
-          <li>
-            <span>Expressiveness</span>
-            <strong>{{
-              star.profile.behaviorPreferences.expressiveness
-            }}</strong>
-          </li>
-        </ul>
-      </div>
-    </template>
+                ? "On"
+                : "Off"
+            }}
+          </span>
+          <span class="mini-chip">
+            {{ star.profile.behaviorPreferences.expressiveness }}
+          </span>
+        </div>
 
-    <!-- Lifecycle Controls (Saved Only) -->
-    <div v-if="!star.isDemo && !editing" class="lifecycle-block">
-      <div class="secondary-actions">
-        <button
-          id="galaxy-clone-agent-btn"
-          type="button"
-          class="mini-btn"
-          :disabled="saving"
-          @click="handleCloneAgent"
-        >
-          Clone
-        </button>
-        <button
-          id="galaxy-save-template-btn"
-          type="button"
-          class="mini-btn"
-          :disabled="saving"
-          @click="handleSaveTemplate"
-        >
-          Save Template
-        </button>
-        <button
-          id="galaxy-archive-agent-btn"
-          type="button"
-          class="mini-btn warn"
-          :disabled="saving"
-          @click="confirmAction = 'archive'"
-        >
-          Archive
-        </button>
-        <button
-          id="galaxy-delete-agent-btn"
-          type="button"
-          class="mini-btn danger"
-          :disabled="saving"
-          @click="confirmAction = 'delete'"
-        >
-          Delete
-        </button>
-      </div>
-
-      <div v-if="confirmAction" class="confirm-box" role="alertdialog">
-        <p v-if="confirmAction === 'archive'">
-          Archive <strong>{{ star.profile.name }}</strong
-          >? Shared tools, skills, and global rules remain preserved in catalog.
-        </p>
-        <p v-else>
-          Permanently delete <strong>{{ star.profile.name }}</strong
-          >? Shared Skill, Tool, and Global Rule definitions remain preserved.
-        </p>
-        <div class="confirm-row">
+        <div v-if="!star.isDemo" class="action-bar">
           <button
-            id="galaxy-confirm-lifecycle-btn"
+            id="galaxy-start-chat-btn"
             type="button"
-            class="mini-btn danger"
-            :disabled="saving"
-            @click="executeConfirmedLifecycle"
+            class="action-btn primary"
+            @click="handleStartConversation"
           >
-            Confirm {{ confirmAction }}
+            Start Conversation
           </button>
-          <button type="button" class="mini-btn" @click="confirmAction = null">
-            Cancel
+          <button
+            v-if="!isActiveDefault"
+            id="galaxy-set-active-btn"
+            type="button"
+            class="action-btn"
+            @click="handleSetActiveDefault"
+          >
+            Set Active
           </button>
+          <button
+            id="galaxy-edit-profile-btn"
+            type="button"
+            class="action-btn"
+            @click="startEdit"
+          >
+            Edit Profile
+          </button>
+        </div>
+
+        <div v-if="!star.isDemo" class="lifecycle-block">
+          <div class="secondary-actions">
+            <button
+              id="galaxy-clone-agent-btn"
+              type="button"
+              class="mini-btn"
+              :disabled="saving"
+              @click="handleCloneAgent"
+            >
+              Clone
+            </button>
+            <button
+              id="galaxy-save-template-btn"
+              type="button"
+              class="mini-btn"
+              :disabled="saving"
+              @click="handleSaveTemplate"
+            >
+              Template
+            </button>
+            <button
+              id="galaxy-archive-agent-btn"
+              type="button"
+              class="mini-btn warn"
+              :disabled="saving"
+              @click="confirmAction = 'archive'"
+            >
+              Archive
+            </button>
+            <button
+              id="galaxy-delete-agent-btn"
+              type="button"
+              class="mini-btn danger"
+              :disabled="saving"
+              @click="confirmAction = 'delete'"
+            >
+              Delete
+            </button>
+          </div>
+
+          <div v-if="confirmAction" class="confirm-box" role="alertdialog">
+            <p v-if="confirmAction === 'archive'">
+              Archive <strong>{{ star.profile.name }}</strong
+              >? Shared catalog items remain preserved.
+            </p>
+            <p v-else>
+              Delete <strong>{{ star.profile.name }}</strong
+              >? Shared Skill/Tool/Rule definitions remain preserved.
+            </p>
+            <div class="confirm-row">
+              <button
+                id="galaxy-confirm-lifecycle-btn"
+                type="button"
+                class="mini-btn danger"
+                :disabled="saving"
+                @click="executeConfirmedLifecycle"
+              >
+                Confirm
+              </button>
+              <button
+                type="button"
+                class="mini-btn"
+                @click="confirmAction = null"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column Dedicated to Content -->
+      <div class="col-right">
+        <div class="field-card instructions-card">
+          <div class="field-label">System Instructions</div>
+          <div class="field-body mono instructions-scroll">
+            {{ star.profile.systemInstructions || "No system instructions." }}
+          </div>
+        </div>
+
+        <div
+          v-if="star.profile.personality || star.profile.conversationalStyle"
+          class="field-card compact-traits"
+        >
+          <div class="trait-line" v-if="star.profile.personality">
+            <span class="field-label">Personality:</span>
+            <span>{{ star.profile.personality }}</span>
+          </div>
+          <div class="trait-line" v-if="star.profile.conversationalStyle">
+            <span class="field-label">Style:</span>
+            <span>{{ star.profile.conversationalStyle }}</span>
+          </div>
         </div>
       </div>
     </div>
@@ -616,7 +624,79 @@ async function executeConfirmedLifecycle() {
 .profile-inspector {
   display: flex;
   flex-direction: column;
+  gap: 8px;
+}
+
+.profile-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
   gap: 10px;
+  align-items: start;
+}
+
+.col-left,
+.col-right {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.compact-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.compact-head h4 {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.behavior-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mini-chip {
+  font-size: 0.65rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(2, 6, 23, 0.24);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+
+.instructions-card {
+  height: 100%;
+}
+
+.instructions-scroll {
+  max-height: 240px;
+  overflow-y: auto;
+  font-size: 0.72rem;
+}
+
+.instructions-edit-area {
+  min-height: 185px;
+  max-height: 250px;
+}
+
+.compact-traits {
+  gap: 4px;
+}
+
+.trait-line {
+  font-size: 0.7rem;
+  color: #cbd5e1;
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.flex-fill {
+  flex: 1;
 }
 
 .badges-row {

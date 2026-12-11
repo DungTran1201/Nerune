@@ -53,6 +53,7 @@ const emit = defineEmits<{
   (e: "toggle-inspector"): void;
 }>();
 
+const simControlsCollapsed = ref(false);
 const showPerfStats = ref(false);
 const SPEED_OPTIONS = [0.25, 0.5, 1, 2];
 const QUALITY_ORDER: GalaxyQualityLevel[] = [
@@ -87,19 +88,6 @@ const isGalaxyView = computed(
 const hyperspacePercent = computed(() =>
   Math.round(Math.max(0, Math.min(1, props.hyperspace.progress)) * 100),
 );
-
-const selectedSystemId = computed(() =>
-  props.selection.kind === "overview" ? "" : props.selection.systemId,
-);
-
-function handleSystemSelect(event: Event) {
-  const val = (event.target as HTMLSelectElement).value;
-  if (!val) {
-    emit("navigate-overview");
-  } else {
-    emit("navigate-system", val);
-  }
-}
 </script>
 
 <template>
@@ -114,7 +102,6 @@ function handleSystemSelect(event: Event) {
         <div class="brand-row">
           <span class="brand-sigil" aria-hidden="true"></span>
           <span class="brand-title">SOLARIS</span>
-          <span class="brand-sub">Andromeda Agent Galaxy</span>
         </div>
 
         <ol class="crumb-list">
@@ -179,21 +166,10 @@ function handleSystemSelect(event: Event) {
         </ol>
       </nav>
 
-      <div class="hud-glass-card system-switcher-card">
-        <label for="galaxy-system-select" class="switcher-label">System</label>
-        <select
-          id="galaxy-system-select"
-          class="system-select"
-          :disabled="hyperspace.locked"
-          :value="selectedSystemId"
-          @change="handleSystemSelect"
-        >
-          <option value="">All Systems ({{ systems.length }})</option>
-          <option v-for="sys in systems" :key="sys.id" :value="sys.id">
-            {{ sys.name }} — {{ sys.star.profile.name }}
-          </option>
-        </select>
-
+      <div
+        v-if="isLocalFocus || isGalaxyView"
+        class="hud-glass-card system-switcher-card"
+      >
         <button
           v-if="isLocalFocus"
           id="galaxy-return-btn"
@@ -238,16 +214,6 @@ function handleSystemSelect(event: Event) {
           @click="emit('toggle-labels')"
         >
           Labels
-        </button>
-
-        <button
-          id="galaxy-quality-btn"
-          type="button"
-          class="hud-inline-btn"
-          title="Cycle Galaxy Render Quality (Perf / Bal / Cine)"
-          @click="cycleQualityLevel"
-        >
-          Quality: {{ qualityLabel }}
         </button>
       </div>
     </div>
@@ -362,137 +328,163 @@ function handleSystemSelect(event: Event) {
     </div>
   </div>
 
-  <!-- Bottom-Left Simulation & Layer Controls (Scoped cleanly to Galaxy Overview vs Local System) -->
+  <!-- Bottom-Left Simulation & Layer Controls (Collapsible, Scoped cleanly) -->
   <div
     v-else
     id="galaxy-sim-controls"
     class="hud-glass-card galaxy-hud-bottom-left"
+    :class="{ collapsed: simControlsCollapsed }"
     role="toolbar"
     aria-label="Galaxy Simulation Controls"
   >
     <button
-      id="galaxy-pause-btn"
+      id="galaxy-sim-collapse-btn"
       type="button"
-      class="hud-ctrl-btn"
-      :class="{ active: controls.paused }"
-      @click="emit('toggle-pause')"
+      class="hud-ctrl-btn collapse-toggle"
+      :aria-expanded="!simControlsCollapsed"
+      :title="
+        simControlsCollapsed ? 'Expand bottom controls' : 'Collapse bottom bar'
+      "
+      @click="simControlsCollapsed = !simControlsCollapsed"
     >
-      {{ controls.paused ? "Resume" : "Pause" }}
+      {{ simControlsCollapsed ? "Controls ▸" : "◂" }}
     </button>
 
-    <div class="speed-group" role="group" aria-label="Simulation Speed">
+    <template v-if="!simControlsCollapsed">
       <button
-        v-for="spd in SPEED_OPTIONS"
-        :key="spd"
-        :id="'galaxy-speed-' + spd"
+        id="galaxy-pause-btn"
         type="button"
-        class="hud-seg-btn"
-        :class="{ active: controls.speedMultiplier === spd }"
-        @click="emit('set-speed', spd)"
+        class="hud-ctrl-btn"
+        :class="{ active: controls.paused }"
+        @click="emit('toggle-pause')"
       >
-        {{ spd }}x
+        {{ controls.paused ? "Resume" : "Pause" }}
       </button>
-    </div>
 
-    <button
-      id="galaxy-reset-sim-btn"
-      type="button"
-      class="hud-ctrl-btn"
-      @click="emit('reset-simulation')"
-    >
-      Reset Sim
-    </button>
+      <div class="speed-group" role="group" aria-label="Simulation Speed">
+        <button
+          v-for="spd in SPEED_OPTIONS"
+          :key="spd"
+          :id="'galaxy-speed-' + spd"
+          type="button"
+          class="hud-seg-btn"
+          :class="{ active: controls.speedMultiplier === spd }"
+          @click="emit('set-speed', spd)"
+        >
+          {{ spd }}x
+        </button>
+      </div>
 
-    <button
-      v-if="isGalaxyView"
-      id="galaxy-toggle-rotation-btn"
-      type="button"
-      class="hud-ctrl-btn"
-      :class="{ active: controls.galaxyRotationEnabled }"
-      :aria-pressed="controls.galaxyRotationEnabled"
-      @click="emit('toggle-galaxy-rotation')"
-    >
-      Galaxy Rotation
-    </button>
+      <button
+        id="galaxy-reset-sim-btn"
+        type="button"
+        class="hud-ctrl-btn"
+        @click="emit('reset-simulation')"
+      >
+        Reset Sim
+      </button>
 
-    <button
-      v-if="isGalaxyView"
-      id="galaxy-toggle-arms-btn"
-      type="button"
-      class="hud-ctrl-btn"
-      :class="{ active: controls.showSpiralArms }"
-      :aria-pressed="controls.showSpiralArms"
-      @click="emit('toggle-spiral-arms')"
-    >
-      Spiral Arms
-    </button>
+      <button
+        v-if="isGalaxyView"
+        id="galaxy-toggle-rotation-btn"
+        type="button"
+        class="hud-ctrl-btn"
+        :class="{ active: controls.galaxyRotationEnabled }"
+        :aria-pressed="controls.galaxyRotationEnabled"
+        @click="emit('toggle-galaxy-rotation')"
+      >
+        Galaxy Rotation
+      </button>
 
-    <button
-      v-if="isGalaxyView"
-      id="galaxy-toggle-nebula-btn"
-      type="button"
-      class="hud-ctrl-btn"
-      :class="{ active: controls.showNebula }"
-      :aria-pressed="controls.showNebula"
-      @click="emit('toggle-nebula')"
-    >
-      Nebula
-    </button>
+      <button
+        v-if="isGalaxyView"
+        id="galaxy-toggle-arms-btn"
+        type="button"
+        class="hud-ctrl-btn"
+        :class="{ active: controls.showSpiralArms }"
+        :aria-pressed="controls.showSpiralArms"
+        @click="emit('toggle-spiral-arms')"
+      >
+        Spiral Arms
+      </button>
 
-    <button
-      v-if="isGalaxyView"
-      id="galaxy-toggle-starfield-btn"
-      type="button"
-      class="hud-ctrl-btn"
-      :class="{ active: controls.showStarfield }"
-      :aria-pressed="controls.showStarfield"
-      @click="emit('toggle-starfield')"
-    >
-      Starfield
-    </button>
+      <button
+        v-if="isGalaxyView"
+        id="galaxy-toggle-nebula-btn"
+        type="button"
+        class="hud-ctrl-btn"
+        :class="{ active: controls.showNebula }"
+        :aria-pressed="controls.showNebula"
+        @click="emit('toggle-nebula')"
+      >
+        Nebula
+      </button>
 
-    <button
-      v-if="isGalaxyView"
-      id="galaxy-toggle-sys-orbits-btn"
-      type="button"
-      class="hud-ctrl-btn"
-      :class="{ active: controls.showSystemOrbits }"
-      :aria-pressed="controls.showSystemOrbits"
-      @click="emit('toggle-system-orbits')"
-    >
-      System Orbits
-    </button>
+      <button
+        v-if="isGalaxyView"
+        id="galaxy-toggle-starfield-btn"
+        type="button"
+        class="hud-ctrl-btn"
+        :class="{ active: controls.showStarfield }"
+        :aria-pressed="controls.showStarfield"
+        @click="emit('toggle-starfield')"
+      >
+        Starfield
+      </button>
 
-    <button
-      id="galaxy-toggle-orbits-btn"
-      type="button"
-      class="hud-ctrl-btn"
-      :class="{ active: controls.showPlanetOrbits }"
-      :aria-pressed="controls.showPlanetOrbits"
-      @click="emit('toggle-orbits')"
-    >
-      Orbits
-    </button>
+      <button
+        v-if="isGalaxyView"
+        id="galaxy-toggle-sys-orbits-btn"
+        type="button"
+        class="hud-ctrl-btn"
+        :class="{ active: controls.showSystemOrbits }"
+        :aria-pressed="controls.showSystemOrbits"
+        @click="emit('toggle-system-orbits')"
+      >
+        System Orbits
+      </button>
 
-    <button
-      id="galaxy-toggle-belts-btn"
-      type="button"
-      class="hud-ctrl-btn"
-      :class="{ active: controls.showAsteroidBelts }"
-      :aria-pressed="controls.showAsteroidBelts"
-      @click="emit('toggle-belts')"
-    >
-      Belts
-    </button>
+      <button
+        id="galaxy-toggle-orbits-btn"
+        type="button"
+        class="hud-ctrl-btn"
+        :class="{ active: controls.showPlanetOrbits }"
+        :aria-pressed="controls.showPlanetOrbits"
+        @click="emit('toggle-orbits')"
+      >
+        Orbits
+      </button>
 
-    <button
-      id="galaxy-reset-camera-btn"
-      type="button"
-      class="hud-ctrl-btn"
-      @click="emit('reset-camera')"
-    >
-      Reset Camera
-    </button>
+      <button
+        id="galaxy-toggle-belts-btn"
+        type="button"
+        class="hud-ctrl-btn"
+        :class="{ active: controls.showAsteroidBelts }"
+        :aria-pressed="controls.showAsteroidBelts"
+        @click="emit('toggle-belts')"
+      >
+        Belts
+      </button>
+
+      <button
+        id="galaxy-reset-camera-btn"
+        type="button"
+        class="hud-ctrl-btn"
+        @click="emit('reset-camera')"
+      >
+        Reset Camera
+      </button>
+
+      <button
+        id="galaxy-quality-btn"
+        type="button"
+        class="hud-ctrl-btn"
+        title="Cycle Galaxy Render Quality (Perf / Bal / Cine)"
+        @click="cycleQualityLevel"
+      >
+        Quality: {{ qualityLabel }}
+      </button>
+    </template>
   </div>
 </template>
 

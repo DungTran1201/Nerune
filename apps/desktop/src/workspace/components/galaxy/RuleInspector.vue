@@ -7,6 +7,7 @@ const props = defineProps<{
   asteroid: AsteroidDefinition;
   agentName: string;
   agentId?: string;
+  hideBackLink?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -126,7 +127,7 @@ async function handleDelete() {
 
 <template>
   <div id="galaxy-rule-inspector" class="resource-inspector">
-    <div class="top-nav">
+    <div v-if="!hideBackLink" class="top-nav">
       <button
         type="button"
         class="back-link-btn"
@@ -445,10 +446,12 @@ async function handleDelete() {
 }
 
 .field-body {
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   line-height: 1.45;
   color: #e2e8f0;
   white-space: pre-wrap;
+  max-height: 185px;
+  overflow-y: auto;
 }
 
 .live-badge {

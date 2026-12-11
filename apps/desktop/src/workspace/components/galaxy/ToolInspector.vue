@@ -7,6 +7,7 @@ const props = defineProps<{
   satellite: ToolSatelliteDefinition;
   planetName: string;
   agentId?: string;
+  hideBackLink?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -183,7 +184,7 @@ async function runAuthorizedTest() {
 
 <template>
   <div id="galaxy-tool-inspector" class="resource-inspector">
-    <div class="top-nav">
+    <div v-if="!hideBackLink" class="top-nav">
       <button
         type="button"
         class="back-link-btn"
