@@ -200,6 +200,8 @@ function handleRadialSelect(action: RadialFanAction) {
 
   if (selection.value.kind !== "system") {
     selection.value = { kind: "system", systemId: sys.id };
+  } else {
+    canvasCompRef.value?.focusSystem(sys.id);
   }
   activeFanTab.value = action;
   workbenchInitialTab.value = action;
@@ -207,12 +209,44 @@ function handleRadialSelect(action: RadialFanAction) {
   inspectorOpen.value = true;
 }
 
+function focusActiveSystem() {
+  const sys = resolved.value.system;
+  if (sys) {
+    canvasCompRef.value?.focusSystem(sys.id);
+  }
+}
+
+function focusActivePlanet(planetId: string) {
+  const sys = resolved.value.system;
+  if (sys) {
+    canvasCompRef.value?.focusPlanet(sys.id, planetId);
+  }
+}
+
+function focusActiveSatellite(planetId: string, satelliteId: string) {
+  const sys = resolved.value.system;
+  if (sys) {
+    canvasCompRef.value?.focusSatellite(sys.id, planetId, satelliteId);
+  }
+}
+
+function focusActiveAsteroid(beltType: "skills" | "rules", resourceId: string) {
+  const sys = resolved.value.system;
+  if (sys) {
+    canvasCompRef.value?.focusAsteroid(sys.id, beltType, resourceId);
+  }
+}
+
 function closeRadialPanel() {
   activeFanTab.value = null;
   isDetailExpanded.value = false;
   const sys = resolved.value.system;
-  if (sys && selection.value.kind !== "system") {
-    selection.value = { kind: "system", systemId: sys.id };
+  if (sys) {
+    if (selection.value.kind !== "system") {
+      selection.value = { kind: "system", systemId: sys.id };
+    } else {
+      canvasCompRef.value?.focusSystem(sys.id);
+    }
   }
 }
 
@@ -492,6 +526,10 @@ onBeforeUnmount(() => {
         @select-asteroid="
           (belt, resId) => selectAsteroid(resolved.system!.id, belt, resId)
         "
+        @focus-system="focusActiveSystem"
+        @focus-planet="focusActivePlanet"
+        @focus-satellite="focusActiveSatellite"
+        @focus-asteroid="focusActiveAsteroid"
         @agent-cloned="(id) => selectSystem('live_' + id)"
         @agent-deleted="selectOverview"
         @expanded-change="(v) => (isDetailExpanded = v)"

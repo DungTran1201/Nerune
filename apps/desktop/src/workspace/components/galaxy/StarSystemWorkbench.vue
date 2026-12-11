@@ -38,6 +38,10 @@ const emit = defineEmits<{
     beltType: "skills" | "rules",
     resourceId: string,
   ): void;
+  (e: "focus-system"): void;
+  (e: "focus-planet", planetId: string): void;
+  (e: "focus-satellite", planetId: string, satelliteId: string): void;
+  (e: "focus-asteroid", beltType: "skills" | "rules", resourceId: string): void;
   (e: "agent-cloned", newAgentId: string): void;
   (e: "agent-deleted"): void;
   (e: "expanded-change", expanded: boolean): void;
@@ -154,9 +158,25 @@ watch(activeTab, () => {
   emit("expanded-change", false);
 });
 
+function openToolDetail(planetId: string, satelliteId: string) {
+  selectedToolId.value = satelliteId;
+  emit("expanded-change", false);
+  emit("focus-satellite", planetId, satelliteId);
+}
+
 function closeToolDetail() {
   selectedToolId.value = null;
   emit("expanded-change", false);
+  emit("focus-system");
+}
+
+function openSkillDetail(resourceId: string) {
+  showCreateSkill.value = false;
+  showPluginBrowser.value = false;
+  folderImportPreview.value = null;
+  selectedSkillId.value = resourceId;
+  emit("expanded-change", false);
+  emit("focus-asteroid", "skills", resourceId);
 }
 
 function closeSkillDetail() {
@@ -166,12 +186,21 @@ function closeSkillDetail() {
   folderImportPreview.value = null;
   folderSelectedKeys.value = [];
   emit("expanded-change", false);
+  emit("focus-system");
+}
+
+function openRuleDetail(resourceId: string) {
+  showCreateRule.value = false;
+  selectedRuleId.value = resourceId;
+  emit("expanded-change", false);
+  emit("focus-asteroid", "rules", resourceId);
 }
 
 function closeRuleDetail() {
   selectedRuleId.value = null;
   showCreateRule.value = false;
   emit("expanded-change", false);
+  emit("focus-system");
 }
 
 const TABS: Array<{ id: SystemWorkbenchTab; label: string }> = [
@@ -916,10 +945,7 @@ async function handleDeleteRule(ruleId: string, scope?: string) {
                 :id="'workbench-sat-' + sat.id"
                 type="button"
                 class="resource-card-main"
-                @click="
-                  selectedToolId = sat.id;
-                  emit('expanded-change', false);
-                "
+                @click="openToolDetail(planet.id, sat.id)"
               >
                 <div class="res-col">
                   <span class="res-title">{{ sat.name }}</span>
@@ -1310,13 +1336,7 @@ async function handleDeleteRule(ruleId: string, scope?: string) {
             :id="'workbench-skill-' + ast.resourceId"
             type="button"
             class="resource-card-main"
-            @click="
-              showCreateSkill = false;
-              showPluginBrowser = false;
-              folderImportPreview = null;
-              selectedSkillId = ast.resourceId;
-              emit('expanded-change', false);
-            "
+            @click="openSkillDetail(ast.resourceId)"
           >
             <div class="res-col">
               <span class="res-title">{{ ast.name }}</span>
@@ -1507,11 +1527,7 @@ async function handleDeleteRule(ruleId: string, scope?: string) {
             :id="'workbench-rule-' + ast.resourceId"
             type="button"
             class="resource-card-main"
-            @click="
-              showCreateRule = false;
-              selectedRuleId = ast.resourceId;
-              emit('expanded-change', false);
-            "
+            @click="openRuleDetail(ast.resourceId)"
           >
             <div class="res-col">
               <span class="res-title">{{ ast.name }}</span>

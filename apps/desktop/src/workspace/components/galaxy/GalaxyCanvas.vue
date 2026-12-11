@@ -172,6 +172,34 @@ function resetCamera() {
   engine?.resetCamera();
 }
 
+function focusSystem(systemId: string) {
+  engine?.selectSystem(systemId);
+}
+
+function focusStar(systemId: string) {
+  engine?.selectStar(systemId);
+}
+
+function focusPlanet(systemId: string, planetId: string) {
+  engine?.selectPlanet(systemId, planetId);
+}
+
+function focusSatellite(
+  systemId: string,
+  planetId: string,
+  satelliteId: string,
+) {
+  engine?.selectSatellite(systemId, planetId, satelliteId);
+}
+
+function focusAsteroid(
+  systemId: string,
+  beltType: "skills" | "rules",
+  resourceId: string,
+) {
+  engine?.selectAsteroid(systemId, beltType, resourceId);
+}
+
 function getEngineState(): GalaxyEngineStateSnapshot | null {
   return engine ? engine.getStateSnapshot() : null;
 }
@@ -179,6 +207,11 @@ function getEngineState(): GalaxyEngineStateSnapshot | null {
 defineExpose({
   fitGalaxy,
   selectArmView,
+  focusSystem,
+  focusStar,
+  focusPlanet,
+  focusSatellite,
+  focusAsteroid,
   setPaused,
   setSpeedMultiplier,
   setQualityLevel,

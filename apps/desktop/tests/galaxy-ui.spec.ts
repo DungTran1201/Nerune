@@ -3,6 +3,7 @@ import { mount, flushPromises, enableAutoUnmount } from "@vue/test-utils";
 import { useAppStore } from "@vrm/app-core";
 import App from "../src/workspace/App.vue";
 import GalaxyView from "../src/workspace/views/GalaxyView.vue";
+import StarSystemWorkbench from "../src/workspace/components/galaxy/StarSystemWorkbench.vue";
 
 describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Inspectors", () => {
   enableAutoUnmount(afterEach);
@@ -550,5 +551,58 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
       false,
     );
     expect(wrapper.text()).toContain("System Architect");
+  });
+
+  it("focuses 3D camera onto the clicked Skill, Rule, or Tool and restores Star System framing on back", async () => {
+    const liveAgent = store.state.agents[0]!;
+    const liveSysId = `live_${liveAgent.id}`;
+    const wrapper = mount(GalaxyView);
+    await flushPromises();
+
+    // Open Star System -> Radial menu
+    await wrapper.find(`#galaxy-dir-${liveSysId}`).trigger("click");
+    await flushPromises();
+    await wrapper.find("#galaxy-radial-trigger").trigger("click");
+
+    // 1. Skills -> clicking a Skill emits focus-asteroid('skills', skillId), Back emits focus-system
+    await wrapper.find("#radial-action-skills").trigger("click");
+    let wb = wrapper.findComponent(StarSystemWorkbench);
+    const skillBtn = wrapper.find("[id^='workbench-skill-']");
+    expect(skillBtn.exists()).toBe(true);
+    await skillBtn.trigger("click");
+    expect(wb.emitted("focus-asteroid")).toEqual([
+      ["skills", liveAgent.associatedSkillIds[0]],
+    ]);
+    await wrapper
+      .find("#galaxy-skill-inspector .back-link-btn")
+      .trigger("click");
+    expect(wb.emitted("focus-system")?.length).toBeGreaterThanOrEqual(1);
+
+    // 2. Rules -> clicking a Rule emits focus-asteroid('rules', ruleId), Back emits focus-system
+    await wrapper.find("#radial-action-rules").trigger("click");
+    wb = wrapper.findComponent(StarSystemWorkbench);
+    const ruleBtn = wrapper.find("[id^='workbench-rule-']");
+    expect(ruleBtn.exists()).toBe(true);
+    await ruleBtn.trigger("click");
+    const asteroidEmits = wb.emitted("focus-asteroid") ?? [];
+    expect(asteroidEmits[asteroidEmits.length - 1]?.[0]).toBe("rules");
+    await wrapper
+      .find("#galaxy-rule-inspector .back-link-btn")
+      .trigger("click");
+    expect(wb.emitted("focus-system")?.length).toBeGreaterThanOrEqual(2);
+
+    // 3. Tools -> clicking a Tool emits focus-satellite(planetId, satelliteId), Back emits focus-system
+    await wrapper.find("#radial-action-tools").trigger("click");
+    wb = wrapper.findComponent(StarSystemWorkbench);
+    const toolBtn = wrapper.find("[id^='workbench-sat-']");
+    expect(toolBtn.exists()).toBe(true);
+    await toolBtn.trigger("click");
+    const satEmits = wb.emitted("focus-satellite");
+    expect(satEmits).toBeDefined();
+    expect(satEmits?.[0]?.length).toBe(2);
+    await wrapper
+      .find("#galaxy-tool-inspector .back-link-btn")
+      .trigger("click");
+    expect(wb.emitted("focus-system")?.length).toBeGreaterThanOrEqual(3);
   });
 });
