@@ -7,9 +7,12 @@ import type {
 } from "@vrm/platform-contracts";
 import type { CompanionRepository } from "./companion-repository.js";
 import { sanitizeForMemoryCapsule } from "./memory/domain.js";
+import { AgentToolAuthorizationService } from "./security/agent-tool-authorization.service.js";
 
 export interface ToolHandlerContext {
   userId: string;
+  agentId?: string;
+  conversationId?: string;
   tool: ToolItem;
   companionRepo: CompanionRepository;
 }
@@ -109,6 +112,32 @@ export function sanitizeToolFunctionName(nameOrId: string): string {
   return prefixed.slice(0, 64);
 }
 
+function serializeToolParameterSchema(
+  paramDef: ToolParameterSchema,
+  includeDefault: boolean,
+): Record<string, unknown> {
+  const description =
+    !includeDefault && paramDef.default !== undefined
+      ? `${paramDef.description} (default: ${String(paramDef.default)})`.trim()
+      : paramDef.description;
+  const prop: Record<string, unknown> = {
+    type: paramDef.type,
+    description,
+  };
+  if (paramDef.enum) {
+    prop.enum = paramDef.enum;
+  }
+  if (includeDefault && paramDef.default !== undefined) {
+    prop.default = paramDef.default;
+  }
+  if (paramDef.type === "array") {
+    prop.items = paramDef.items
+      ? serializeToolParameterSchema(paramDef.items, includeDefault)
+      : { type: "string" };
+  }
+  return prop;
+}
+
 /**
  * Converts ToolParameterSchema records into JSON Schema object format expected by LLM providers.
  */
@@ -125,21 +154,10 @@ export function toToolJsonSchema(
   const required: string[] = [];
 
   for (const [paramName, paramDef] of Object.entries(parameters)) {
-    const description =
-      !includeDefault && paramDef.default !== undefined
-        ? `${paramDef.description} (default: ${String(paramDef.default)})`.trim()
-        : paramDef.description;
-    const prop: Record<string, unknown> = {
-      type: paramDef.type,
-      description,
-    };
-    if (paramDef.enum) {
-      prop.enum = paramDef.enum;
-    }
-    if (includeDefault && paramDef.default !== undefined) {
-      prop.default = paramDef.default;
-    }
-    properties[paramName] = prop;
+    properties[paramName] = serializeToolParameterSchema(
+      paramDef,
+      includeDefault,
+    );
     if (paramDef.required) {
       required.push(paramName);
     }
@@ -153,9 +171,14 @@ export class ToolExecutor {
   private definitions = new Map<string, ToolDefinition>();
   private canonicalNames = new Map<string, string>();
   private companionRepo: CompanionRepository;
+  public readonly authorizationService: AgentToolAuthorizationService;
 
   constructor(companionRepo: CompanionRepository) {
     this.companionRepo = companionRepo;
+    this.authorizationService = new AgentToolAuthorizationService(
+      companionRepo,
+      this,
+    );
     this.registerBuiltinTools();
   }
 
@@ -192,11 +215,12 @@ export class ToolExecutor {
         const agentId =
           typeof args.agentId === "string" && args.agentId.trim()
             ? args.agentId.trim()
-            : (ctx.companionRepo.getActiveAgent(ctx.userId)?.id ?? null);
+            : ctx.agentId ||
+              (ctx.companionRepo.getActiveAgent(ctx.userId)?.id ?? null);
         const conversationId =
           typeof args.conversationId === "string" && args.conversationId.trim()
             ? args.conversationId.trim()
-            : null;
+            : ctx.conversationId || null;
         const capsule = ctx.companionRepo.autonomousMemory.retrieval.retrieve(
           ctx.userId,
           query,
@@ -295,15 +319,55 @@ export class ToolExecutor {
     );
   }
 
+  public hasHandler(toolNameOrId: string): boolean {
+    if (!toolNameOrId) return false;
+    const normalized = sanitizeToolFunctionName(toolNameOrId);
+    return (
+      this.handlers.has(toolNameOrId) ||
+      this.handlers.has(toolNameOrId.toLowerCase()) ||
+      this.handlers.has(normalized)
+    );
+  }
+
+  public resolveUserToolRecord(
+    userId: string,
+    toolId: string,
+  ): ToolItem | null {
+    if (!toolId || typeof toolId !== "string") return null;
+    const direct = this.companionRepo.getToolById(userId, toolId);
+    if (direct) return direct;
+    const userTools = this.companionRepo.listTools(userId);
+    return (
+      userTools.find(
+        (t) =>
+          t.id === toolId ||
+          t.name.toLowerCase() === toolId.toLowerCase() ||
+          sanitizeToolFunctionName(t.name) ===
+            sanitizeToolFunctionName(toolId) ||
+          this.definitions.get(toolId)?.name.toLowerCase() ===
+            t.name.toLowerCase(),
+      ) || null
+    );
+  }
+
   public enrichToolItem(tool: ToolItem): ToolItem {
     const def = this.getDefinition(tool.id) || this.getDefinition(tool.name);
-    if (def) {
+    const handlerAvailable =
+      this.hasHandler(tool.id) || this.hasHandler(tool.name);
+    if (def && handlerAvailable) {
       return {
         ...tool,
+        handlerAvailable: true,
+        executionSource: tool.executionSource || "f08-companion",
         parameters: def.parameters,
       };
     }
-    return tool;
+    return {
+      ...tool,
+      handlerAvailable: false,
+      executionSource: "metadata-only",
+      status: tool.enabled ? "not_executable" : "disabled",
+    };
   }
 
   public validateParameters(
@@ -376,111 +440,85 @@ export class ToolExecutor {
     userId: string,
     toolId: string,
     request: ToolExecutionRequest,
-    options?: { timeoutMs?: number },
+    options?: { timeoutMs?: number; requireAgentBinding?: boolean },
   ): Promise<ToolExecutionResponse> {
     const startTime = Date.now();
     const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const args = request.args || {};
 
-    // 1. Resolve Tool Record
-    let toolRecord: ToolItem | null = this.companionRepo.getToolById(
+    const decision = this.authorizationService.authorize({
       userId,
       toolId,
-    );
+      agentId: request.agentId,
+      conversationId: request.conversationId,
+      confirmed: request.confirmed,
+      args,
+      requireAgentBinding: options?.requireAgentBinding,
+    });
 
-    if (!toolRecord) {
-      // Fallback matching by name
-      const userTools = this.companionRepo.listTools(userId);
-      toolRecord =
-        userTools.find(
-          (t) =>
-            t.id === toolId ||
-            t.name.toLowerCase() === toolId.toLowerCase() ||
-            sanitizeToolFunctionName(t.name) ===
-              sanitizeToolFunctionName(toolId) ||
-            this.definitions.get(toolId)?.name.toLowerCase() ===
-              t.name.toLowerCase(),
-        ) || null;
-    }
-
-    if (!toolRecord) {
+    if (!decision.authorized) {
+      this.companionRepo.recordAgentAuditEvent(
+        userId,
+        request.agentId ?? null,
+        decision.code === "confirmation_required"
+          ? "tool_execution_confirmation_required"
+          : "tool_execution_denied",
+        "warning",
+        decision.message,
+        {
+          toolId,
+          conversationId: request.conversationId,
+          errorCode: decision.code,
+        },
+      );
       return {
         success: false,
         toolId,
         error: {
-          code: "unknown_tool",
-          message: `Tool not found or not registered for this user: '${toolId}'`,
+          code: decision.code,
+          message: decision.message,
         },
         executionTimeMs: Date.now() - startTime,
       };
     }
 
-    // 2. Check Tool Enabled State
-    if (!toolRecord.enabled) {
-      return {
-        success: false,
-        toolId,
-        error: {
-          code: "tool_disabled",
-          message: `Tool '${toolRecord.name}' is disabled`,
-        },
-        executionTimeMs: Date.now() - startTime,
-      };
-    }
-
-    // 3. Check Explicit Confirmation Gate
-    if (toolRecord.requiresConfirmation && !request.confirmed) {
-      return {
-        success: false,
-        toolId,
-        error: {
-          code: "confirmation_required",
-          message: `Tool '${toolRecord.name}' requires explicit user confirmation before execution`,
-        },
-        executionTimeMs: Date.now() - startTime,
-      };
-    }
-
-    // 4. Resolve Handler & Definition
-    const def =
-      this.getDefinition(toolRecord.id) ||
-      this.getDefinition(toolRecord.name) ||
-      this.getDefinition(toolId);
-
+    const { tool: toolRecord, agent } = decision;
     const handler =
       this.handlers.get(toolRecord.id) ||
       this.handlers.get(toolRecord.name.toLowerCase()) ||
+      this.handlers.get(sanitizeToolFunctionName(toolRecord.name)) ||
       this.handlers.get(toolId);
 
-    if (!handler || !def) {
+    if (!handler) {
       return {
         success: false,
         toolId,
         error: {
-          code: "unknown_tool",
+          code: "not_executable",
           message: `No executable handler registered for tool: '${toolRecord.name}'`,
         },
         executionTimeMs: Date.now() - startTime,
       };
     }
 
-    // 5. Schema Validation
-    const validation = this.validateParameters(def.parameters, args);
-    if (!validation.valid) {
-      return {
-        success: false,
-        toolId,
-        error: {
-          code: "invalid_arguments",
-          message: validation.error || "Invalid tool parameters",
-        },
-        executionTimeMs: Date.now() - startTime,
-      };
-    }
+    this.companionRepo.recordAgentAuditEvent(
+      userId,
+      agent?.id ?? request.agentId ?? null,
+      "tool_execution_requested",
+      "success",
+      `Executing tool "${toolRecord.name}"`,
+      {
+        toolId: toolRecord.id,
+        toolName: toolRecord.name,
+        conversationId: request.conversationId,
+        confirmed: Boolean(request.confirmed),
+      },
+    );
 
-    // 6. Execute Handler with Timeout
     const context: ToolHandlerContext = {
       userId,
+      agentId: agent?.id ?? request.agentId,
+      conversationId: request.conversationId,
       tool: toolRecord,
       companionRepo: this.companionRepo,
     };
@@ -496,9 +534,17 @@ export class ToolExecutor {
 
       const result = await Promise.race([executionPromise, timeoutPromise]);
 
-      // 7. Output Size Boundary Check
+      // Output Size Boundary Check
       const serialized = JSON.stringify(result);
       if (serialized && serialized.length > MAX_RESULT_BYTES) {
+        this.companionRepo.recordAgentAuditEvent(
+          userId,
+          agent?.id ?? request.agentId ?? null,
+          "tool_execution_failed",
+          "failure",
+          `Tool "${toolRecord.name}" output exceeded size limit`,
+          { toolId: toolRecord.id, errorCode: "execution_failed" },
+        );
         return {
           success: false,
           toolId,
@@ -510,15 +556,43 @@ export class ToolExecutor {
         };
       }
 
+      const executionTimeMs = Date.now() - startTime;
+      this.companionRepo.recordAgentAuditEvent(
+        userId,
+        agent?.id ?? request.agentId ?? null,
+        "tool_execution_succeeded",
+        "success",
+        `Executed tool "${toolRecord.name}" in ${executionTimeMs}ms`,
+        {
+          toolId: toolRecord.id,
+          toolName: toolRecord.name,
+          executionTimeMs,
+        },
+      );
+
       return {
         success: true,
         toolId,
         result,
-        executionTimeMs: Date.now() - startTime,
+        executionTimeMs,
       };
     } catch (err: any) {
       const executionTimeMs = Date.now() - startTime;
-      if (err.message && err.message.startsWith("EXECUTION_TIMEOUT_")) {
+      const isTimeout = Boolean(
+        err.message && err.message.startsWith("EXECUTION_TIMEOUT_"),
+      );
+      this.companionRepo.recordAgentAuditEvent(
+        userId,
+        agent?.id ?? request.agentId ?? null,
+        "tool_execution_failed",
+        "failure",
+        err.message || `Tool "${toolRecord.name}" execution failed`,
+        {
+          toolId: toolRecord.id,
+          errorCode: isTimeout ? "execution_timeout" : "execution_failed",
+        },
+      );
+      if (isTimeout) {
         return {
           success: false,
           toolId,

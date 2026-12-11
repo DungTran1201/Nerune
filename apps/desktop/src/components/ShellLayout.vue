@@ -11,6 +11,7 @@ import ProfileView from "../workspace/views/ProfileView.vue";
 import SecurityView from "../workspace/views/SecurityView.vue";
 import ChatView from "../workspace/views/ChatView.vue";
 import AvatarSettingsView from "../workspace/views/AvatarSettingsView.vue";
+import GalaxyView from "../workspace/views/GalaxyView.vue";
 import AgentsView from "../workspace/views/AgentsView.vue";
 import SkillsView from "../workspace/views/SkillsView.vue";
 import RulesView from "../workspace/views/RulesView.vue";
@@ -218,6 +219,8 @@ onBeforeUnmount(() => {
           {
             'chat-view-active': store.state.currentTab === 'chat',
             'memory-view-active': store.state.currentTab === 'memory',
+            'tools-view-active': store.state.currentTab === 'tools',
+            'galaxy-view-active': store.state.currentTab === 'galaxy',
           },
         ]"
         role="main"
@@ -242,6 +245,7 @@ onBeforeUnmount(() => {
         <template v-else>
           <ChatView v-if="store.state.currentTab === 'chat'" />
           <AvatarSettingsView v-else-if="store.state.currentTab === 'avatar'" />
+          <GalaxyView v-else-if="store.state.currentTab === 'galaxy'" />
           <AgentsView v-else-if="store.state.currentTab === 'agents'" />
           <SkillsView v-else-if="store.state.currentTab === 'skills'" />
           <RulesView v-else-if="store.state.currentTab === 'rules'" />
@@ -279,6 +283,8 @@ onBeforeUnmount(() => {
             {
               'chat-view-active': store.state.currentTab === 'chat',
               'memory-view-active': store.state.currentTab === 'memory',
+              'tools-view-active': store.state.currentTab === 'tools',
+              'galaxy-view-active': store.state.currentTab === 'galaxy',
             },
           ]"
           role="main"
@@ -305,6 +311,7 @@ onBeforeUnmount(() => {
             <AvatarSettingsView
               v-else-if="store.state.currentTab === 'avatar'"
             />
+            <GalaxyView v-else-if="store.state.currentTab === 'galaxy'" />
             <AgentsView v-else-if="store.state.currentTab === 'agents'" />
             <SkillsView v-else-if="store.state.currentTab === 'skills'" />
             <RulesView v-else-if="store.state.currentTab === 'rules'" />
@@ -504,7 +511,9 @@ onBeforeUnmount(() => {
 }
 
 .shell-main.chat-view-active,
-.shell-main.memory-view-active {
+.shell-main.memory-view-active,
+.shell-main.tools-view-active,
+.shell-main.galaxy-view-active {
   overflow: hidden;
   padding-top: 0;
 }

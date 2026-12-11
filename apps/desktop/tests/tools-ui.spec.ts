@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
-import ToolsView from "../src/workspace/views/ToolsView.vue";
+import ToolsView from "../src/workspace/views/AgentToolsLegacyView.vue";
 import { useAppStore } from "@vrm/app-core";
 
 describe("F08: Tools UI - Interactive Sandbox & Parameter Discovery", () => {

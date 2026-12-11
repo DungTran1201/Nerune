@@ -542,6 +542,13 @@ const iconSize = computed(() =>
       <path d="M22 12A10 10 0 0 0 12 2v10z" />
     </template>
 
+    <!-- Galaxy / Agent Galaxy -->
+    <template v-else-if="name === 'galaxy'">
+      <circle cx="12" cy="12" r="2.5" />
+      <ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(-24 12 12)" />
+      <ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(36 12 12)" />
+    </template>
+
     <!-- Box / Package -->
     <template v-else>
       <path

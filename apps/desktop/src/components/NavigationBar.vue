@@ -176,20 +176,9 @@ interface TabGroup {
   tabs: TabDef[];
 }
 
-const CAPABILITY_CYCLE: NavigationTab[] = ["skills", "rules", "tools"];
-
 function isTabActive(tab: TabDef): boolean {
   if (store.state.currentTab === tab.id) return true;
   return Boolean(tab.activeWhenTabs?.includes(store.state.currentTab));
-}
-
-function handleCapabilityCycle() {
-  const idx = CAPABILITY_CYCLE.indexOf(store.state.currentTab);
-  const next =
-    idx === -1
-      ? CAPABILITY_CYCLE[0]!
-      : CAPABILITY_CYCLE[(idx + 1) % CAPABILITY_CYCLE.length]!;
-  store.setTab(next);
 }
 
 const tabGroups = computed<TabGroup[]>(() => {
@@ -216,18 +205,18 @@ const tabGroups = computed<TabGroup[]>(() => {
         tabs: [
           { id: "chat", label: "Chat", icon: "chat" },
           { id: "avatar", label: "Avatar Stage", icon: "stage" },
-          { id: "agents", label: "Agents", icon: "agents" },
+          {
+            id: "galaxy",
+            label: "Agent Galaxy",
+            icon: "galaxy",
+            activeWhenTabs: ["agents", "skills", "rules", "tools"],
+          },
           { id: "memory", label: "Memory", icon: "memory" },
         ],
       },
       {
         name: "Capabilities",
-        tabs: [
-          { id: "skills", label: "Skills", icon: "skills" },
-          { id: "rules", label: "Rules", icon: "rules" },
-          { id: "tools", label: "Tools", icon: "tools" },
-          { id: "vision", label: "Agent Vision", icon: "vision" },
-        ],
+        tabs: [{ id: "vision", label: "Agent Vision", icon: "vision" }],
       },
       {
         name: "Configuration",
@@ -268,16 +257,12 @@ const tabGroups = computed<TabGroup[]>(() => {
 // Keeps exact notch outer dimensions (440x46 horizontal, 48x420 vertical, 236x236 corner)
 const compactNotchTabs = computed<NotchButtonDef[]>(() => {
   if (store.state.isAuthenticated) {
-    const capActive = CAPABILITY_CYCLE.includes(store.state.currentTab);
-    const capIcon =
-      store.state.currentTab === "rules"
-        ? "rules"
-        : store.state.currentTab === "tools"
-          ? "tools"
-          : "skills";
-    const capLabel = capActive
-      ? `Capabilities (${store.state.currentTab.toUpperCase()}) — click to cycle Skills / Rules / Tools`
-      : "Capabilities (Skills · Rules · Tools)";
+    const galaxyActive =
+      store.state.currentTab === "galaxy" ||
+      store.state.currentTab === "agents" ||
+      store.state.currentTab === "skills" ||
+      store.state.currentTab === "rules" ||
+      store.state.currentTab === "tools";
 
     return [
       {
@@ -297,12 +282,12 @@ const compactNotchTabs = computed<NotchButtonDef[]>(() => {
         onClick: () => store.setTab("avatar"),
       },
       {
-        id: "agents",
-        domId: "nav-tab-agents",
-        label: "Agents",
-        icon: "agents",
-        isActive: store.state.currentTab === "agents",
-        onClick: () => store.setTab("agents"),
+        id: "galaxy",
+        domId: "nav-tab-galaxy",
+        label: "Agent Galaxy",
+        icon: "galaxy",
+        isActive: galaxyActive,
+        onClick: () => store.setTab("galaxy"),
       },
       {
         id: "memory",
@@ -311,14 +296,6 @@ const compactNotchTabs = computed<NotchButtonDef[]>(() => {
         icon: "memory",
         isActive: store.state.currentTab === "memory",
         onClick: () => store.setTab("memory"),
-      },
-      {
-        id: "capabilities",
-        domId: "nav-tab-capabilities",
-        label: capLabel,
-        icon: capIcon,
-        isActive: capActive,
-        onClick: handleCapabilityCycle,
       },
       {
         id: "connections",
@@ -367,7 +344,7 @@ const cornerArmTabs = computed<NotchButtonDef[]>(() => {
   const priorityIds = [
     "chat",
     "avatar",
-    "capabilities",
+    "galaxy",
     "connections",
     "profile",
     "settings",

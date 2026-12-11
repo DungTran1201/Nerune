@@ -18,7 +18,8 @@
           "type": "array",
           "items": { "type": ["string", "number"] }
         },
-        "default": {}
+        "default": {},
+        "items": { "$ref": "#/$defs/ToolParameterSchema" }
       },
       "additionalProperties": false
     },

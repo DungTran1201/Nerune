@@ -36,11 +36,71 @@ export function deriveConversationTitle(
   return "New Conversation";
 }
 
+export class ConversationAgentMismatchError extends Error {
+  public readonly code = "conversation_agent_mismatch";
+  public readonly httpStatus = 409;
+  constructor(message: string) {
+    super(message);
+    this.name = "ConversationAgentMismatchError";
+  }
+}
+
 /**
- * Owns conversation lookup, auto-titling, sliding history windows, and message persistence.
+ * Owns conversation lookup, agent binding enforcement, auto-titling, sliding history windows, and message persistence.
  */
 export class ConversationService {
   constructor(private readonly companionRepo: CompanionRepository) {}
+
+  public resolveConversationAndAgent(
+    userId: string,
+    requestedConversationId?: string,
+    requestedAgentId?: string,
+  ): { conversationId: string; agent: AgentProfile } | null {
+    const cleanConvId = requestedConversationId?.trim();
+    const cleanAgentId = requestedAgentId?.trim();
+
+    if (cleanConvId) {
+      const existing = this.companionRepo.getConversationById(
+        userId,
+        cleanConvId,
+      );
+      if (existing) {
+        if (existing.agentId) {
+          const boundAgent = this.companionRepo.getAgentById(
+            userId,
+            existing.agentId,
+          );
+          if (boundAgent) {
+            if (cleanAgentId && cleanAgentId !== boundAgent.id) {
+              throw new ConversationAgentMismatchError(
+                `Conversation '${existing.id}' is bound to Agent '${boundAgent.name}'. Start a new conversation to chat with a different Agent.`,
+              );
+            }
+            return { conversationId: existing.id, agent: boundAgent };
+          }
+        }
+        const fallbackAgent = cleanAgentId
+          ? this.companionRepo.getAgentById(userId, cleanAgentId)
+          : this.companionRepo.getActiveAgent(userId);
+        if (!fallbackAgent) return null;
+        this.companionRepo.updateConversation(userId, existing.id, {
+          agentId: fallbackAgent.id,
+        });
+        return { conversationId: existing.id, agent: fallbackAgent };
+      }
+    }
+
+    const agent = cleanAgentId
+      ? this.companionRepo.getAgentById(userId, cleanAgentId)
+      : this.companionRepo.getActiveAgent(userId);
+    if (!agent) return null;
+
+    const convId = this.companionRepo.getOrCreateDefaultConversation(
+      userId,
+      agent.id,
+    ).conversationId;
+    return { conversationId: convId, agent };
+  }
 
   public resolveConversationId(
     userId: string,

@@ -36,11 +36,43 @@ export async function handleConversationsRoutes(
     } catch {
       // Non-blocking flush safeguard
     }
+    let targetAgentId =
+      typeof body.agentId === "string" && body.agentId.trim()
+        ? body.agentId.trim()
+        : undefined;
+    if (targetAgentId) {
+      const agent = companionRepo.getAgentById(userId, targetAgentId);
+      if (!agent) {
+        sendError(404, "agent_not_found", "Selected Agent not found");
+        return true;
+      }
+      if (agent.status === "archived") {
+        sendError(
+          400,
+          "agent_archived",
+          "Cannot start a conversation with an archived Agent",
+        );
+        return true;
+      }
+    } else {
+      targetAgentId = companionRepo.getActiveAgent(userId)?.id;
+    }
+
     const conversation = companionRepo.createConversation(userId, {
-      agentId: typeof body.agentId === "string" ? body.agentId : undefined,
+      agentId: targetAgentId,
       title: typeof body.title === "string" ? body.title : undefined,
       isPinned: Boolean(body.isPinned),
     });
+    if (targetAgentId) {
+      companionRepo.recordAgentAuditEvent(
+        userId,
+        targetAgentId,
+        "conversation_started",
+        "success",
+        `Started conversation "${conversation.title}"`,
+        { conversationId: conversation.id },
+      );
+    }
     sendJson(201, { conversation }, rateHeaders);
     return true;
   }
@@ -50,11 +82,36 @@ export async function handleConversationsRoutes(
     const conversationId = decodeURIComponent(convMatch[1]!);
 
     if (method === "PATCH") {
+      const existingConv = companionRepo.getConversationById(
+        userId,
+        conversationId,
+      );
+      if (!existingConv) {
+        sendError(404, "conversation_not_found", "Conversation not found");
+        return true;
+      }
+      const requestedPatchAgentId =
+        typeof body.agentId === "string" && body.agentId.trim()
+          ? body.agentId.trim()
+          : undefined;
+      if (
+        requestedPatchAgentId &&
+        existingConv.agentId &&
+        requestedPatchAgentId !== existingConv.agentId
+      ) {
+        sendError(
+          409,
+          "conversation_agent_locked",
+          "Cannot reassign an existing conversation to a different Agent.",
+          rateHeaders,
+        );
+        return true;
+      }
       const updated = companionRepo.updateConversation(userId, conversationId, {
         title: typeof body.title === "string" ? body.title : undefined,
         isPinned:
           typeof body.isPinned === "boolean" ? body.isPinned : undefined,
-        agentId: typeof body.agentId === "string" ? body.agentId : undefined,
+        agentId: requestedPatchAgentId,
       });
       if (!updated) {
         sendError(404, "conversation_not_found", "Conversation not found");

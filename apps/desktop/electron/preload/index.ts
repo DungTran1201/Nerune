@@ -190,6 +190,11 @@ const desktopAPI: DesktopAPI = {
     pickOnnxModel: () =>
       ipcRenderer.invoke(IPC_CHANNELS.VISION_PICK_ONNX_MODEL),
   },
+  toolLibrary: {
+    pickDirectory: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_PICK_DIRECTORY),
+    pickFile: () => ipcRenderer.invoke(IPC_CHANNELS.TOOL_LIBRARY_PICK_FILE),
+  },
 };
 
 contextBridge.exposeInMainWorld("desktopAPI", desktopAPI);
