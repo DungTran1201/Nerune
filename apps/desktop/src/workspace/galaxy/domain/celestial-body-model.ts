@@ -85,6 +85,10 @@ export interface AsteroidDefinition {
   scope?: "global" | "agent";
   applicableAgentId?: string;
   priority?: number;
+  skillSource?: string;
+  pluginId?: string;
+  pluginName?: string;
+  version?: string;
   enabled: boolean;
   isDemo: boolean;
   bandIndex: number;

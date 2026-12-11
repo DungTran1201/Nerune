@@ -1,6 +1,7 @@
 import type { CompanionRepository } from "../companion-repository.js";
 import type { HttpRequestContext } from "../http/http-helpers.js";
 import type { AgentRuntimeResolverService } from "../services/agent-runtime-resolver.service.js";
+import { discoverPluginSkills } from "../services/plugin-skills.service.js";
 
 function mapCompanionRouteError(err: unknown): {
   status: number;
@@ -500,9 +501,42 @@ export function handleCompanionCrudRoutes(
     }
   }
 
+  // Discovered Plugin Skills Catalog
+  if (method === "GET" && pathname === "/api/v1/plugins/skills") {
+    const existingSkills = companionRepo.listSkills(userId);
+    const plugins = discoverPluginSkills({ existingSkills });
+    sendJson(200, { plugins }, rateHeaders);
+    return true;
+  }
+
   // Skills
   if (method === "GET" && pathname === "/api/v1/skills") {
     sendJson(200, { skills: companionRepo.listSkills(userId) }, rateHeaders);
+    return true;
+  }
+
+  if (method === "POST" && pathname === "/api/v1/skills/import-batch") {
+    try {
+      const agentId = String(body?.agentId || "").trim();
+      const items = Array.isArray(body?.items) ? body.items : [];
+      if (!agentId) {
+        sendError(400, "validation_error", "agentId is required", rateHeaders);
+        return true;
+      }
+      if (items.length === 0) {
+        sendError(
+          400,
+          "validation_error",
+          "items array must contain at least one skill",
+          rateHeaders,
+        );
+        return true;
+      }
+      const result = companionRepo.importSkillsBatch(userId, agentId, items);
+      sendJson(201, result, rateHeaders);
+    } catch (err) {
+      return handleError(err);
+    }
     return true;
   }
 

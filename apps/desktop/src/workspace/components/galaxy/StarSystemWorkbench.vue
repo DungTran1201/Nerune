@@ -1,9 +1,17 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { useAppStore } from "@vrm/app-core";
+import type {
+  DiscoveredPluginDTO,
+  PluginSkillEntryDTO,
+  SkillBatchImportItemInput,
+} from "@vrm/platform-contracts";
 import {
   parseMarkdownOrTextRule,
   parseMarkdownOrTextSkill,
+  parseSkillFolderFiles,
+  type FolderSkillFileInput,
+  type ParsedSkillFolderResult,
 } from "../../galaxy/application/resource-import-parser";
 import type { StarSystemDefinition } from "../../galaxy/domain/star-system-model";
 import AgentProfileInspector from "./AgentProfileInspector.vue";
@@ -86,9 +94,16 @@ const selectedToolEntry = computed(() => {
   return null;
 });
 
-// Inline Create / Import Panels (Saved agents only)
+// Inline Create / Import / Plugin Panels (Saved agents only)
 const showCreateSkill = ref(false);
 const showCreateRule = ref(false);
+const showPluginBrowser = ref(false);
+const pluginLoading = ref(false);
+const pluginCatalog = ref<DiscoveredPluginDTO[]>([]);
+const pluginSearch = ref("");
+const folderImportPreview = ref<ParsedSkillFolderResult | null>(null);
+const folderSelectedKeys = ref<string[]>([]);
+const folderEnableOnBind = ref(true);
 const pendingGlobalRuleDeleteId = ref<string | null>(null);
 const skillImportPreview = ref<string | null>(null);
 const ruleImportPreview = ref<string | null>(null);
@@ -108,7 +123,7 @@ const newRule = reactive({
 });
 
 watch(
-  () => [props.system.id, props.initialTab] as const,
+  [() => props.system.id, () => props.initialTab] as const,
   ([, nextTab]) => {
     if (nextTab) activeTab.value = nextTab;
     selectedSkillId.value = null;
@@ -116,6 +131,9 @@ watch(
     selectedToolId.value = null;
     showCreateSkill.value = false;
     showCreateRule.value = false;
+    showPluginBrowser.value = false;
+    folderImportPreview.value = null;
+    folderSelectedKeys.value = [];
     pendingGlobalRuleDeleteId.value = null;
     actionError.value = null;
     actionNotice.value = null;
@@ -129,6 +147,9 @@ watch(activeTab, () => {
   selectedToolId.value = null;
   showCreateSkill.value = false;
   showCreateRule.value = false;
+  showPluginBrowser.value = false;
+  folderImportPreview.value = null;
+  folderSelectedKeys.value = [];
   pendingGlobalRuleDeleteId.value = null;
   emit("expanded-change", false);
 });
@@ -141,6 +162,9 @@ function closeToolDetail() {
 function closeSkillDetail() {
   selectedSkillId.value = null;
   showCreateSkill.value = false;
+  showPluginBrowser.value = false;
+  folderImportPreview.value = null;
+  folderSelectedKeys.value = [];
   emit("expanded-change", false);
 }
 
@@ -394,6 +418,208 @@ async function handleCreateAndBindSkill() {
     skillImportPreview.value = null;
     showCreateSkill.value = false;
     actionNotice.value = "Created skill and bound to this agent.";
+  } finally {
+    busy.value = false;
+  }
+}
+
+const filteredPluginCatalog = computed(() => {
+  const q = pluginSearch.value.trim().toLowerCase();
+  if (!q) return pluginCatalog.value;
+  return pluginCatalog.value
+    .map((p) => ({
+      ...p,
+      skills: p.skills.filter(
+        (s) =>
+          p.name.toLowerCase().includes(q) ||
+          s.name.toLowerCase().includes(q) ||
+          s.category.toLowerCase().includes(q) ||
+          s.description.toLowerCase().includes(q),
+      ),
+    }))
+    .filter((p) => p.skills.length > 0);
+});
+
+function isPluginSkillLinkedToAgent(entry: PluginSkillEntryDTO): boolean {
+  const boundIds = new Set(
+    props.system.skillBelt.items.map((s) => s.resourceId),
+  );
+  if (
+    entry.alreadyImportedSkillId &&
+    boundIds.has(entry.alreadyImportedSkillId)
+  ) {
+    return true;
+  }
+  const lowerName = entry.name.trim().toLowerCase();
+  return props.system.skillBelt.items.some((ast) => {
+    if (ast.name.trim().toLowerCase() !== lowerName) return false;
+    return !ast.pluginId || ast.pluginId === entry.pluginId;
+  });
+}
+
+async function openPluginBrowser() {
+  if (props.system.isDemo) return;
+  showCreateSkill.value = false;
+  folderImportPreview.value = null;
+  showPluginBrowser.value = true;
+  emit("expanded-change", false);
+  actionError.value = null;
+  pluginLoading.value = true;
+  try {
+    pluginCatalog.value = await store.fetchPluginSkillsCatalog();
+  } catch (err) {
+    actionError.value =
+      err instanceof Error ? err.message : "Failed to load plugin catalog.";
+  } finally {
+    pluginLoading.value = false;
+  }
+}
+
+async function linkPluginSkillEntries(entries: readonly PluginSkillEntryDTO[]) {
+  if (props.system.isDemo || entries.length === 0) return;
+  busy.value = true;
+  actionError.value = null;
+  try {
+    const items: SkillBatchImportItemInput[] = entries.map((e) => ({
+      name: e.name,
+      description: e.description,
+      category: e.category,
+      content: e.content,
+      source: "plugin",
+      version: e.version,
+      pluginId: e.pluginId,
+      pluginName: e.pluginName,
+      sourcePath: e.sourcePath,
+      enabledForAgent: true,
+    }));
+    const res = await store.importSkillsBatch(
+      props.system.star.profile.id,
+      items,
+    );
+    actionNotice.value = `Linked ${res.boundCount} plugin skill(s) to ${props.system.star.profile.name}.`;
+    pluginCatalog.value = await store
+      .fetchPluginSkillsCatalog()
+      .catch(() => pluginCatalog.value);
+  } catch (err) {
+    actionError.value =
+      err instanceof Error ? err.message : "Failed to link plugin skill(s).";
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function linkAllFromPlugin(plugin: DiscoveredPluginDTO) {
+  const unlinked = plugin.skills.filter((s) => !isPluginSkillLinkedToAgent(s));
+  if (unlinked.length === 0) return;
+  await linkPluginSkillEntries(unlinked);
+}
+
+async function handleSkillFolderSelected(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const rawList = input.files ? Array.from(input.files) : [];
+  if (rawList.length === 0 || props.system.isDemo) return;
+
+  actionError.value = null;
+  actionNotice.value = null;
+  try {
+    const readInputs: FolderSkillFileInput[] = [];
+    for (const file of rawList.slice(0, 200)) {
+      const rel =
+        (file as File & { webkitRelativePath?: string }).webkitRelativePath ||
+        file.name;
+      const lower = rel.toLowerCase();
+      if (
+        !lower.endsWith(".md") &&
+        !lower.endsWith(".markdown") &&
+        !lower.endsWith(".txt") &&
+        !lower.endsWith("plugin.json")
+      ) {
+        continue;
+      }
+      if (file.size > 1_048_576) {
+        readInputs.push({
+          relativePath: rel,
+          name: file.name,
+          size: file.size,
+          content: "",
+        });
+        continue;
+      }
+      const content = await file.text();
+      readInputs.push({
+        relativePath: rel,
+        name: file.name,
+        size: file.size,
+        content,
+      });
+    }
+
+    const parsed = parseSkillFolderFiles(readInputs, store.state.skills);
+    if (parsed.items.length === 0) {
+      actionError.value =
+        "No valid skill files (SKILL.md / .md / .txt) found in selected folder.";
+      return;
+    }
+
+    showCreateSkill.value = false;
+    showPluginBrowser.value = false;
+    folderImportPreview.value = parsed;
+    folderSelectedKeys.value = parsed.items.map((i) => i.skillKey);
+    folderEnableOnBind.value = true;
+    emit("expanded-change", false);
+  } catch (err) {
+    actionError.value =
+      err instanceof Error ? err.message : "Failed to inspect folder.";
+  } finally {
+    input.value = "";
+  }
+}
+
+function toggleFolderSkillSelection(skillKey: string) {
+  if (folderSelectedKeys.value.includes(skillKey)) {
+    folderSelectedKeys.value = folderSelectedKeys.value.filter(
+      (k) => k !== skillKey,
+    );
+  } else {
+    folderSelectedKeys.value = [...folderSelectedKeys.value, skillKey];
+  }
+}
+
+async function handleConfirmFolderImport() {
+  if (props.system.isDemo || !folderImportPreview.value) return;
+  const selected = folderImportPreview.value.items.filter((i) =>
+    folderSelectedKeys.value.includes(i.skillKey),
+  );
+  if (selected.length === 0) {
+    actionError.value = "Select at least one skill to import and bind.";
+    return;
+  }
+
+  busy.value = true;
+  actionError.value = null;
+  try {
+    const items: SkillBatchImportItemInput[] = selected.map((entry) => ({
+      name: entry.name,
+      description: entry.description,
+      category: entry.category,
+      content: entry.content,
+      source: entry.source,
+      version: entry.version,
+      pluginId: entry.pluginId,
+      pluginName: entry.pluginName,
+      sourcePath: entry.relativePath,
+      enabledForAgent: folderEnableOnBind.value,
+    }));
+    const res = await store.importSkillsBatch(
+      props.system.star.profile.id,
+      items,
+    );
+    folderImportPreview.value = null;
+    folderSelectedKeys.value = [];
+    actionNotice.value = `Imported & bound ${res.boundCount} skill(s) to ${props.system.star.profile.name}.`;
+  } catch (err) {
+    actionError.value =
+      err instanceof Error ? err.message : "Folder batch import failed.";
   } finally {
     busy.value = false;
   }
@@ -832,6 +1058,185 @@ async function handleDeleteRule(ruleId: string, scope?: string) {
         @expanded-change="(v) => emit('expanded-change', v)"
       />
 
+      <!-- Folder / Plugin Folder Upload Preview -->
+      <div
+        v-else-if="folderImportPreview && !system.isDemo"
+        id="workbench-folder-import-preview"
+        class="create-card"
+      >
+        <div class="create-header-row">
+          <button type="button" class="back-link-btn" @click="closeSkillDetail">
+            ← Back to Skills
+          </button>
+          <span class="block-title">
+            {{
+              folderImportPreview.mode === "plugin"
+                ? "Plugin Package"
+                : "Folder Upload"
+            }}
+          </span>
+        </div>
+
+        <div class="import-summary-head">
+          <strong>{{ folderImportPreview.folderName }}</strong>
+          <span v-if="folderImportPreview.plugin" class="res-sub">
+            v{{ folderImportPreview.plugin.version }} ·
+            {{ folderImportPreview.items.length }} skill(s)
+          </span>
+          <span v-else class="res-sub">
+            {{ folderImportPreview.items.length }} skill(s) detected
+          </span>
+          <span v-if="folderImportPreview.skipped.length > 0" class="res-sub">
+            ({{ folderImportPreview.skipped.length }} file(s) skipped)
+          </span>
+        </div>
+
+        <label class="toggle-check-row">
+          <input v-model="folderEnableOnBind" type="checkbox" />
+          <span>Enable immediately for {{ system.star.profile.name }}</span>
+        </label>
+
+        <div class="folder-preview-list">
+          <label
+            v-for="item in folderImportPreview.items"
+            :key="item.skillKey"
+            class="folder-preview-item"
+          >
+            <input
+              type="checkbox"
+              :checked="folderSelectedKeys.includes(item.skillKey)"
+              @change="toggleFolderSkillSelection(item.skillKey)"
+            />
+            <div class="res-col flex-grow">
+              <span class="res-title">{{ item.name }}</span>
+              <span class="res-sub">
+                {{ item.category }} · {{ item.relativePath }}
+              </span>
+            </div>
+            <span v-if="item.duplicateExistingId" class="mini-pill">
+              Exists
+            </span>
+          </label>
+        </div>
+
+        <button
+          id="submit-folder-skills-btn"
+          type="button"
+          class="cta-btn primary"
+          :disabled="busy || folderSelectedKeys.length === 0"
+          @click="handleConfirmFolderImport"
+        >
+          Import &amp; Link Selected ({{ folderSelectedKeys.length }})
+        </button>
+      </div>
+
+      <!-- Plugin Skills Browser -->
+      <div
+        v-else-if="showPluginBrowser && !system.isDemo"
+        id="workbench-plugin-browser"
+        class="create-card"
+      >
+        <div class="create-header-row">
+          <button type="button" class="back-link-btn" @click="closeSkillDetail">
+            ← Back to Skills
+          </button>
+          <span class="block-title">Link from Plugin</span>
+        </div>
+
+        <div class="filter-row">
+          <input
+            id="workbench-plugin-search"
+            v-model="pluginSearch"
+            type="search"
+            class="tab-search"
+            placeholder="Search plugin or skill..."
+            aria-label="Search plugin skills"
+          />
+          <label
+            id="workbench-plugin-folder-label"
+            class="inline-tiny-btn file-import-label"
+            title="Load a plugin folder with plugin.json / SKILL.md"
+          >
+            Load Folder
+            <input
+              id="workbench-plugin-folder-input"
+              type="file"
+              webkitdirectory
+              directory
+              multiple
+              class="sr-only-input"
+              @change="handleSkillFolderSelected"
+            />
+          </label>
+        </div>
+
+        <div v-if="pluginLoading" class="empty-tab-note">
+          Scanning workspace &amp; plugin packs...
+        </div>
+        <div
+          v-else-if="filteredPluginCatalog.length === 0"
+          class="empty-tab-note"
+        >
+          No matching plugin skills found. Use "Load Folder" to import any
+          plugin directory.
+        </div>
+
+        <div
+          v-for="plugin in filteredPluginCatalog"
+          :key="plugin.pluginId"
+          class="plugin-pack-card"
+        >
+          <div class="plugin-pack-header">
+            <div class="res-col flex-grow">
+              <span class="res-title">{{ plugin.name }}</span>
+              <span class="res-sub">
+                v{{ plugin.version }} · {{ plugin.skills.length }} skills
+              </span>
+            </div>
+            <button
+              :id="'workbench-link-plugin-all-' + plugin.pluginId"
+              type="button"
+              class="inline-tiny-btn primary"
+              :disabled="
+                busy ||
+                plugin.skills.every((s) => isPluginSkillLinkedToAgent(s))
+              "
+              @click="linkAllFromPlugin(plugin)"
+            >
+              Link All ({{
+                plugin.skills.filter((s) => !isPluginSkillLinkedToAgent(s))
+                  .length
+              }})
+            </button>
+          </div>
+
+          <div class="plugin-skills-list">
+            <div
+              v-for="entry in plugin.skills"
+              :key="entry.skillKey"
+              class="catalog-row"
+            >
+              <div class="res-col flex-grow">
+                <span class="res-title">{{ entry.name }}</span>
+                <span class="res-sub">{{ entry.category }}</span>
+              </div>
+              <button
+                :id="'workbench-link-plugin-skill-' + entry.skillKey"
+                type="button"
+                class="inline-tiny-btn"
+                :class="{
+                  primary: !isPluginSkillLinkedToAgent(entry),
+                }"
+                :disabled="busy || isPluginSkillLinkedToAgent(entry)"
+                @click="linkPluginSkillEntries([entry])"
+              >
+                {{ isPluginSkillLinkedToAgent(entry) ? "Linked ✓" : "Link" }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <template v-else>
         <div v-if="!system.isDemo" class="tool-header-actions">
           <input
@@ -842,20 +1247,22 @@ async function handleDeleteRule(ruleId: string, scope?: string) {
             placeholder="Search skills..."
             aria-label="Search skills"
           />
-          <div class="inline-action-bar">
+          <div class="inline-action-bar wrap">
             <button
               id="workbench-new-skill-btn"
               type="button"
               class="inline-tiny-btn primary"
               @click="
                 showCreateSkill = true;
+                showPluginBrowser = false;
+                folderImportPreview = null;
                 emit('expanded-change', false);
               "
             >
-              + Create Skill
+              + Create
             </button>
             <label class="inline-tiny-btn file-import-label">
-              Import .md/.txt
+              Import File
               <input
                 type="file"
                 accept=".md,.txt,text/markdown,text/plain"
@@ -863,6 +1270,29 @@ async function handleDeleteRule(ruleId: string, scope?: string) {
                 @change="handleSkillFileImport"
               />
             </label>
+            <label
+              id="workbench-upload-skill-folder-label"
+              class="inline-tiny-btn file-import-label"
+            >
+              Upload Folder
+              <input
+                id="workbench-upload-skill-folder-input"
+                type="file"
+                webkitdirectory
+                directory
+                multiple
+                class="sr-only-input"
+                @change="handleSkillFolderSelected"
+              />
+            </label>
+            <button
+              id="workbench-link-plugin-skills-btn"
+              type="button"
+              class="inline-tiny-btn primary"
+              @click="openPluginBrowser"
+            >
+              From Plugin
+            </button>
           </div>
         </div>
 
@@ -882,13 +1312,22 @@ async function handleDeleteRule(ruleId: string, scope?: string) {
             class="resource-card-main"
             @click="
               showCreateSkill = false;
+              showPluginBrowser = false;
+              folderImportPreview = null;
               selectedSkillId = ast.resourceId;
               emit('expanded-change', false);
             "
           >
             <div class="res-col">
               <span class="res-title">{{ ast.name }}</span>
-              <span class="res-sub">{{ ast.category || "General" }}</span>
+              <div class="res-meta-inline">
+                <span v-if="ast.pluginName" class="mini-pill plugin">
+                  PLUGIN
+                </span>
+                <span class="res-sub">
+                  {{ ast.pluginName || ast.category || "General" }}
+                </span>
+              </div>
             </div>
           </button>
           <div v-if="!system.isDemo" class="resource-card-actions">
@@ -1492,6 +1931,76 @@ async function handleDeleteRule(ruleId: string, scope?: string) {
 .inline-action-bar {
   display: flex;
   gap: 6px;
+}
+
+.inline-action-bar.wrap {
+  flex-wrap: wrap;
+}
+
+.flex-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.mini-pill.plugin {
+  background: rgba(168, 85, 247, 0.22);
+  color: #e9d5ff;
+}
+
+.import-summary-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.75rem;
+  color: #f8fafc;
+}
+
+.toggle-check-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.7rem;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.folder-preview-list,
+.plugin-skills-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.folder-preview-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.48);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  cursor: pointer;
+  font-size: 0.72rem;
+}
+
+.plugin-pack-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.42);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.plugin-pack-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .resource-card-row {

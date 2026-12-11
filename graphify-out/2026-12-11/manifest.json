@@ -3732,9 +3732,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/StarSystemWorkbench.vue": {
-    "mtime": 1797006619.5636137,
-    "seen": 1797006797.4391842,
-    "ast_hash": "669148ea923125701e72c1726726ab4a",
+    "mtime": 1797007299.7558346,
+    "seen": 1797007370.1303227,
+    "ast_hash": "cdd61b1701f4a0d173d67ccf9c455803",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/galaxy/ToolInspector.vue": {
@@ -4026,9 +4026,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/galaxy-ui.spec.ts": {
-    "mtime": 1797006724.252216,
-    "seen": 1797006797.440191,
-    "ast_hash": "ae58a070805c1b5d4b64a12ed6c5eb50",
+    "mtime": 1797007303.2304645,
+    "seen": 1797007370.1313221,
+    "ast_hash": "8513c349a4787b75f50520168894c937",
     "semantic_hash": ""
   },
   "apps/desktop/tests/model-usage-dashboard.spec.ts": {

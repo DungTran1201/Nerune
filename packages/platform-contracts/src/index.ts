@@ -302,6 +302,9 @@ export interface AgentProfile {
   archivedAt?: string | null;
 }
 
+export type SkillSourceType =
+  "user" | "builtin" | "imported" | "template" | "plugin";
+
 export interface SkillItem {
   id: string;
   name: string;
@@ -309,11 +312,59 @@ export interface SkillItem {
   category: string;
   content: string;
   enabled: boolean;
-  source?: "user" | "builtin" | "imported" | "template";
+  source?: SkillSourceType;
   version?: string;
+  pluginId?: string;
+  pluginName?: string;
+  sourcePath?: string;
   globalLibraryStatus?: "active" | "archived";
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface PluginSkillEntryDTO {
+  pluginId: string;
+  pluginName: string;
+  skillKey: string;
+  name: string;
+  description: string;
+  category: string;
+  content: string;
+  version: string;
+  sourcePath: string;
+  alreadyImportedSkillId?: string;
+}
+
+export interface DiscoveredPluginDTO {
+  pluginId: string;
+  name: string;
+  version: string;
+  description: string;
+  sourceKind: "workspace" | "plugin-folder";
+  skillCount: number;
+  skills: PluginSkillEntryDTO[];
+}
+
+export interface SkillBatchImportItemInput {
+  name: string;
+  description?: string;
+  category?: string;
+  content: string;
+  source?: SkillSourceType;
+  version?: string;
+  pluginId?: string;
+  pluginName?: string;
+  sourcePath?: string;
+  enabledForAgent?: boolean;
+}
+
+export interface SkillBatchImportResultDTO {
+  skills: SkillItem[];
+  bindings: AgentSkillBinding[];
+  agent?: AgentProfile;
+  createdCount: number;
+  updatedCount: number;
+  boundCount: number;
 }
 
 export interface RuleItem {

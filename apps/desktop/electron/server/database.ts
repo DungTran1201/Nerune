@@ -698,6 +698,11 @@ export function initSchema(
   if (!appliedVersions.has(14)) {
     runMigration014(db);
   }
+
+  // Migration 015: Skill Provenance Metadata (pluginId, pluginName, sourcePath)
+  if (!appliedVersions.has(15)) {
+    runMigration015(db);
+  }
 }
 
 function runMigration014(db: DatabaseSync): void {
@@ -879,6 +884,42 @@ function runMigration014(db: DatabaseSync): void {
     db.prepare(
       "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
     ).run(14, "014_agent_galaxy_production", new Date().toISOString());
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+function runMigration015(db: DatabaseSync): void {
+  const ensureColumn = (table: string, column: string, ddl: string) => {
+    const exists = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(table);
+    if (!exists) return;
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{
+      name: string;
+    }>;
+    if (!cols.some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl};`);
+    }
+  };
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    ensureColumn("skills", "plugin_id", "plugin_id TEXT");
+    ensureColumn("skills", "plugin_name", "plugin_name TEXT");
+    ensureColumn("skills", "source_path", "source_path TEXT");
+
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_skills_plugin
+        ON skills(user_id, plugin_id);
+    `);
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(15, "015_skill_plugin_provenance", new Date().toISOString());
 
     db.exec("COMMIT");
   } catch (err) {

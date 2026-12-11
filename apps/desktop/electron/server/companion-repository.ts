@@ -9,6 +9,8 @@ import type {
   AgentTemplate,
   AgentToolBinding,
   AIProviderId,
+  SkillBatchImportItemInput,
+  SkillBatchImportResultDTO,
   SkillItem,
   RuleItem,
   ToolItem,
@@ -1155,41 +1157,7 @@ export class CompanionRepository {
   // SKILLS
   // ==========================================
 
-  public listSkills(userId: string): SkillItem[] {
-    const rows = this.db
-      .prepare(
-        `SELECT id, name, description, category, content, enabled,
-                source, version, global_status, created_at, updated_at
-         FROM skills WHERE user_id = ? ORDER BY created_at ASC`,
-      )
-      .all(userId) as any[];
-
-    return rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      description: r.description,
-      category: r.category,
-      content: r.content,
-      enabled: Boolean(r.enabled),
-      source: (r.source || "user") as SkillItem["source"],
-      version: r.version || "1.0.0",
-      globalLibraryStatus:
-        r.global_status === "archived" ? "archived" : "active",
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
-    }));
-  }
-
-  public getSkillById(userId: string, id: string): SkillItem | null {
-    const r = this.db
-      .prepare(
-        `SELECT id, name, description, category, content, enabled,
-                source, version, global_status, created_at, updated_at
-         FROM skills WHERE user_id = ? AND id = ?`,
-      )
-      .get(userId, id) as any;
-
-    if (!r) return null;
+  private mapSkillRow(r: any): SkillItem {
     return {
       id: r.id,
       name: r.name,
@@ -1199,11 +1167,41 @@ export class CompanionRepository {
       enabled: Boolean(r.enabled),
       source: (r.source || "user") as SkillItem["source"],
       version: r.version || "1.0.0",
+      pluginId: r.plugin_id || undefined,
+      pluginName: r.plugin_name || undefined,
+      sourcePath: r.source_path || undefined,
       globalLibraryStatus:
         r.global_status === "archived" ? "archived" : "active",
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     };
+  }
+
+  public listSkills(userId: string): SkillItem[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, name, description, category, content, enabled,
+                source, version, plugin_id, plugin_name, source_path,
+                global_status, created_at, updated_at
+         FROM skills WHERE user_id = ? ORDER BY created_at ASC`,
+      )
+      .all(userId) as any[];
+
+    return rows.map((r) => this.mapSkillRow(r));
+  }
+
+  public getSkillById(userId: string, id: string): SkillItem | null {
+    const r = this.db
+      .prepare(
+        `SELECT id, name, description, category, content, enabled,
+                source, version, plugin_id, plugin_name, source_path,
+                global_status, created_at, updated_at
+         FROM skills WHERE user_id = ? AND id = ?`,
+      )
+      .get(userId, id) as any;
+
+    if (!r) return null;
+    return this.mapSkillRow(r);
   }
 
   public createSkill(
@@ -1218,8 +1216,12 @@ export class CompanionRepository {
 
     this.db
       .prepare(
-        `INSERT INTO skills (id, user_id, name, description, category, content, enabled, source, version, global_status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO skills (
+           id, user_id, name, description, category, content, enabled,
+           source, version, plugin_id, plugin_name, source_path,
+           global_status, created_at, updated_at
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -1231,6 +1233,9 @@ export class CompanionRepository {
         data.enabled !== false ? 1 : 0,
         data.source || "user",
         data.version || "1.0.0",
+        data.pluginId || null,
+        data.pluginName || null,
+        data.sourcePath || null,
         data.globalLibraryStatus || "active",
         now,
         now,
@@ -1270,6 +1275,18 @@ export class CompanionRepository {
           : 0;
     const source = partial.source ?? existing.source ?? "user";
     const version = partial.version ?? existing.version ?? "1.0.0";
+    const pluginId =
+      partial.pluginId !== undefined
+        ? partial.pluginId || null
+        : existing.pluginId || null;
+    const pluginName =
+      partial.pluginName !== undefined
+        ? partial.pluginName || null
+        : existing.pluginName || null;
+    const sourcePath =
+      partial.sourcePath !== undefined
+        ? partial.sourcePath || null
+        : existing.sourcePath || null;
     const globalStatus =
       partial.globalLibraryStatus ?? existing.globalLibraryStatus ?? "active";
 
@@ -1277,7 +1294,8 @@ export class CompanionRepository {
       .prepare(
         `UPDATE skills
          SET name = ?, description = ?, category = ?, content = ?, enabled = ?,
-             source = ?, version = ?, global_status = ?, updated_at = ?
+             source = ?, version = ?, plugin_id = ?, plugin_name = ?, source_path = ?,
+             global_status = ?, updated_at = ?
          WHERE user_id = ? AND id = ?`,
       )
       .run(
@@ -1288,6 +1306,9 @@ export class CompanionRepository {
         enabled,
         source,
         version,
+        pluginId,
+        pluginName,
+        sourcePath,
         globalStatus,
         now,
         userId,
@@ -1295,6 +1316,130 @@ export class CompanionRepository {
       );
 
     return this.getSkillById(userId, id)!;
+  }
+
+  public importSkillsBatch(
+    userId: string,
+    agentId: string,
+    items: readonly SkillBatchImportItemInput[],
+  ): SkillBatchImportResultDTO {
+    const agent = this.getAgentById(userId, agentId);
+    if (!agent) throw new Error(`Agent not found: ${agentId}`);
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new Error("Skill import batch cannot be empty");
+    }
+    if (items.length > 50) {
+      throw new Error("Batch exceeds maximum limit of 50 skills");
+    }
+
+    const existingSkills = this.listSkills(userId);
+    const touchedSkills = new Map<string, SkillItem>();
+    const createdOrUpdatedBindings: AgentSkillBinding[] = [];
+    let createdCount = 0;
+    let updatedCount = 0;
+    let boundCount = 0;
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const raw of items) {
+        const name = String(raw.name || "")
+          .trim()
+          .slice(0, 120);
+        const content = String(raw.content || "")
+          .trim()
+          .slice(0, 24_000);
+        if (!name) throw new Error("Skill name cannot be empty");
+        if (!content)
+          throw new Error(`Skill content cannot be empty (${name})`);
+
+        const source = raw.source || (raw.pluginId ? "plugin" : "imported");
+        const pluginId = raw.pluginId?.trim() || undefined;
+        const pluginName = raw.pluginName?.trim() || undefined;
+        const sourcePath = raw.sourcePath?.trim() || undefined;
+        const lowerName = name.toLowerCase();
+
+        const existingMatch = existingSkills.find((s) => {
+          if (s.name.trim().toLowerCase() !== lowerName) return false;
+          if (pluginId) return s.pluginId === pluginId;
+          return (
+            !s.pluginId && (s.source === source || s.source === "imported")
+          );
+        });
+
+        let savedSkill: SkillItem;
+        if (existingMatch) {
+          savedSkill = this.updateSkill(userId, existingMatch.id, {
+            description:
+              raw.description !== undefined
+                ? String(raw.description).slice(0, 240)
+                : existingMatch.description,
+            category:
+              raw.category !== undefined
+                ? String(raw.category).slice(0, 64) || "General"
+                : existingMatch.category,
+            content,
+            source,
+            version: raw.version || existingMatch.version || "1.0.0",
+            pluginId,
+            pluginName,
+            sourcePath,
+          });
+          updatedCount += 1;
+        } else {
+          savedSkill = this.createSkill(userId, {
+            name,
+            description: String(raw.description || "").slice(0, 240),
+            category:
+              String(raw.category || "Imported").slice(0, 64) || "Imported",
+            content,
+            enabled: true,
+            source,
+            version: String(raw.version || "1.0.0").slice(0, 32),
+            pluginId,
+            pluginName,
+            sourcePath,
+          });
+          existingSkills.push(savedSkill);
+          createdCount += 1;
+        }
+
+        touchedSkills.set(savedSkill.id, savedSkill);
+        const binding = this.bindSkillToAgent(userId, agentId, {
+          skillId: savedSkill.id,
+          enabled: raw.enabledForAgent !== false,
+        });
+        createdOrUpdatedBindings.push(binding);
+        boundCount += 1;
+      }
+
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+
+    this.recordAgentAuditEvent(
+      userId,
+      agentId,
+      "skill_batch_imported",
+      "success",
+      `Imported/linked ${boundCount} skill(s) to "${agent.name}"`,
+      {
+        createdCount,
+        updatedCount,
+        boundCount,
+        skillNames: Array.from(touchedSkills.values()).map((s) => s.name),
+      },
+    );
+
+    return {
+      skills: Array.from(touchedSkills.values()),
+      bindings: createdOrUpdatedBindings,
+      agent: this.getAgentById(userId, agentId)!,
+      createdCount,
+      updatedCount,
+      boundCount,
+    };
   }
 
   public deleteSkill(userId: string, id: string): void {

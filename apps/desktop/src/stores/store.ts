@@ -18,7 +18,10 @@ import type {
   AgentTemplate,
   AgentToolBinding,
   AIProviderId,
+  DiscoveredPluginDTO,
   EffectiveAgentConfiguration,
+  SkillBatchImportItemInput,
+  SkillBatchImportResultDTO,
   SkillItem,
   RuleItem,
   ToolItem,
@@ -2970,6 +2973,43 @@ export function useAppStore() {
     }
   }
 
+  async function fetchPluginSkillsCatalog(): Promise<DiscoveredPluginDTO[]> {
+    const res = await apiRequest("/api/v1/plugins/skills");
+    return (
+      Array.isArray(res?.plugins) ? res.plugins : []
+    ) as DiscoveredPluginDTO[];
+  }
+
+  async function importSkillsBatch(
+    agentId: string,
+    items: readonly SkillBatchImportItemInput[],
+  ): Promise<SkillBatchImportResultDTO> {
+    try {
+      const res = (await apiRequest("/api/v1/skills/import-batch", {
+        method: "POST",
+        body: JSON.stringify({ agentId, items }),
+      })) as SkillBatchImportResultDTO;
+
+      if (Array.isArray(res?.skills)) {
+        for (const incoming of res.skills) {
+          const idx = state.skills.findIndex((s) => s.id === incoming.id);
+          if (idx >= 0) {
+            state.skills.splice(idx, 1, incoming);
+          } else {
+            state.skills.push(incoming);
+          }
+        }
+      }
+      if (res?.agent) {
+        upsertAgentInState(res.agent);
+      }
+      return res;
+    } catch (err: any) {
+      state.errorMessage = err?.message || "Failed to import skills batch";
+      throw err;
+    }
+  }
+
   // --- Rules Actions ---
   async function addRule(rule: Omit<RuleItem, "id">): Promise<RuleItem> {
     const prevRules = [...state.rules];
@@ -4597,6 +4637,8 @@ export function useAppStore() {
     addSkill,
     updateSkill,
     deleteSkill,
+    fetchPluginSkillsCatalog,
+    importSkillsBatch,
     addRule,
     updateRule,
     deleteRule,

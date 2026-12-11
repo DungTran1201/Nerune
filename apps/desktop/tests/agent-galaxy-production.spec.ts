@@ -1,15 +1,20 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { initSchema } from "../electron/server/database.js";
 import { CompanionRepository } from "../electron/server/companion-repository.js";
 import { ToolExecutor } from "../electron/server/tool-executor.js";
 import { ContextComposerService } from "../electron/server/services/context-composer.service.js";
 import { AgentRuntimeResolverService } from "../electron/server/services/agent-runtime-resolver.service.js";
+import { discoverPluginSkills } from "../electron/server/services/plugin-skills.service.js";
 import {
   ConversationAgentMismatchError,
   ConversationService,
 } from "../electron/server/services/conversation.service.js";
+import { parseSkillFolderFiles } from "../src/workspace/galaxy/application/resource-import-parser.js";
 
 describe("SOLARIS Agent Galaxy Production: Multi-Agent Bindings, Effective Config, Authorization & Chat Integration", () => {
   let db: DatabaseSync;
@@ -406,5 +411,144 @@ describe("SOLARIS Agent Galaxy Production: Multi-Agent Bindings, Effective Confi
     });
     expect(repo.listAgentTemplates(userId).map((t) => t.id)).toContain(tpl.id);
     expect(repo.deleteAgentTemplate(userId, tpl.id)).toBe(true);
+  });
+
+  it("discovers workspace/plugin SKILL.md packs, parses uploaded skill/plugin folders, and transactionally binds batch imports", () => {
+    const userA = createUser("plugin_user_a");
+    const userB = createUser("plugin_user_b");
+    const agentA = repo.createAgent(userA, {
+      name: "Nova",
+      role: "Frontend Architect",
+    });
+
+    // 1. Parse an uploaded folder with SKILL.md pack + plugin.json, skipping README & ignored dirs
+    const folderResult = parseSkillFolderFiles(
+      [
+        {
+          relativePath: "my-plugin/plugin.json",
+          name: "plugin.json",
+          content: JSON.stringify({
+            id: "solaris-ui-plugin",
+            name: "Solaris UI Plugin",
+            version: "2.1.0",
+            description: "UI architecture skills",
+          }),
+        },
+        {
+          relativePath: "my-plugin/README.md",
+          name: "README.md",
+          content: "# Documentation only\nDo not import README.",
+        },
+        {
+          relativePath: "my-plugin/node_modules/bad/SKILL.md",
+          name: "SKILL.md",
+          content: "---\nname: Bad\n---\nIgnored node_modules skill",
+        },
+        {
+          relativePath: "my-plugin/skills/glass-cards/SKILL.md",
+          name: "SKILL.md",
+          content:
+            "---\nname: Glass Cards\ndescription: Translucent panels\n---\nAlways keep drawers translucent.",
+        },
+        {
+          relativePath: "my-plugin/skills/empty-skip/SKILL.md",
+          name: "SKILL.md",
+          content: "   ",
+        },
+      ],
+      [],
+    );
+
+    expect(folderResult.mode).toBe("plugin");
+    expect(folderResult.plugin?.pluginId).toBe("solaris-ui-plugin");
+    expect(folderResult.items).toHaveLength(1);
+    expect(folderResult.items[0]?.name).toBe("Glass Cards");
+    expect(folderResult.items[0]?.source).toBe("plugin");
+    expect(folderResult.skipped.length).toBeGreaterThanOrEqual(1);
+
+    // 2. Transactional batch import persists skills + plugin provenance + agent_skills bindings
+    const batchRes = repo.importSkillsBatch(userA, agentA.id, [
+      {
+        name: folderResult.items[0]!.name,
+        description: folderResult.items[0]!.description,
+        category: folderResult.items[0]!.category,
+        content: folderResult.items[0]!.content,
+        source: "plugin",
+        version: "2.1.0",
+        pluginId: "solaris-ui-plugin",
+        pluginName: "Solaris UI Plugin",
+        sourcePath: "skills/glass-cards/SKILL.md",
+        enabledForAgent: true,
+      },
+    ]);
+
+    expect(batchRes.createdCount).toBe(1);
+    expect(batchRes.boundCount).toBe(1);
+    expect(batchRes.skills[0]?.pluginId).toBe("solaris-ui-plugin");
+    expect(batchRes.skills[0]?.pluginName).toBe("Solaris UI Plugin");
+    expect(batchRes.agent?.associatedSkillIds).toContain(
+      batchRes.skills[0]!.id,
+    );
+
+    // Re-importing same plugin skill updates idempotently instead of duplicating
+    const reimport = repo.importSkillsBatch(userA, agentA.id, [
+      {
+        name: "Glass Cards",
+        content: "Updated instructions",
+        source: "plugin",
+        pluginId: "solaris-ui-plugin",
+        pluginName: "Solaris UI Plugin",
+      },
+    ]);
+    expect(reimport.createdCount).toBe(0);
+    expect(reimport.updatedCount).toBe(1);
+    expect(
+      repo.listSkills(userA).filter((s) => s.name === "Glass Cards"),
+    ).toHaveLength(1);
+
+    // Effective runtime resolves newly linked plugin skill into prompt context
+    const effective = resolver.resolveEffectiveConfiguration(userA, agentA.id);
+    expect(effective.activeSkills.map((s) => s.name)).toContain("Glass Cards");
+
+    // Multi-tenant isolation: User B cannot batch import onto User A's agent
+    expect(() =>
+      repo.importSkillsBatch(userB, agentA.id, [
+        { name: "Hijack", content: "Not allowed" },
+      ]),
+    ).toThrow();
+
+    // 3. Backend plugin discovery reads sanctioned workspace & custom plugin dirs cleanly
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "nerune-plugins-"));
+    try {
+      const samplePlugin = path.join(
+        tmpRoot,
+        "plugins",
+        "demo-pack",
+        "skills",
+        "qa-check",
+      );
+      fs.mkdirSync(samplePlugin, { recursive: true });
+      fs.writeFileSync(
+        path.join(tmpRoot, "plugins", "demo-pack", "plugin.json"),
+        JSON.stringify({
+          id: "demo-pack",
+          name: "Demo Pack",
+          version: "1.2.0",
+        }),
+      );
+      fs.writeFileSync(
+        path.join(samplePlugin, "SKILL.md"),
+        "---\nname: QA Verification\ndescription: Verify builds\n---\nRun typecheck and tests.",
+      );
+      const discovered = discoverPluginSkills({
+        workspaceRoot: tmpRoot,
+        existingSkills: repo.listSkills(userA),
+      });
+      const pack = discovered.find((p) => p.pluginId === "demo-pack");
+      expect(pack).toBeDefined();
+      expect(pack?.skills[0]?.name).toBe("QA Verification");
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 });

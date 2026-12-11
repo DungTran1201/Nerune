@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, flushPromises, enableAutoUnmount } from "@vue/test-utils";
 import { useAppStore } from "@vrm/app-core";
 import App from "../src/workspace/App.vue";
@@ -6,6 +6,10 @@ import GalaxyView from "../src/workspace/views/GalaxyView.vue";
 
 describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Inspectors", () => {
   enableAutoUnmount(afterEach);
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   let store: ReturnType<typeof useAppStore>;
 
@@ -380,5 +384,171 @@ describe("Agent Galaxy — Unified Workbench UI, Navigation Consolidation & Insp
       "Vega Focused",
     );
     expect(store.state.activeAgentId).toBe(originalActive);
+  });
+
+  it("links skills from Plugin browser and uploads skills from a selected folder into SQLite-backed state", async () => {
+    const liveAgent = store.state.agents[0]!;
+    const liveSysId = `live_${liveAgent.id}`;
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.endsWith("/api/v1/plugins/skills")) {
+          return new Response(
+            JSON.stringify({
+              plugins: [
+                {
+                  pluginId: "nerune-workspace-skills",
+                  name: "Nerune Workspace Skills",
+                  version: "1.0.0",
+                  description: "Workspace skills",
+                  sourceKind: "workspace",
+                  skillCount: 1,
+                  skills: [
+                    {
+                      pluginId: "nerune-workspace-skills",
+                      pluginName: "Nerune Workspace Skills",
+                      skillKey: "nerune-workspace-skills:vue-best-practices",
+                      name: "Vue Best Practices",
+                      description: "Vue 3 Composition API conventions",
+                      category: "Workspace Plugin",
+                      content: "Always use script setup.",
+                      version: "1.0.0",
+                      sourcePath: ".agents/skills/vue-best-practices/SKILL.md",
+                    },
+                  ],
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+
+        if (url.endsWith("/api/v1/skills/import-batch")) {
+          const parsedBody = JSON.parse(String(init?.body || "{}"));
+          const importedItems = (parsedBody.items || []).map(
+            (item: any, idx: number) => ({
+              id: `skill_imported_${idx}_${item.name.toLowerCase().replace(/\s+/g, "_")}`,
+              name: item.name,
+              description: item.description || "",
+              category: item.category || "Imported",
+              content: item.content,
+              enabled: true,
+              source: item.source || "imported",
+              version: item.version || "1.0.0",
+              pluginId: item.pluginId,
+              pluginName: item.pluginName,
+              sourcePath: item.sourcePath,
+            }),
+          );
+          const nextSkillIds = Array.from(
+            new Set([
+              ...liveAgent.associatedSkillIds,
+              ...importedItems.map((s: any) => s.id),
+            ]),
+          );
+          return new Response(
+            JSON.stringify({
+              skills: importedItems,
+              bindings: [],
+              agent: {
+                ...liveAgent,
+                associatedSkillIds: nextSkillIds,
+              },
+              createdCount: importedItems.length,
+              updatedCount: 0,
+              boundCount: importedItems.length,
+            }),
+            { status: 201, headers: { "Content-Type": "application/json" } },
+          );
+        }
+
+        return new Response(JSON.stringify({}), { status: 200 });
+      });
+
+    const wrapper = mount(GalaxyView);
+    await flushPromises();
+
+    // Open Star System -> Radial -> Skills
+    await wrapper.find(`#galaxy-dir-${liveSysId}`).trigger("click");
+    await flushPromises();
+    await wrapper.find("#galaxy-radial-trigger").trigger("click");
+    await wrapper.find("#radial-action-skills").trigger("click");
+
+    // 1. Link Skill from Plugin Browser
+    expect(wrapper.find("#workbench-link-plugin-skills-btn").exists()).toBe(
+      true,
+    );
+    await wrapper.find("#workbench-link-plugin-skills-btn").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("#workbench-plugin-browser").exists()).toBe(true);
+    expect(wrapper.find("#workbench-plugin-browser").text()).toContain(
+      "Nerune Workspace Skills",
+    );
+    await wrapper
+      .find(
+        "#workbench-link-plugin-skill-nerune-workspace-skills:vue-best-practices".replace(
+          ":",
+          "\\:",
+        ),
+      )
+      .trigger("click");
+    await flushPromises();
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/skills/import-batch"),
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(wrapper.find("#workbench-plugin-browser").text()).toContain(
+      "Linked ✓",
+    );
+
+    // Return to Skills list and verify PLUGIN badge card appears
+    await wrapper
+      .find("#workbench-plugin-browser .back-link-btn")
+      .trigger("click");
+    expect(wrapper.text()).toContain("Vue Best Practices");
+    expect(wrapper.text()).toContain("PLUGIN");
+
+    // 2. Upload Skill Folder -> Preview -> Import & Link Selected
+    const folderInput = wrapper.find("#workbench-upload-skill-folder-input");
+    expect(folderInput.exists()).toBe(true);
+
+    const mockSkillFile = {
+      name: "SKILL.md",
+      size: 64,
+      webkitRelativePath: "my-skills/custom-architect/SKILL.md",
+      text: async () =>
+        "---\nname: System Architect\ndescription: Clean bounded contexts\n---\nSeparate UI from runtime.",
+    };
+    const mockReadmeFile = {
+      name: "README.md",
+      size: 32,
+      webkitRelativePath: "my-skills/README.md",
+      text: async () => "# Ignore README",
+    };
+
+    Object.defineProperty(folderInput.element, "files", {
+      value: [mockSkillFile, mockReadmeFile],
+      configurable: true,
+    });
+    await folderInput.trigger("change");
+    await flushPromises();
+
+    expect(wrapper.find("#workbench-folder-import-preview").exists()).toBe(
+      true,
+    );
+    expect(wrapper.find("#workbench-folder-import-preview").text()).toContain(
+      "System Architect",
+    );
+    await wrapper.find("#submit-folder-skills-btn").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("#workbench-folder-import-preview").exists()).toBe(
+      false,
+    );
+    expect(wrapper.text()).toContain("System Architect");
   });
 });

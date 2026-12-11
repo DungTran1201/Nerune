@@ -226,6 +226,15 @@ async function handleDeleteDefinition() {
             >
               {{ asteroid.enabled ? "Enabled" : "Disabled" }}
             </span>
+            <span v-if="asteroid.pluginName" class="type-badge">
+              PLUGIN · {{ asteroid.pluginName }}
+            </span>
+            <span
+              v-else-if="asteroid.skillSource === 'imported'"
+              class="type-badge"
+            >
+              IMPORTED
+            </span>
           </div>
           <h4>{{ asteroid.name }}</h4>
           <p class="desc">{{ asteroid.category || "General" }}</p>
