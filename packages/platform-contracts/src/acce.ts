@@ -10,6 +10,21 @@ export interface PromptLayerSpec {
   enabled: boolean;
 }
 
+export type SkillLifecycleState = "available" | "selected" | "loaded";
+
+export type SkillLoadPolicy = "on_demand" | "always" | "core_only";
+
+export type SkillSectionKind =
+  "overview" | "core_instructions" | "workflow" | "examples" | "references";
+
+export interface SkillSections {
+  overview?: string;
+  coreInstructions: string;
+  workflow?: string;
+  examples?: string;
+  references?: string;
+}
+
 export interface SkillMetadata {
   id: string;
   name: string;
@@ -18,10 +33,20 @@ export interface SkillMetadata {
   scope: "global" | "agent";
   priority: number;
   contentTokensEst: number;
+  tags?: string[];
+  intents?: IntentCategory[];
+  loadPolicy?: SkillLoadPolicy;
+  version?: string;
+  dependencies?: string[];
+  requiredTools?: string[];
+  estimatedTokenBudget?: number;
 }
 
 export interface SkillManifest {
   metadata: SkillMetadata;
+  state: SkillLifecycleState;
+  loadedSections: SkillSectionKind[];
+  sections?: SkillSections;
   content: string;
   contentLoaded: boolean;
 }
@@ -62,6 +87,9 @@ export interface ContextPlan {
   skillIds?: string[];
   toolNames?: string[];
   historyLimit?: number;
+  includeSkillSections?: SkillSectionKind[];
+  maxToolSchemas?: number;
+  maxCapabilityTokens?: number;
 }
 
 export interface ContextCostBreakdown {
@@ -76,4 +104,74 @@ export interface ContextCostBreakdown {
   historyTokens: number;
   attachmentsTokens: number;
   totalEstimatedTokens: number;
+}
+
+export type IntentCategory =
+  | "casual_conversation"
+  | "knowledge_query"
+  | "action_request"
+  | "skill_assisted_task"
+  | "memory_related"
+  | "multi_intent_task";
+
+export type TaskRoutingSource =
+  "deterministic" | "llm_fallback" | "safe_fallback";
+
+export type MemoryPolicyMode = "skip" | "minimal" | "full";
+
+export interface TaskSubtask {
+  id: string;
+  order: number;
+  intent: Exclude<IntentCategory, "multi_intent_task">;
+  text: string;
+  requiredSkillIds: string[];
+  candidateToolIds: string[];
+}
+
+export interface TaskPlan {
+  planId: string;
+  primaryIntent: IntentCategory;
+  subtasks: TaskSubtask[];
+  confidence: number;
+  routingSource: TaskRoutingSource;
+  requiredSkillIds: string[];
+  candidateToolIds: string[];
+  memoryPolicy: MemoryPolicyMode;
+  historyPolicy: {
+    windowSize: number;
+    allowCompressed: boolean;
+  };
+  executionPolicy: {
+    allowTools: boolean;
+    preserveConfirmationGate: boolean;
+  };
+  contextBudget: {
+    includeDomainInstructions: boolean;
+    includeToolTextSummary: boolean;
+    maxSystemTokens?: number;
+  };
+  fallbackReason?: string;
+}
+
+export interface CapabilityLoadTelemetry {
+  skillsAvailable: number;
+  skillsSelected: number;
+  skillsLoaded: number;
+  toolsInCatalog: number;
+  toolSchemasLoaded: number;
+  skillTokenBreakdown: Array<{
+    id: string;
+    name: string;
+    tokensEst: number;
+    sections: SkillSectionKind[];
+  }>;
+  toolSchemaTokenBreakdown: Array<{
+    name: string;
+    tokensEst: number;
+  }>;
+  totalCapabilityTokensEst: number;
+  duplicateLoadCount: number;
+  failedLoadCount: number;
+  supplementalLoadCount: number;
+  missingCapabilities: string[];
 }

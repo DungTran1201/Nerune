@@ -4,6 +4,7 @@ import type {
   ContextPlan,
   PromptLayerSpec,
   SkillManifest,
+  TaskPlan,
   ToolManifest,
 } from "@vrm/platform-contracts";
 
@@ -25,6 +26,49 @@ export function createContextPlan(
     ...overrides,
     planId: overrides?.planId || planId,
   };
+}
+
+/**
+ * Maps a P02 TaskPlan into a P01 ContextPlan without mutating Agent bindings.
+ * Safe fallback preserves full legacy capabilities.
+ */
+export function taskPlanToContextPlan(taskPlan: TaskPlan): ContextPlan {
+  if (taskPlan.routingSource === "safe_fallback") {
+    return createContextPlan(taskPlan.planId);
+  }
+
+  if (taskPlan.primaryIntent === "casual_conversation") {
+    return createContextPlan(taskPlan.planId, {
+      includeDomainInstructions: false,
+      includeMemoryCapsule: false,
+      includeToolTextSummary: false,
+      skillIds: [],
+      toolNames: [],
+      historyLimit: taskPlan.historyPolicy.windowSize,
+      includeSkillSections: [],
+      maxToolSchemas: 0,
+      maxCapabilityTokens: 0,
+    });
+  }
+
+  const includeSections =
+    taskPlan.primaryIntent === "skill_assisted_task" ||
+    taskPlan.primaryIntent === "multi_intent_task"
+      ? (["overview", "core_instructions", "workflow"] as const)
+      : (["overview", "core_instructions"] as const);
+
+  return createContextPlan(taskPlan.planId, {
+    includeDomainInstructions: taskPlan.contextBudget.includeDomainInstructions,
+    includeMemoryCapsule: taskPlan.memoryPolicy !== "skip",
+    // P03: Do not duplicate tool descriptions in systemPrompt when structured schemas are passed
+    includeToolTextSummary: false,
+    skillIds: taskPlan.requiredSkillIds,
+    toolNames: taskPlan.candidateToolIds,
+    historyLimit: taskPlan.historyPolicy.windowSize,
+    includeSkillSections: [...includeSections],
+    maxToolSchemas: 8,
+    maxCapabilityTokens: 4096,
+  });
 }
 
 /**

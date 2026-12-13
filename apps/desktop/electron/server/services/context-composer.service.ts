@@ -3,6 +3,7 @@ import type {
   AgentProfile,
   AIProviderId,
   AutonomousMemoryCapsuleDTO,
+  CapabilityLoadTelemetry,
   ChatAttachment,
   ContextCostBreakdown,
   ContextPlan,
@@ -12,10 +13,15 @@ import type {
   RuleItem,
   SkillItem,
   SkillManifest,
+  TaskPlan,
   ToolDefinition,
   ToolManifest,
 } from "@vrm/platform-contracts";
-import { createContextPlan, estimateContextCost } from "@vrm/shared";
+import {
+  createContextPlan,
+  estimateContextCost,
+  taskPlanToContextPlan,
+} from "@vrm/shared";
 import type { CompanionRepository } from "../companion-repository.js";
 import type { AutonomousRetrievalService } from "../memory/engine/autonomous-retrieval.service.js";
 import type { ToolExecutor } from "../tool-executor.js";
@@ -23,6 +29,12 @@ import type { AgentSolarisBridgeService } from "../tool-library/application/agen
 import { buildPromptLayers } from "./context/prompt-layers.js";
 import { buildSkillManifests } from "./context/skill-manifest.js";
 import { buildToolManifests } from "./context/tool-manifest.js";
+import {
+  IntentRouterService,
+  type LlmIntentClassifier,
+} from "./context/intent-router.service.js";
+import { DynamicSkillLoaderService } from "./context/dynamic-skill-loader.service.js";
+import { DynamicToolLoaderService } from "./context/dynamic-tool-loader.service.js";
 
 export interface PreparedAgentContext {
   agent: AgentProfile;
@@ -36,12 +48,14 @@ export interface PreparedAgentContext {
   autonomousCapsule: AutonomousMemoryCapsuleDTO | null;
   tools: ToolDefinition[];
   systemPrompt: string;
-  // ACCE P01 modular context artifacts
+  // ACCE P01/P02 modular context & routing artifacts
+  taskPlan?: TaskPlan;
   contextPlan: ContextPlan;
   layers: PromptLayerSpec[];
   skillManifests: SkillManifest[];
   toolManifests: ToolManifest[];
   costBreakdown: ContextCostBreakdown;
+  capabilityTelemetry: CapabilityLoadTelemetry;
 }
 
 /**
@@ -120,6 +134,9 @@ function toCompatCapsule(cap: AutonomousMemoryCapsuleDTO): MemoryCapsule {
  */
 export class ContextComposerService {
   private readonly retrieval: AutonomousRetrievalService;
+  private readonly intentRouter = new IntentRouterService();
+  private readonly skillLoader = new DynamicSkillLoaderService();
+  private readonly toolLoader = new DynamicToolLoaderService();
 
   constructor(
     private readonly companionRepo: CompanionRepository,
@@ -179,6 +196,40 @@ export class ContextComposerService {
     ).manifests;
   }
 
+  public async routeIntent(
+    userId: string,
+    agent: AgentProfile,
+    userMessage: string,
+    options?: {
+      hasAttachments?: boolean;
+      timeoutMs?: number;
+      llmClassifier?: LlmIntentClassifier;
+    },
+  ): Promise<TaskPlan> {
+    const skillMetadata = this.skillLoader.discoverAvailableSkills(
+      this.companionRepo,
+      userId,
+      agent,
+    ).metadataList;
+
+    const toolCatalog = this.toolLoader.discoverCatalog(
+      this.companionRepo,
+      this.toolExecutor,
+      this.solarisBridge,
+      userId,
+      agent,
+    ).catalog;
+
+    return this.intentRouter.route({
+      userMessage,
+      skillMetadata,
+      toolCatalog,
+      hasAttachments: options?.hasAttachments,
+      timeoutMs: options?.timeoutMs,
+      llmClassifier: options?.llmClassifier,
+    });
+  }
+
   public prepareContext(
     userId: string,
     agent: AgentProfile,
@@ -191,14 +242,21 @@ export class ContextComposerService {
       memoryLimit?: number;
       candidateMemoryLimit?: number;
       maxCapsuleChars?: number;
+      taskPlan?: TaskPlan;
       contextPlan?: Partial<ContextPlan>;
       history?: Array<{ content: string }>;
       attachments?: ChatAttachment[];
     },
   ): PreparedAgentContext {
+    const derivedFromTask = options?.taskPlan
+      ? taskPlanToContextPlan(options.taskPlan)
+      : undefined;
     const contextPlan = createContextPlan(
-      `plan_${crypto.randomUUID().slice(0, 8)}`,
-      options?.contextPlan,
+      options?.taskPlan?.planId || `plan_${crypto.randomUUID().slice(0, 8)}`,
+      {
+        ...(derivedFromTask || {}),
+        ...(options?.contextPlan || {}),
+      },
     );
 
     const { provider, model } = resolveProviderAndModel(
@@ -211,8 +269,14 @@ export class ContextComposerService {
       .listRules(userId, agent.id)
       .filter((r) => r.enabled);
 
-    const { manifests: skillManifests, legacySkills: skills } =
-      buildSkillManifests(this.companionRepo, userId, agent, contextPlan);
+    const skillLoad = this.skillLoader.loadSelectedSkills(
+      this.companionRepo,
+      userId,
+      agent,
+      contextPlan,
+    );
+    const skillManifests = skillLoad.manifests;
+    const skills = skillLoad.loadedSkills;
 
     const retentionEnabled =
       agent.behaviorPreferences?.memoryRetention !== false;
@@ -251,14 +315,48 @@ export class ContextComposerService {
 
     const candidateMemories: MemoryItem[] = [];
 
-    const { manifests: toolManifests, legacyTools: tools } = buildToolManifests(
+    const toolLoad = this.toolLoader.loadSelectedSchemas(
       this.companionRepo,
       this.toolExecutor,
       this.solarisBridge,
       userId,
       agent,
       contextPlan,
+      skillLoad.requiredTools,
     );
+    const toolManifests = toolLoad.manifests;
+    const tools = toolLoad.loadedTools;
+
+    const capabilityTelemetry: CapabilityLoadTelemetry = {
+      skillsAvailable: skillLoad.availableMetadata.length,
+      skillsSelected:
+        contextPlan.skillIds !== undefined
+          ? contextPlan.skillIds.length
+          : skillLoad.availableMetadata.length,
+      skillsLoaded: skillManifests.length,
+      toolsInCatalog: toolLoad.catalog.length,
+      toolSchemasLoaded: tools.length,
+      skillTokenBreakdown: skillManifests.map((m) => ({
+        id: m.metadata.id,
+        name: m.metadata.name,
+        tokensEst: m.metadata.contentTokensEst,
+        sections: m.loadedSections,
+      })),
+      toolSchemaTokenBreakdown: toolManifests.map((m) => ({
+        name: m.catalog.canonicalName,
+        tokensEst: m.schema.schemaTokensEst,
+      })),
+      totalCapabilityTokensEst:
+        skillLoad.totalTokensEst + toolLoad.totalSchemaTokensEst,
+      duplicateLoadCount:
+        skillLoad.duplicateLoadCount + toolLoad.duplicateLoadCount,
+      failedLoadCount: skillLoad.failedLoadCount + toolLoad.failedLoadCount,
+      supplementalLoadCount: 0,
+      missingCapabilities: [
+        ...skillLoad.missingSkills,
+        ...toolLoad.missingTools,
+      ],
+    };
 
     const layers = buildPromptLayers({
       agent,
@@ -300,11 +398,89 @@ export class ContextComposerService {
       autonomousCapsule,
       tools,
       systemPrompt,
+      ...(options?.taskPlan ? { taskPlan: options.taskPlan } : {}),
       contextPlan,
       layers,
       skillManifests,
       toolManifests,
       costBreakdown,
+      capabilityTelemetry,
+    };
+  }
+
+  /**
+   * Discovers and loads supplemental tool schemas mid-task when new needs emerge,
+   * without reloading existing schemas or bypassing ToolExecutor security.
+   */
+  public discoverAndLoadSupplementalCapabilities(
+    userId: string,
+    agent: AgentProfile,
+    query: string,
+    prepared: PreparedAgentContext,
+  ): PreparedAgentContext {
+    const { catalog } = this.toolLoader.discoverCatalog(
+      this.companionRepo,
+      this.toolExecutor,
+      this.solarisBridge,
+      userId,
+      agent,
+    );
+    const alreadyLoaded = new Set(prepared.tools.map((t) => t.name));
+    const newToolNames = this.toolLoader.discoverSupplementalToolNames(
+      query,
+      catalog,
+      alreadyLoaded,
+    );
+    if (newToolNames.length === 0) {
+      return prepared;
+    }
+
+    const deltaPlan: ContextPlan = {
+      ...prepared.contextPlan,
+      toolNames: newToolNames,
+    };
+    const deltaLoad = this.toolLoader.loadSelectedSchemas(
+      this.companionRepo,
+      this.toolExecutor,
+      this.solarisBridge,
+      userId,
+      agent,
+      deltaPlan,
+      [],
+      alreadyLoaded,
+    );
+    if (deltaLoad.loadedTools.length === 0) {
+      return prepared;
+    }
+
+    const nextTools = [...prepared.tools, ...deltaLoad.loadedTools];
+    const nextToolManifests = [
+      ...prepared.toolManifests,
+      ...deltaLoad.manifests,
+    ];
+    const nextTelemetry: CapabilityLoadTelemetry = {
+      ...prepared.capabilityTelemetry,
+      toolSchemasLoaded: nextTools.length,
+      toolSchemaTokenBreakdown: [
+        ...prepared.capabilityTelemetry.toolSchemaTokenBreakdown,
+        ...deltaLoad.manifests.map((m) => ({
+          name: m.catalog.canonicalName,
+          tokensEst: m.schema.schemaTokensEst,
+        })),
+      ],
+      totalCapabilityTokensEst:
+        prepared.capabilityTelemetry.totalCapabilityTokensEst +
+        deltaLoad.totalSchemaTokensEst,
+      supplementalLoadCount:
+        prepared.capabilityTelemetry.supplementalLoadCount +
+        deltaLoad.loadedTools.length,
+    };
+
+    return {
+      ...prepared,
+      tools: nextTools,
+      toolManifests: nextToolManifests,
+      capabilityTelemetry: nextTelemetry,
     };
   }
 
