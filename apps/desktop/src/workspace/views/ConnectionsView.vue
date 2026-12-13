@@ -10,6 +10,7 @@ import type {
 import AppIcon from "../../components/AppIcon.vue";
 import LocalModelResourceDashboard from "../components/LocalModelResourceDashboard.vue";
 import ModelUsageDashboard from "../components/ModelUsageDashboard.vue";
+import ContextManagementPanel from "../components/ContextManagementPanel.vue";
 
 const store = useAppStore();
 
@@ -516,6 +517,9 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
           <ModelUsageDashboard />
         </div>
       </div>
+
+      <!-- Context Management (Integrated in Model Management) -->
+      <ContextManagementPanel />
 
       <!-- Cloud AI Providers & Parameters -->
       <h4 class="group-heading">Cloud AI Providers &amp; Parameters</h4>

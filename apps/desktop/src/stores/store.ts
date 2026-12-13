@@ -38,6 +38,8 @@ import type {
   ModelParameters,
   ModelUsageDashboardSnapshot,
   ResourceSaverConfig,
+  ContextManagementSnapshotResponse,
+  UpsertContextManagementConfigRequest,
   UsageTimeWindow,
   LocalModelId,
   LocalModelItem,
@@ -176,6 +178,9 @@ export interface AppState {
   modelUsageError: string | null;
   localResourceTelemetry: LocalResourceTelemetrySnapshot | null;
   localTelemetryLoading: boolean;
+  contextManagement: ContextManagementSnapshotResponse | null;
+  contextManagementLoading: boolean;
+  contextManagementError: string | null;
   // Agent Vision state (isolated from chat)
   visionModels: VisionModelCatalogItem[];
   visionActiveModelId: string | null;
@@ -477,6 +482,9 @@ const state = reactive<AppState>({
   modelUsageError: null,
   localResourceTelemetry: null,
   localTelemetryLoading: false,
+  contextManagement: null,
+  contextManagementLoading: false,
+  contextManagementError: null,
   visionModels: CURATED_YOLO_VISION_MODELS.map((spec) => ({
     id: spec.id,
     displayName: spec.displayName,
@@ -3839,6 +3847,76 @@ export function useAppStore() {
     });
   }
 
+  async function fetchContextManagementConfig(params?: {
+    provider?: AIProviderId;
+    modelId?: string;
+    conversationId?: string;
+  }): Promise<ContextManagementSnapshotResponse | null> {
+    if (!state.isAuthenticated || state.isGuest) return null;
+    state.contextManagementLoading = true;
+    state.contextManagementError = null;
+    try {
+      const qs = new URLSearchParams();
+      if (params?.provider) qs.set("provider", params.provider);
+      if (params?.modelId) qs.set("modelId", params.modelId);
+      if (params?.conversationId) {
+        qs.set("conversationId", params.conversationId);
+      }
+      const query = qs.toString();
+      const res = (await apiRequest(
+        `/api/v1/models/context-config${query ? `?${query}` : ""}`,
+      )) as ContextManagementSnapshotResponse;
+      state.contextManagement = res;
+      return res;
+    } catch (err: any) {
+      state.contextManagementError =
+        err?.message || "Failed to load Context Management config";
+      return null;
+    } finally {
+      state.contextManagementLoading = false;
+    }
+  }
+
+  async function saveContextManagementConfig(
+    payload: UpsertContextManagementConfigRequest,
+  ): Promise<ContextManagementSnapshotResponse | null> {
+    if (!state.isAuthenticated || state.isGuest) return null;
+    state.contextManagementError = null;
+    try {
+      await apiRequest("/api/v1/models/context-config", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      return await fetchContextManagementConfig({
+        provider: payload.provider,
+        modelId: payload.modelId,
+        conversationId: payload.conversationId,
+      });
+    } catch (err: any) {
+      state.contextManagementError =
+        err?.message || "Failed to save Context Management config";
+      throw err;
+    }
+  }
+
+  async function deleteContextManagementOverride(
+    scope: "model" | "conversation",
+    targetKey: string,
+    refreshParams?: {
+      provider?: AIProviderId;
+      modelId?: string;
+      conversationId?: string;
+    },
+  ): Promise<ContextManagementSnapshotResponse | null> {
+    if (!state.isAuthenticated || state.isGuest) return null;
+    state.contextManagementError = null;
+    const qs = new URLSearchParams({ scope, targetKey });
+    await apiRequest(`/api/v1/models/context-config?${qs.toString()}`, {
+      method: "DELETE",
+    });
+    return await fetchContextManagementConfig(refreshParams);
+  }
+
   async function unloadLocalModelsNow(): Promise<{
     unloadedCount: number;
     rssMb: number;
@@ -4774,6 +4852,9 @@ export function useAppStore() {
     fetchModelUsageDashboard,
     fetchLocalResourceTelemetry,
     updateResourceSaverConfig,
+    fetchContextManagementConfig,
+    saveContextManagementConfig,
+    deleteContextManagementOverride,
     unloadLocalModelsNow,
     evaluateHardware,
     getModelParameters,
