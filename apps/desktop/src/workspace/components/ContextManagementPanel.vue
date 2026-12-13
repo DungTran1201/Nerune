@@ -233,7 +233,15 @@ const strategies: Array<{
         </p>
       </div>
       <label class="ctx-master-toggle">
-        <input id="ctx-master-toggle" v-model="draft.enabled" type="checkbox" />
+        <span class="ctx-switch">
+          <input
+            id="ctx-master-toggle"
+            v-model="draft.enabled"
+            type="checkbox"
+            class="ctx-switch-input"
+          />
+          <span class="ctx-switch-track"><span class="ctx-switch-thumb" /></span>
+        </span>
         <span>{{ draft.enabled ? "Enabled" : "Disabled (Raw Window)" }}</span>
       </label>
     </div>
@@ -303,33 +311,57 @@ const strategies: Array<{
     <div :class="['ctx-controls-grid', { 'is-disabled': isPipelineDisabled }]">
       <div class="ctx-field">
         <label class="ctx-field-label" for="ctx-steps-input">
-          Conversation Steps ({{ draft.conversationSteps }})
+          Conversation Steps
         </label>
-        <input
-          id="ctx-steps-input"
-          v-model.number="draft.conversationSteps"
-          type="number"
-          min="1"
-          max="200"
-          :disabled="isPipelineDisabled"
-          class="ctx-input"
-        />
+        <div class="ctx-slider-row">
+          <input
+            v-model.number="draft.conversationSteps"
+            type="range"
+            min="1"
+            max="200"
+            step="1"
+            :disabled="isPipelineDisabled"
+            class="ctx-slider"
+            aria-label="Conversation Steps slider"
+          />
+          <input
+            id="ctx-steps-input"
+            v-model.number="draft.conversationSteps"
+            type="number"
+            min="1"
+            max="200"
+            :disabled="isPipelineDisabled"
+            class="ctx-input ctx-input-compact font-mono"
+          />
+        </div>
       </div>
 
       <div class="ctx-field">
         <label class="ctx-field-label" for="ctx-budget-input">
-          Token Budget ({{ draft.tokenBudget }})
+          Token Budget
         </label>
-        <input
-          id="ctx-budget-input"
-          v-model.number="draft.tokenBudget"
-          type="number"
-          min="256"
-          max="128000"
-          step="128"
-          :disabled="isPipelineDisabled"
-          class="ctx-input"
-        />
+        <div class="ctx-slider-row">
+          <input
+            v-model.number="draft.tokenBudget"
+            type="range"
+            min="256"
+            max="128000"
+            step="128"
+            :disabled="isPipelineDisabled"
+            class="ctx-slider"
+            aria-label="Token Budget slider"
+          />
+          <input
+            id="ctx-budget-input"
+            v-model.number="draft.tokenBudget"
+            type="number"
+            min="256"
+            max="128000"
+            step="128"
+            :disabled="isPipelineDisabled"
+            class="ctx-input ctx-input-compact font-mono"
+          />
+        </div>
       </div>
 
       <div class="ctx-field ctx-field-wide">
@@ -354,13 +386,17 @@ const strategies: Array<{
       </div>
 
       <div class="ctx-field ctx-field-wide">
-        <label class="ctx-check-label">
-          <input
-            id="ctx-incremental-toggle"
-            v-model="draft.incrementalCompression"
-            type="checkbox"
-            :disabled="isStructuredDisabled"
-          />
+        <label class="ctx-switch-row">
+          <span class="ctx-switch">
+            <input
+              id="ctx-incremental-toggle"
+              v-model="draft.incrementalCompression"
+              type="checkbox"
+              class="ctx-switch-input"
+              :disabled="isStructuredDisabled"
+            />
+            <span class="ctx-switch-track"><span class="ctx-switch-thumb" /></span>
+          </span>
           <span>
             Incremental Compression
             <small v-if="draft.compressionStrategy === 'raw'">
@@ -373,40 +409,56 @@ const strategies: Array<{
       <div class="ctx-field ctx-field-wide">
         <span class="ctx-field-label">Preservation Rules</span>
         <div class="ctx-preserve-grid">
-          <label class="ctx-check-label">
-            <input
-              id="ctx-preserve-goals"
-              v-model="draft.preserveGoals"
-              type="checkbox"
-              :disabled="isStructuredDisabled"
-            />
+          <label class="ctx-switch-row">
+            <span class="ctx-switch">
+              <input
+                id="ctx-preserve-goals"
+                v-model="draft.preserveGoals"
+                type="checkbox"
+                class="ctx-switch-input"
+                :disabled="isStructuredDisabled"
+              />
+              <span class="ctx-switch-track"><span class="ctx-switch-thumb" /></span>
+            </span>
             <span>Goals</span>
           </label>
-          <label class="ctx-check-label">
-            <input
-              id="ctx-preserve-decisions"
-              v-model="draft.preserveDecisions"
-              type="checkbox"
-              :disabled="isStructuredDisabled"
-            />
+          <label class="ctx-switch-row">
+            <span class="ctx-switch">
+              <input
+                id="ctx-preserve-decisions"
+                v-model="draft.preserveDecisions"
+                type="checkbox"
+                class="ctx-switch-input"
+                :disabled="isStructuredDisabled"
+              />
+              <span class="ctx-switch-track"><span class="ctx-switch-thumb" /></span>
+            </span>
             <span>Decisions</span>
           </label>
-          <label class="ctx-check-label">
-            <input
-              id="ctx-preserve-constraints"
-              v-model="draft.preserveConstraints"
-              type="checkbox"
-              :disabled="isStructuredDisabled"
-            />
+          <label class="ctx-switch-row">
+            <span class="ctx-switch">
+              <input
+                id="ctx-preserve-constraints"
+                v-model="draft.preserveConstraints"
+                type="checkbox"
+                class="ctx-switch-input"
+                :disabled="isStructuredDisabled"
+              />
+              <span class="ctx-switch-track"><span class="ctx-switch-thumb" /></span>
+            </span>
             <span>Constraints</span>
           </label>
-          <label class="ctx-check-label">
-            <input
-              id="ctx-preserve-facts"
-              v-model="draft.preserveFacts"
-              type="checkbox"
-              :disabled="isStructuredDisabled"
-            />
+          <label class="ctx-switch-row">
+            <span class="ctx-switch">
+              <input
+                id="ctx-preserve-facts"
+                v-model="draft.preserveFacts"
+                type="checkbox"
+                class="ctx-switch-input"
+                :disabled="isStructuredDisabled"
+              />
+              <span class="ctx-switch-track"><span class="ctx-switch-thumb" /></span>
+            </span>
             <span>Facts</span>
           </label>
         </div>
@@ -563,12 +615,70 @@ const strategies: Array<{
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
-.ctx-check-label {
+.ctx-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ctx-slider {
+  flex: 1;
+  accent-color: var(--accent, #6366f1);
+  cursor: pointer;
+}
+.ctx-input-compact {
+  width: 92px;
+  text-align: right;
+}
+.ctx-switch-row {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-size: 12px;
   cursor: pointer;
+}
+.ctx-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 36px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.ctx-switch-input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.ctx-switch-track {
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  transition: background 0.18s ease, border-color 0.18s ease;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+}
+.ctx-switch-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #e5e7eb;
+  transition: transform 0.18s ease;
+}
+.ctx-switch-input:checked + .ctx-switch-track {
+  background: var(--accent, #6366f1);
+  border-color: var(--accent, #6366f1);
+}
+.ctx-switch-input:checked + .ctx-switch-track .ctx-switch-thumb {
+  transform: translateX(16px);
+  background: #ffffff;
+}
+.ctx-switch-input:disabled + .ctx-switch-track {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .ctx-mgmt-footer {
   display: flex;

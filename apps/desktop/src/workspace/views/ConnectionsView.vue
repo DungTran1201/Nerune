@@ -39,7 +39,7 @@ const paramDraft = reactive<ModelParameters>({
   contextLength: 8192,
 });
 
-const activeZone = ref<"all" | "api" | "local">("all");
+const activeZone = ref<"all" | "api" | "local" | "context">("all");
 const expandedChecks = reactive<Record<string, boolean>>({});
 
 onMounted(() => {
@@ -320,6 +320,14 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
             readyLocalModels.length
           }}</span>
         </button>
+        <button
+          id="mm-zone-tab-context"
+          type="button"
+          :class="['mm-zone-tab', { active: activeZone === 'context' }]"
+          @click="activeZone = 'context'"
+        >
+          <span>Context Settings</span>
+        </button>
       </nav>
     </div>
 
@@ -517,9 +525,6 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
           <ModelUsageDashboard />
         </div>
       </div>
-
-      <!-- Context Management (Integrated in Model Management) -->
-      <ContextManagementPanel />
 
       <!-- Cloud AI Providers & Parameters -->
       <h4 class="group-heading">Cloud AI Providers &amp; Parameters</h4>
@@ -816,6 +821,28 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- ZONE 3: DEDICATED CONTEXT MANAGEMENT SETTINGS PAGE               -->
+    <!-- ================================================================ -->
+    <section
+      v-if="activeZone === 'context'"
+      id="zone-context-management"
+      class="mm-zone-section"
+      aria-label="Context Management Settings"
+    >
+      <div class="mm-zone-header">
+        <div class="mm-zone-title-wrap">
+          <span class="zone-kicker font-mono">ZONE 03 · CONTEXT MANAGEMENT</span>
+          <h3 class="zone-heading">Conversation Context &amp; Token Budget</h3>
+          <p class="zone-sub">
+            Configure extraction steps, token budgets, compression strategies,
+            and preservation rules globally or per model/conversation.
+          </p>
+        </div>
+      </div>
+      <ContextManagementPanel />
     </section>
 
     <!-- ================================================================ -->
