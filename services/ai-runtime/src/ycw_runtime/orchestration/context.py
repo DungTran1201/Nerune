@@ -23,20 +23,26 @@ def compose_system_prompt(
     ):
         return req.systemPrompt
 
-    sections: list[str] = [
-        f"You are {req.agent.name}, an attentive personal desktop AI companion.",
-        f"Personality: {req.agent.personality}. Conversational Style: {req.agent.conversationalStyle}.",
-        (
+    plan = req.contextPlan
+    sections: list[str] = []
+    if plan is None or plan.includeCorePrompt:
+        sections.extend(
+            [
+                f"You are {req.agent.name}, an attentive personal desktop AI companion.",
+                f"Personality: {req.agent.personality}. Conversational Style: {req.agent.conversationalStyle}.",
+            ]
+        )
+    if plan is None or plan.includeDomainInstructions:
+        sections.append(
             "Code Artifacts: When providing runnable HTML/CSS/JS or Python examples, output complete self-contained fenced Markdown code blocks (```html or ```python). "
             "For 3D/Three.js HTML artifacts, ALWAYS use modern ES Modules (<script type=\"importmap\"> with \"three\": \"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js\" and \"three/addons/\": \"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/\") and OrbitControls—never deprecated build/three.min.js; "
             "implement every onclick/keyboard handler referenced, read BufferGeometry coordinates via getX/getY/getZ (never .x/.y/.z on Float32Array), and never mutate MouseEvent properties."
-        ),
-    ]
+        )
 
-    if req.agent.systemInstructions:
+    if req.agent.systemInstructions and (plan is None or plan.includeAgentInstructions):
         sections.append(f"Instructions: {req.agent.systemInstructions}")
 
-    if req.rules:
+    if req.rules and (plan is None or plan.includeSafetyRules):
         ordered = sorted(req.rules, key=lambda r: r.priority)
         rules_text = "\n".join(f"- [{r.name}] {r.content}" for r in ordered)
         sections.append(f"Operational Rules to obey:\n{rules_text}")
@@ -67,7 +73,7 @@ def compose_system_prompt(
             "</memory_capsule>"
         )
 
-    if req.tools:
+    if req.tools and (plan is None or plan.includeToolTextSummary):
         tool_lines: list[str] = []
         for t in req.tools:
             params = list(t.parameters.keys())

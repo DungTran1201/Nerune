@@ -366,11 +366,20 @@ export async function handleChatRoutes(
       conversationId,
     );
 
+    const taskPlan = await contextComposer
+      .routeIntent(userId, agent, rawContent, {
+        hasAttachments: attachments.length > 0,
+      })
+      .catch(() => undefined);
+
     const prepared = contextComposer.prepareContext(userId, agent, rawContent, {
       conversationId,
       incognito: Boolean(body.incognito),
       requestedModel: body.model,
       requestedProvider: body.provider,
+      taskPlan,
+      history: chatHistory,
+      attachments,
     });
 
     const modelPrefs = companionRepo.getModelManagerPreferences(userId);
@@ -662,6 +671,9 @@ export async function handleChatRoutes(
           confirmedToolCallIds: Array.isArray(body.confirmedToolCallIds)
             ? body.confirmedToolCallIds.map(String)
             : undefined,
+          contextPlan: prepared.contextPlan,
+          costBreakdown: prepared.costBreakdown,
+          ...(prepared.taskPlan ? { taskPlan: prepared.taskPlan } : {}),
         },
         {
           onDelta: isStream

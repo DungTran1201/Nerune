@@ -152,6 +152,67 @@ class ToolSpec(StrictModel):
     parameters: dict[str, ToolParameterSchema] = Field(default_factory=dict)
 
 
+class ContextPlanSpec(StrictModel):
+    planId: str = ""
+    includeCorePrompt: bool = True
+    includeSafetyRules: bool = True
+    includeAgentInstructions: bool = True
+    includeDomainInstructions: bool = True
+    includeMemoryCapsule: bool = True
+    includeToolTextSummary: bool = True
+    skillIds: list[str] | None = None
+    toolNames: list[str] | None = None
+    historyLimit: int | None = None
+
+
+class ContextCostBreakdownSpec(StrictModel):
+    corePromptTokens: int = 0
+    safetyRulesTokens: int = 0
+    agentInstructionsTokens: int = 0
+    domainInstructionsTokens: int = 0
+    skillsTokens: int = 0
+    memoryTokens: int = 0
+    toolsTextTokens: int = 0
+    toolsSchemaTokens: int = 0
+    historyTokens: int = 0
+    attachmentsTokens: int = 0
+    totalEstimatedTokens: int = 0
+
+
+class TaskSubtaskSpec(StrictModel):
+    id: str
+    order: int
+    intent: Literal[
+        "casual_conversation",
+        "knowledge_query",
+        "action_request",
+        "skill_assisted_task",
+        "memory_related",
+    ]
+    text: str
+    requiredSkillIds: list[str] = Field(default_factory=list)
+    candidateToolIds: list[str] = Field(default_factory=list)
+
+
+class TaskPlanSpec(StrictModel):
+    planId: str = ""
+    primaryIntent: Literal[
+        "casual_conversation",
+        "knowledge_query",
+        "action_request",
+        "skill_assisted_task",
+        "memory_related",
+        "multi_intent_task",
+    ]
+    subtasks: list[TaskSubtaskSpec] = Field(default_factory=list)
+    confidence: float = 1.0
+    routingSource: Literal["deterministic", "llm_fallback", "safe_fallback"] = "deterministic"
+    requiredSkillIds: list[str] = Field(default_factory=list)
+    candidateToolIds: list[str] = Field(default_factory=list)
+    memoryPolicy: Literal["skip", "minimal", "full"] = "full"
+    fallbackReason: str | None = None
+
+
 class ChatRequestPayload(StrictModel):
     provider: ProviderId
     model: str
@@ -182,6 +243,9 @@ class ChatRequestPayload(StrictModel):
     timeoutMs: int = Field(default=180000, ge=1000, le=600000)
     stream: bool = True
     confirmedToolCallIds: list[str] = Field(default_factory=list)
+    contextPlan: ContextPlanSpec | None = None
+    costBreakdown: ContextCostBreakdownSpec | None = None
+    taskPlan: TaskPlanSpec | None = None
 
     @model_validator(mode="after")
     def _validate_api_key_for_cloud(self) -> "ChatRequestPayload":
