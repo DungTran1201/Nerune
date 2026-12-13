@@ -1294,6 +1294,7 @@ export * from "./neural-memory.js";
 export * from "./autonomous-memory.js";
 export * from "./agent-vision.js";
 export * from "./solaris.js";
+export * from "./acce.js";
 
 declare global {
   interface Window {

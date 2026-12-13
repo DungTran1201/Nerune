@@ -1,17 +1,28 @@
+import crypto from "node:crypto";
 import type {
   AgentProfile,
   AIProviderId,
   AutonomousMemoryCapsuleDTO,
+  ChatAttachment,
+  ContextCostBreakdown,
+  ContextPlan,
   MemoryCapsule,
   MemoryItem,
+  PromptLayerSpec,
   RuleItem,
   SkillItem,
+  SkillManifest,
   ToolDefinition,
+  ToolManifest,
 } from "@vrm/platform-contracts";
+import { createContextPlan, estimateContextCost } from "@vrm/shared";
 import type { CompanionRepository } from "../companion-repository.js";
 import type { AutonomousRetrievalService } from "../memory/engine/autonomous-retrieval.service.js";
 import type { ToolExecutor } from "../tool-executor.js";
 import type { AgentSolarisBridgeService } from "../tool-library/application/agent-solaris-bridge.service.js";
+import { buildPromptLayers } from "./context/prompt-layers.js";
+import { buildSkillManifests } from "./context/skill-manifest.js";
+import { buildToolManifests } from "./context/tool-manifest.js";
 
 export interface PreparedAgentContext {
   agent: AgentProfile;
@@ -25,6 +36,12 @@ export interface PreparedAgentContext {
   autonomousCapsule: AutonomousMemoryCapsuleDTO | null;
   tools: ToolDefinition[];
   systemPrompt: string;
+  // ACCE P01 modular context artifacts
+  contextPlan: ContextPlan;
+  layers: PromptLayerSpec[];
+  skillManifests: SkillManifest[];
+  toolManifests: ToolManifest[];
+  costBreakdown: ContextCostBreakdown;
 }
 
 /**
@@ -97,8 +114,9 @@ function toCompatCapsule(cap: AutonomousMemoryCapsuleDTO): MemoryCapsule {
 }
 
 /**
- * Builds deterministic multi-layer system prompts and compiles provider-independent
- * Autonomous Memory capsules (`AMEM-08`, `ADR-0006`).
+ * Builds deterministic multi-layer system prompts from a ContextPlan, separates
+ * SkillMetadata from SkillContent and ToolCatalog from ToolSchema, and computes
+ * per-component TokenEstimator cost attribution (`ACCE P01`).
  */
 export class ContextComposerService {
   private readonly retrieval: AutonomousRetrievalService;
@@ -113,41 +131,52 @@ export class ContextComposerService {
       retrievalOverride ?? companionRepo.autonomousMemory.retrieval;
   }
 
-  public resolveAgentSkills(userId: string, agent: AgentProfile): SkillItem[] {
-    const bindings =
-      agent.skillBindings && agent.skillBindings.length > 0
-        ? agent.skillBindings
-        : this.companionRepo.listAgentSkillBindings(userId, agent.id);
-    if (bindings.length === 0) {
-      return [];
-    }
+  public resolveAgentSkills(
+    userId: string,
+    agent: AgentProfile,
+    plan?: ContextPlan,
+  ): SkillItem[] {
+    return buildSkillManifests(this.companionRepo, userId, agent, plan)
+      .legacySkills;
+  }
 
-    const skillsById = new Map(
-      this.companionRepo.listSkills(userId).map((s) => [s.id, s]),
-    );
-    const orderedBindings = [...bindings].sort(
-      (a, b) => a.priority - b.priority || a.position - b.position,
-    );
+  public resolveSkillManifests(
+    userId: string,
+    agent: AgentProfile,
+    plan?: ContextPlan,
+  ): SkillManifest[] {
+    return buildSkillManifests(this.companionRepo, userId, agent, plan)
+      .manifests;
+  }
 
-    const active: SkillItem[] = [];
-    for (const binding of orderedBindings) {
-      if (!binding.enabled) continue;
-      const skill = skillsById.get(binding.skillId);
-      if (
-        !skill ||
-        !skill.enabled ||
-        skill.globalLibraryStatus === "archived"
-      ) {
-        continue;
-      }
-      active.push({
-        ...skill,
-        content: binding.instructionOverride?.trim()
-          ? binding.instructionOverride
-          : skill.content,
-      });
-    }
-    return active;
+  public resolveAgentToolDefinitions(
+    userId: string,
+    agent: AgentProfile,
+    plan?: ContextPlan,
+  ): ToolDefinition[] {
+    return buildToolManifests(
+      this.companionRepo,
+      this.toolExecutor,
+      this.solarisBridge,
+      userId,
+      agent,
+      plan,
+    ).legacyTools;
+  }
+
+  public resolveToolManifests(
+    userId: string,
+    agent: AgentProfile,
+    plan?: ContextPlan,
+  ): ToolManifest[] {
+    return buildToolManifests(
+      this.companionRepo,
+      this.toolExecutor,
+      this.solarisBridge,
+      userId,
+      agent,
+      plan,
+    ).manifests;
   }
 
   public prepareContext(
@@ -162,8 +191,16 @@ export class ContextComposerService {
       memoryLimit?: number;
       candidateMemoryLimit?: number;
       maxCapsuleChars?: number;
+      contextPlan?: Partial<ContextPlan>;
+      history?: Array<{ content: string }>;
+      attachments?: ChatAttachment[];
     },
   ): PreparedAgentContext {
+    const contextPlan = createContextPlan(
+      `plan_${crypto.randomUUID().slice(0, 8)}`,
+      options?.contextPlan,
+    );
+
     const { provider, model } = resolveProviderAndModel(
       agent,
       options?.requestedModel,
@@ -174,49 +211,81 @@ export class ContextComposerService {
       .listRules(userId, agent.id)
       .filter((r) => r.enabled);
 
-    const skills = this.resolveAgentSkills(userId, agent);
+    const { manifests: skillManifests, legacySkills: skills } =
+      buildSkillManifests(this.companionRepo, userId, agent, contextPlan);
 
     const retentionEnabled =
       agent.behaviorPreferences?.memoryRetention !== false;
 
-    const autonomousCapsule = this.retrieval.retrieve(userId, userMessage, {
-      agentId: agent.id,
-      conversationId: options?.conversationId,
-      topK: options?.memoryLimit ?? 8,
-      maxChars: options?.maxCapsuleChars ?? 1900,
-      incognito: options?.incognito,
-      memoryRetentionOverride: retentionEnabled,
-      includeCoreFallback: true,
-    });
+    const autonomousCapsule = contextPlan.includeMemoryCapsule
+      ? this.retrieval.retrieve(userId, userMessage, {
+          agentId: agent.id,
+          conversationId: options?.conversationId,
+          topK: options?.memoryLimit ?? 8,
+          maxChars: options?.maxCapsuleChars ?? 1900,
+          incognito: options?.incognito,
+          memoryRetentionOverride: retentionEnabled,
+          includeCoreFallback: true,
+        })
+      : null;
 
     const memoryCapsule =
-      !autonomousCapsule.blockedByPolicy && autonomousCapsule.compiledText
+      autonomousCapsule &&
+      !autonomousCapsule.blockedByPolicy &&
+      autonomousCapsule.compiledText
         ? toCompatCapsule(autonomousCapsule)
         : null;
 
-    const memories: MemoryItem[] = autonomousCapsule.blockedByPolicy
-      ? []
-      : autonomousCapsule.scoredClaims.map((sc) => ({
-          id: sc.claim.legacyMemoryId || sc.claim.id,
-          category: mapDomainKindToLegacy(sc.topic?.domainKind),
-          content: sc.claim.statement,
-          confidence: sc.claim.confidence,
-          lastRecalledAt: sc.claim.lastAccessedAt || undefined,
-          createdAt: sc.claim.createdAt,
-          agentId: sc.claim.learnedByAgentId || undefined,
-        }));
+    const memories: MemoryItem[] =
+      !autonomousCapsule || autonomousCapsule.blockedByPolicy
+        ? []
+        : autonomousCapsule.scoredClaims.map((sc) => ({
+            id: sc.claim.legacyMemoryId || sc.claim.id,
+            category: mapDomainKindToLegacy(sc.topic?.domainKind),
+            content: sc.claim.statement,
+            confidence: sc.claim.confidence,
+            lastRecalledAt: sc.claim.lastAccessedAt || undefined,
+            createdAt: sc.claim.createdAt,
+            agentId: sc.claim.learnedByAgentId || undefined,
+          }));
 
-    // AMEM-08 cleanup: never dump raw unranked memories into Python rank_and_compress
     const candidateMemories: MemoryItem[] = [];
 
-    const tools = this.resolveAgentToolDefinitions(userId, agent);
-    const systemPrompt = this.composeSystemPrompt({
+    const { manifests: toolManifests, legacyTools: tools } = buildToolManifests(
+      this.companionRepo,
+      this.toolExecutor,
+      this.solarisBridge,
+      userId,
+      agent,
+      contextPlan,
+    );
+
+    const layers = buildPromptLayers({
       agent,
       rules,
-      skills,
-      memories,
-      memoryCapsule,
-      tools,
+      plan: contextPlan,
+    });
+
+    const { systemPrompt, memoryText, toolsText } =
+      this.composeSystemPromptWithParts({
+        agent,
+        rules,
+        skills,
+        memories,
+        memoryCapsule,
+        tools,
+        layers,
+        includeToolTextSummary: contextPlan.includeToolTextSummary,
+      });
+
+    const costBreakdown = estimateContextCost({
+      layers,
+      skillManifests,
+      memoryText,
+      toolsText,
+      toolManifests,
+      history: options?.history,
+      attachments: options?.attachments,
     });
 
     return {
@@ -231,103 +300,44 @@ export class ContextComposerService {
       autonomousCapsule,
       tools,
       systemPrompt,
+      contextPlan,
+      layers,
+      skillManifests,
+      toolManifests,
+      costBreakdown,
     };
   }
 
-  public resolveAgentToolDefinitions(
-    userId: string,
-    agent: AgentProfile,
-  ): ToolDefinition[] {
-    const bindings =
-      agent.toolBindings && agent.toolBindings.length > 0
-        ? agent.toolBindings
-        : this.companionRepo.listAgentToolBindings(userId, agent.id);
-
-    const resolved: ToolDefinition[] = [];
-    if (bindings.length > 0) {
-      const toolsById = new Map(
-        this.companionRepo.listTools(userId).map((t) => [t.id, t]),
-      );
-      const orderedBindings = [...bindings].sort(
-        (a, b) => a.priority - b.priority,
-      );
-
-      for (const binding of orderedBindings) {
-        if (!binding.enabled) continue;
-        const tool = toolsById.get(binding.toolId);
-        if (!tool || !tool.enabled || tool.status !== "ready") continue;
-
-        const enriched = this.toolExecutor.enrichToolItem(tool);
-        if (!enriched.handlerAvailable) continue;
-        if (
-          enriched.executionSource === "metadata-only" ||
-          enriched.executionSource === "f13-solaris"
-        ) {
-          continue;
-        }
-
-        const def =
-          this.toolExecutor.getDefinition(tool.id) ||
-          this.toolExecutor.getDefinition(tool.name);
-
-        resolved.push({
-          id: tool.id,
-          name: this.toolExecutor.getCanonicalToolName(tool.name),
-          description: tool.description,
-          category:
-            tool.category === "Presentation" ||
-            tool.category === "Context" ||
-            tool.category === "System"
-              ? tool.category
-              : "General",
-          permissionLevel: tool.permissionLevel,
-          requiresConfirmation:
-            Boolean(tool.requiresConfirmation) ||
-            Boolean(def?.requiresConfirmation) ||
-            binding.confirmationPolicy === "always",
-          parameters: enriched.parameters || {},
-        });
-      }
-    }
-
-    if (this.solarisBridge) {
-      const bridged = this.solarisBridge.resolveAgentTools(userId, agent.id);
-      const seen = new Set(resolved.map((t) => t.name));
-      for (const def of bridged.allowedTools) {
-        if (!seen.has(def.name)) {
-          seen.add(def.name);
-          resolved.push(def);
-        }
-      }
-    }
-
-    return resolved;
-  }
-
-  public composeSystemPrompt(input: {
+  private composeSystemPromptWithParts(input: {
     agent: AgentProfile;
     rules: RuleItem[];
     skills: SkillItem[];
     memories: MemoryItem[];
     memoryCapsule?: MemoryCapsule | null;
     tools: ToolDefinition[];
-  }): string {
-    const roleLabel = input.agent.role?.trim() || "Personal Companion";
-    const sections: string[] = [
-      `You are ${input.agent.name} (${roleLabel}), an attentive personal desktop AI companion.`,
-      `Personality: ${input.agent.personality}. Conversational Style: ${input.agent.conversationalStyle}.`,
-      `Code Artifacts: When providing runnable HTML/CSS/JS or Python examples, output complete self-contained fenced Markdown code blocks (\`\`\`html or \`\`\`python) so the user can preview or compile them directly in the chat side pane. For 3D/Three.js HTML artifacts, ALWAYS use modern ES Modules (<script type="importmap"> with "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" and "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/") and OrbitControls for smooth mouse rotate/zoom/pan—never use deprecated build/three.min.js; define every button onclick/keyboard handler you reference, read BufferGeometry vertices via attribute.getX/Y/Z(i) (never .x/.y/.z on Float32Array), never mutate MouseEvent properties, and handle window resize.`,
-    ];
+    layers?: PromptLayerSpec[];
+    includeToolTextSummary?: boolean;
+  }): { systemPrompt: string; memoryText: string; toolsText: string } {
+    const sections: string[] = [];
 
-    if (input.agent.systemInstructions) {
-      sections.push(`Instructions: ${input.agent.systemInstructions}`);
-    }
-
-    if (input.rules.length > 0) {
-      const rulesText = input.rules
-        .map((r) => `- [${r.name}] ${r.content}`)
-        .join("\n");
-      sections.push(`Operational Rules to obey:\n${rulesText}`);
+    if (input.layers && input.layers.length > 0) {
+      for (const layer of input.layers) {
+        if (layer.enabled && layer.content) {
+          sections.push(layer.content);
+        }
+      }
+    } else {
+      const fallbackPlan = createContextPlan("legacy_fallback");
+      const fallbackLayers = buildPromptLayers({
+        agent: input.agent,
+        rules: input.rules,
+        plan: fallbackPlan,
+      });
+      for (const layer of fallbackLayers) {
+        if (layer.enabled && layer.content) {
+          sections.push(layer.content);
+        }
+      }
     }
 
     if (input.skills.length > 0) {
@@ -337,21 +347,21 @@ export class ContextComposerService {
       sections.push(`Active Skills:\n${skillsText}`);
     }
 
+    let memoryText = "";
     if (input.memoryCapsule && input.memoryCapsule.compiledText) {
-      sections.push(
-        `Relevant Context from user's local memory vault:\n${input.memoryCapsule.compiledText}`,
-      );
+      memoryText = `Relevant Context from user's local memory vault:\n${input.memoryCapsule.compiledText}`;
+      sections.push(memoryText);
     } else if (input.memories.length > 0) {
-      const memoryText = input.memories
+      const memLines = input.memories
         .map((m) => `- (${m.category}) ${m.content}`)
         .join("\n");
-      sections.push(
-        `Relevant Context from user's local memory vault:\n${memoryText}`,
-      );
+      memoryText = `Relevant Context from user's local memory vault:\n${memLines}`;
+      sections.push(memoryText);
     }
 
-    if (input.tools.length > 0) {
-      const toolsText = input.tools
+    let toolsText = "";
+    if (input.tools.length > 0 && input.includeToolTextSummary !== false) {
+      const toolLines = input.tools
         .map((t) => {
           const paramNames = Object.keys(t.parameters || {});
           const paramsStr =
@@ -362,11 +372,27 @@ export class ContextComposerService {
         })
         .join("\n");
 
-      sections.push(
-        `Available Tools and Capabilities:\n${toolsText}\n\nInvoke tools only when clearly needed for the user's request or a meaningful desktop/avatar action; respond directly to simple greetings or everyday conversation without unnecessary tool round-trips. If the user memory vault context above already answers the user's question about their preferences/identity, answer directly without redundant memory_recall calls; if you do call memory_recall once and it returns exhausted/empty, do not repeat the call. When calling a tool, use the provided structured tool schemas rather than inventing tool output.`,
-      );
+      toolsText = `Available Tools and Capabilities:\n${toolLines}\n\nInvoke tools only when clearly needed for the user's request or a meaningful desktop/avatar action; respond directly to simple greetings or everyday conversation without unnecessary tool round-trips. If the user memory vault context above already answers the user's question about their preferences/identity, answer directly without redundant memory_recall calls; if you do call memory_recall once and it returns exhausted/empty, do not repeat the call. When calling a tool, use the provided structured tool schemas rather than inventing tool output.`;
+      sections.push(toolsText);
     }
 
-    return sections.join("\n\n");
+    return {
+      systemPrompt: sections.join("\n\n"),
+      memoryText,
+      toolsText,
+    };
+  }
+
+  public composeSystemPrompt(input: {
+    agent: AgentProfile;
+    rules: RuleItem[];
+    skills: SkillItem[];
+    memories: MemoryItem[];
+    memoryCapsule?: MemoryCapsule | null;
+    tools: ToolDefinition[];
+    layers?: PromptLayerSpec[];
+    includeToolTextSummary?: boolean;
+  }): string {
+    return this.composeSystemPromptWithParts(input).systemPrompt;
   }
 }

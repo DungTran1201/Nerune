@@ -365,6 +365,8 @@ export async function handleChatRoutes(
       incognito: Boolean(body.incognito),
       requestedModel: body.model,
       requestedProvider: body.provider,
+      history: chatHistory,
+      attachments,
     });
 
     const modelPrefs = companionRepo.getModelManagerPreferences(userId);
@@ -623,6 +625,8 @@ export async function handleChatRoutes(
           confirmedToolCallIds: Array.isArray(body.confirmedToolCallIds)
             ? body.confirmedToolCallIds.map(String)
             : undefined,
+          contextPlan: prepared.contextPlan,
+          costBreakdown: prepared.costBreakdown,
         },
         {
           onDelta: isStream
