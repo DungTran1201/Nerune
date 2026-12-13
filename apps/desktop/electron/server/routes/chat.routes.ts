@@ -1,5 +1,10 @@
 import crypto from "node:crypto";
-import type { AIProviderId, ChatAttachment } from "@vrm/platform-contracts";
+import type {
+  AIProviderId,
+  ChatAttachment,
+  ContextTurnMetadata,
+} from "@vrm/platform-contracts";
+import type { ContextManagementEngine } from "../services/context-management/index.js";
 import type { AuthService } from "../auth-service.js";
 import type { CompanionRepository } from "../companion-repository.js";
 import type { ToolExecutor } from "../tool-executor.js";
@@ -201,6 +206,7 @@ export async function handleChatRoutes(
     localModelManager?: LocalModelManagerService;
     modelUsageService?: ModelUsageService;
     resourceSaverService?: ResourceSaverService;
+    contextManagementEngine?: ContextManagementEngine;
     solarisBridge?: AgentSolarisBridgeService;
   },
 ): Promise<boolean> {
@@ -472,11 +478,41 @@ export async function handleChatRoutes(
       Object.keys(requestOverrides).length > 0 ? requestOverrides : undefined,
     );
 
+    let turnHistory = chatHistory;
+    let effectiveSystemPrompt = prepared.systemPrompt;
+    let contextManagementMeta: ContextTurnMetadata | null = null;
+
+    if (deps.contextManagementEngine) {
+      const resolvedContextCfg =
+        deps.contextManagementEngine.configs.resolveEffectiveConfig(
+          userId,
+          activeProvider,
+          activeModel,
+          conversationId,
+        );
+      if (resolvedContextCfg.effective.enabled) {
+        const assembled =
+          deps.contextManagementEngine.assembler.assembleForTurn({
+            userId,
+            conversationId,
+            config: resolvedContextCfg.effective,
+            activeSource: resolvedContextCfg.activeSource,
+            baseSystemPrompt: prepared.systemPrompt,
+            tools: prepared.tools,
+            memoryCapsule: prepared.memoryCapsule,
+            modelContextLimit: effectiveParams.contextLength,
+          });
+        turnHistory = assembled.history;
+        effectiveSystemPrompt = assembled.systemPrompt;
+        contextManagementMeta = assembled.metadata;
+      }
+    }
+
     const optimization = deps.resourceSaverService
       ? deps.resourceSaverService.optimizeChatContext(
           {
             config: modelPrefs.resourceSaver,
-            history: chatHistory,
+            history: turnHistory,
             memories: prepared.memories,
             candidateMemories: prepared.candidateMemories,
             attachments,
@@ -487,7 +523,7 @@ export async function handleChatRoutes(
       : {
           applied: false,
           mode: modelPrefs.resourceSaver.profile,
-          history: chatHistory,
+          history: turnHistory,
           memories: prepared.memories,
           candidateMemories: prepared.candidateMemories,
           attachments,
@@ -554,6 +590,9 @@ export async function handleChatRoutes(
         provider: activeProvider,
         model: activeModel,
         ...(fallbackInfo ? { fallbackInfo } : {}),
+        ...(contextManagementMeta
+          ? { contextManagement: contextManagementMeta }
+          : {}),
       });
     }
 
@@ -595,7 +634,7 @@ export async function handleChatRoutes(
           apiKey: targetApiKey,
           modelPath: targetModelPath,
           userMessage: rawContent,
-          systemPrompt: prepared.systemPrompt,
+          systemPrompt: effectiveSystemPrompt,
           history: effectiveHistory,
           attachments: effectiveAttachments,
           agent: prepared.agent,
@@ -850,6 +889,9 @@ export async function handleChatRoutes(
         provider: activeProvider,
         model: activeModel,
         ...(fallbackInfo ? { fallbackInfo } : {}),
+        ...(contextManagementMeta
+          ? { contextManagement: contextManagementMeta }
+          : {}),
         usage: result.usage,
         finishReason: result.finishReason,
         latencyMs: result.latencyMs,

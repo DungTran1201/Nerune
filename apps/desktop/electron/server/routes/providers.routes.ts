@@ -11,6 +11,10 @@ import {
 import type { LocalResourceMonitorService } from "../services/local-resource-monitor.service.js";
 import type { ModelUsageService } from "../services/model-usage.service.js";
 import type { ResourceSaverService } from "../services/resource-saver.service.js";
+import {
+  buildModelTargetKey,
+  type ContextManagementEngine,
+} from "../services/context-management/index.js";
 import { createLogger } from "../services/logger.js";
 
 const logger = createLogger("ProvidersRoutes");
@@ -37,6 +41,7 @@ export async function handleProvidersRoutes(
     localResourceMonitor?: LocalResourceMonitorService;
     modelUsageService?: ModelUsageService;
     resourceSaverService?: ResourceSaverService;
+    contextManagementEngine?: ContextManagementEngine;
   },
 ): Promise<boolean> {
   const {
@@ -449,6 +454,229 @@ export async function handleProvidersRoutes(
       }
       throw err;
     }
+    return true;
+  }
+
+  if (pathname === "/api/v1/models/context-config") {
+    const engine = modelServices?.contextManagementEngine;
+    if (!engine) {
+      sendError(
+        503,
+        "context_management_unavailable",
+        "Context Management engine is not initialized",
+      );
+      return true;
+    }
+
+    if (method === "GET") {
+      const provider = url.searchParams.get("provider") || undefined;
+      const modelId = url.searchParams.get("modelId") || undefined;
+      const conversationId =
+        url.searchParams.get("conversationId") || undefined;
+      if (provider && !VALID_PROVIDERS.has(provider as AIProviderId)) {
+        sendError(400, "invalid_provider", "Unsupported provider identifier");
+        return true;
+      }
+      const global = engine.configs.getGlobalConfig(userId);
+      const modelKey =
+        provider && modelId
+          ? buildModelTargetKey(provider, modelId)
+          : undefined;
+      const modelRec = modelKey
+        ? engine.configs.getScopedRecord(userId, "model", modelKey)
+        : null;
+      const convRec = conversationId
+        ? engine.configs.getScopedRecord(userId, "conversation", conversationId)
+        : null;
+      const resolved = engine.configs.resolveEffectiveConfig(
+        userId,
+        provider,
+        modelId,
+        conversationId,
+      );
+      const modelOverrides = engine.configs.listScopedOverrides(
+        userId,
+        "model",
+      );
+      const conversationOverrides = engine.configs.listScopedOverrides(
+        userId,
+        "conversation",
+      );
+      sendJson(
+        200,
+        {
+          global,
+          modelOverride: modelRec?.config ?? null,
+          conversationOverride: convRec?.config ?? null,
+          resolved,
+          modelOverrides,
+          conversationOverrides,
+        },
+        rateHeaders,
+      );
+      return true;
+    }
+
+    if (method === "PUT") {
+      const scope = body.scope;
+      if (scope !== "global" && scope !== "model" && scope !== "conversation") {
+        sendError(
+          400,
+          "invalid_scope",
+          "scope must be one of: global, model, conversation",
+        );
+        return true;
+      }
+      if (!body.config || typeof body.config !== "object") {
+        sendError(400, "invalid_payload", "config object is required");
+        return true;
+      }
+
+      let targetKey = "default";
+      if (scope === "model") {
+        if (
+          typeof body.targetKey === "string" &&
+          body.targetKey.includes(":")
+        ) {
+          targetKey = body.targetKey.trim();
+        } else if (
+          VALID_PROVIDERS.has(body.provider as AIProviderId) &&
+          typeof body.modelId === "string" &&
+          body.modelId.trim()
+        ) {
+          targetKey = buildModelTargetKey(body.provider, body.modelId);
+        } else {
+          sendError(
+            400,
+            "invalid_target",
+            "provider and modelId (or targetKey) are required for model scope",
+          );
+          return true;
+        }
+      } else if (scope === "conversation") {
+        const convId =
+          typeof body.conversationId === "string" && body.conversationId.trim()
+            ? body.conversationId.trim()
+            : typeof body.targetKey === "string"
+              ? body.targetKey.trim()
+              : "";
+        if (!convId) {
+          sendError(
+            400,
+            "invalid_target",
+            "conversationId is required for conversation scope",
+          );
+          return true;
+        }
+        targetKey = convId;
+      }
+
+      const saved = engine.configs.upsertConfig(
+        userId,
+        scope,
+        targetKey,
+        body.config,
+      );
+      const resolved = engine.configs.resolveEffectiveConfig(
+        userId,
+        body.provider,
+        body.modelId,
+        scope === "conversation" ? targetKey : body.conversationId,
+      );
+      sendJson(200, { saved, resolved }, rateHeaders);
+      return true;
+    }
+
+    if (method === "DELETE") {
+      const scope = url.searchParams.get("scope") || body.scope;
+      const targetKey =
+        url.searchParams.get("targetKey") || body.targetKey || "";
+      if (scope !== "model" && scope !== "conversation") {
+        sendError(
+          400,
+          "invalid_scope",
+          "Only model or conversation overrides can be deleted",
+        );
+        return true;
+      }
+      if (!String(targetKey).trim()) {
+        sendError(400, "invalid_target", "targetKey is required");
+        return true;
+      }
+      const deleted = engine.configs.deleteOverride(
+        userId,
+        scope,
+        String(targetKey),
+      );
+      sendJson(200, { deleted }, rateHeaders);
+      return true;
+    }
+  }
+
+  if (pathname === "/api/v1/models/context-snapshots") {
+    const engine = modelServices?.contextManagementEngine;
+    if (!engine) {
+      sendError(
+        503,
+        "context_management_unavailable",
+        "Context Management engine is not initialized",
+      );
+      return true;
+    }
+    if (method === "GET") {
+      const conversationId = url.searchParams.get("conversationId") || "";
+      if (!conversationId.trim()) {
+        sendError(400, "invalid_payload", "conversationId is required");
+        return true;
+      }
+      const versions = engine.snapshots.listSnapshots(
+        userId,
+        conversationId.trim(),
+        10,
+      );
+      sendJson(200, { latest: versions[0] || null, versions }, rateHeaders);
+      return true;
+    }
+  }
+
+  if (
+    method === "POST" &&
+    pathname === "/api/v1/models/context-snapshots/rebuild"
+  ) {
+    const engine = modelServices?.contextManagementEngine;
+    if (!engine) {
+      sendError(
+        503,
+        "context_management_unavailable",
+        "Context Management engine is not initialized",
+      );
+      return true;
+    }
+    const conversationId =
+      typeof body.conversationId === "string" ? body.conversationId.trim() : "";
+    if (!conversationId) {
+      sendError(400, "invalid_payload", "conversationId is required");
+      return true;
+    }
+    const resolved = engine.configs.resolveEffectiveConfig(
+      userId,
+      body.provider,
+      body.modelId,
+      conversationId,
+    );
+    const result = engine.snapshots.getOrUpdateSnapshot(
+      userId,
+      conversationId,
+      resolved.effective,
+      engine.extractor,
+      engine.compressor,
+      true,
+    );
+    sendJson(
+      200,
+      { snapshot: result.snapshot, rebuilt: result.rebuilt },
+      rateHeaders,
+    );
     return true;
   }
 
