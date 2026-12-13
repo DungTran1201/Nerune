@@ -65,6 +65,8 @@ export function buildSkillManifests(
         priority: binding.priority,
         contentTokensEst: estimateTokens(effectiveContent),
       },
+      state: "loaded",
+      loadedSections: ["core_instructions"],
       content: effectiveContent,
       contentLoaded: true,
     });
