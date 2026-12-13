@@ -179,6 +179,40 @@ class ContextCostBreakdownSpec(StrictModel):
     totalEstimatedTokens: int = 0
 
 
+class TaskSubtaskSpec(StrictModel):
+    id: str
+    order: int
+    intent: Literal[
+        "casual_conversation",
+        "knowledge_query",
+        "action_request",
+        "skill_assisted_task",
+        "memory_related",
+    ]
+    text: str
+    requiredSkillIds: list[str] = Field(default_factory=list)
+    candidateToolIds: list[str] = Field(default_factory=list)
+
+
+class TaskPlanSpec(StrictModel):
+    planId: str = ""
+    primaryIntent: Literal[
+        "casual_conversation",
+        "knowledge_query",
+        "action_request",
+        "skill_assisted_task",
+        "memory_related",
+        "multi_intent_task",
+    ]
+    subtasks: list[TaskSubtaskSpec] = Field(default_factory=list)
+    confidence: float = 1.0
+    routingSource: Literal["deterministic", "llm_fallback", "safe_fallback"] = "deterministic"
+    requiredSkillIds: list[str] = Field(default_factory=list)
+    candidateToolIds: list[str] = Field(default_factory=list)
+    memoryPolicy: Literal["skip", "minimal", "full"] = "full"
+    fallbackReason: str | None = None
+
+
 class ChatRequestPayload(StrictModel):
     provider: ProviderId
     model: str
@@ -211,6 +245,7 @@ class ChatRequestPayload(StrictModel):
     confirmedToolCallIds: list[str] = Field(default_factory=list)
     contextPlan: ContextPlanSpec | None = None
     costBreakdown: ContextCostBreakdownSpec | None = None
+    taskPlan: TaskPlanSpec | None = None
 
     @model_validator(mode="after")
     def _validate_api_key_for_cloud(self) -> "ChatRequestPayload":

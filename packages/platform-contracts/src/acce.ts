@@ -77,3 +77,50 @@ export interface ContextCostBreakdown {
   attachmentsTokens: number;
   totalEstimatedTokens: number;
 }
+
+export type IntentCategory =
+  | "casual_conversation"
+  | "knowledge_query"
+  | "action_request"
+  | "skill_assisted_task"
+  | "memory_related"
+  | "multi_intent_task";
+
+export type TaskRoutingSource =
+  "deterministic" | "llm_fallback" | "safe_fallback";
+
+export type MemoryPolicyMode = "skip" | "minimal" | "full";
+
+export interface TaskSubtask {
+  id: string;
+  order: number;
+  intent: Exclude<IntentCategory, "multi_intent_task">;
+  text: string;
+  requiredSkillIds: string[];
+  candidateToolIds: string[];
+}
+
+export interface TaskPlan {
+  planId: string;
+  primaryIntent: IntentCategory;
+  subtasks: TaskSubtask[];
+  confidence: number;
+  routingSource: TaskRoutingSource;
+  requiredSkillIds: string[];
+  candidateToolIds: string[];
+  memoryPolicy: MemoryPolicyMode;
+  historyPolicy: {
+    windowSize: number;
+    allowCompressed: boolean;
+  };
+  executionPolicy: {
+    allowTools: boolean;
+    preserveConfirmationGate: boolean;
+  };
+  contextBudget: {
+    includeDomainInstructions: boolean;
+    includeToolTextSummary: boolean;
+    maxSystemTokens?: number;
+  };
+  fallbackReason?: string;
+}

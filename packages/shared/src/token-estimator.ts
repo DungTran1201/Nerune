@@ -4,6 +4,7 @@ import type {
   ContextPlan,
   PromptLayerSpec,
   SkillManifest,
+  TaskPlan,
   ToolManifest,
 } from "@vrm/platform-contracts";
 
@@ -25,6 +26,36 @@ export function createContextPlan(
     ...overrides,
     planId: overrides?.planId || planId,
   };
+}
+
+/**
+ * Maps a P02 TaskPlan into a P01 ContextPlan without mutating Agent bindings.
+ * Safe fallback preserves full legacy capabilities.
+ */
+export function taskPlanToContextPlan(taskPlan: TaskPlan): ContextPlan {
+  if (taskPlan.routingSource === "safe_fallback") {
+    return createContextPlan(taskPlan.planId);
+  }
+
+  if (taskPlan.primaryIntent === "casual_conversation") {
+    return createContextPlan(taskPlan.planId, {
+      includeDomainInstructions: false,
+      includeMemoryCapsule: false,
+      includeToolTextSummary: false,
+      skillIds: [],
+      toolNames: [],
+      historyLimit: taskPlan.historyPolicy.windowSize,
+    });
+  }
+
+  return createContextPlan(taskPlan.planId, {
+    includeDomainInstructions: taskPlan.contextBudget.includeDomainInstructions,
+    includeMemoryCapsule: taskPlan.memoryPolicy !== "skip",
+    includeToolTextSummary: taskPlan.contextBudget.includeToolTextSummary,
+    skillIds: taskPlan.requiredSkillIds,
+    toolNames: taskPlan.candidateToolIds,
+    historyLimit: taskPlan.historyPolicy.windowSize,
+  });
 }
 
 /**

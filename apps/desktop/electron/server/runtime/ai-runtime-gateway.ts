@@ -7,6 +7,7 @@ import type {
   ChatTurnDelta,
   ContextCostBreakdown,
   ContextPlan,
+  TaskPlan,
   ExtractedMemoryCandidate,
   MemoryItem,
   MemoryIngestRequestPayload,
@@ -67,6 +68,7 @@ export interface ChatGatewayInput {
   confirmedToolCallIds?: string[];
   contextPlan?: ContextPlan;
   costBreakdown?: ContextCostBreakdown;
+  taskPlan?: TaskPlan;
 }
 
 export interface ChatGatewayCallbacks {

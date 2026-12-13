@@ -12,10 +12,15 @@ import type {
   RuleItem,
   SkillItem,
   SkillManifest,
+  TaskPlan,
   ToolDefinition,
   ToolManifest,
 } from "@vrm/platform-contracts";
-import { createContextPlan, estimateContextCost } from "@vrm/shared";
+import {
+  createContextPlan,
+  estimateContextCost,
+  taskPlanToContextPlan,
+} from "@vrm/shared";
 import type { CompanionRepository } from "../companion-repository.js";
 import type { AutonomousRetrievalService } from "../memory/engine/autonomous-retrieval.service.js";
 import type { ToolExecutor } from "../tool-executor.js";
@@ -23,6 +28,10 @@ import type { AgentSolarisBridgeService } from "../tool-library/application/agen
 import { buildPromptLayers } from "./context/prompt-layers.js";
 import { buildSkillManifests } from "./context/skill-manifest.js";
 import { buildToolManifests } from "./context/tool-manifest.js";
+import {
+  IntentRouterService,
+  type LlmIntentClassifier,
+} from "./context/intent-router.service.js";
 
 export interface PreparedAgentContext {
   agent: AgentProfile;
@@ -36,7 +45,8 @@ export interface PreparedAgentContext {
   autonomousCapsule: AutonomousMemoryCapsuleDTO | null;
   tools: ToolDefinition[];
   systemPrompt: string;
-  // ACCE P01 modular context artifacts
+  // ACCE P01/P02 modular context & routing artifacts
+  taskPlan?: TaskPlan;
   contextPlan: ContextPlan;
   layers: PromptLayerSpec[];
   skillManifests: SkillManifest[];
@@ -120,6 +130,7 @@ function toCompatCapsule(cap: AutonomousMemoryCapsuleDTO): MemoryCapsule {
  */
 export class ContextComposerService {
   private readonly retrieval: AutonomousRetrievalService;
+  private readonly intentRouter = new IntentRouterService();
 
   constructor(
     private readonly companionRepo: CompanionRepository,
@@ -179,6 +190,40 @@ export class ContextComposerService {
     ).manifests;
   }
 
+  public async routeIntent(
+    userId: string,
+    agent: AgentProfile,
+    userMessage: string,
+    options?: {
+      hasAttachments?: boolean;
+      timeoutMs?: number;
+      llmClassifier?: LlmIntentClassifier;
+    },
+  ): Promise<TaskPlan> {
+    const skillMetadata = buildSkillManifests(
+      this.companionRepo,
+      userId,
+      agent,
+    ).manifests.map((m) => m.metadata);
+
+    const toolCatalog = buildToolManifests(
+      this.companionRepo,
+      this.toolExecutor,
+      this.solarisBridge,
+      userId,
+      agent,
+    ).manifests.map((m) => m.catalog);
+
+    return this.intentRouter.route({
+      userMessage,
+      skillMetadata,
+      toolCatalog,
+      hasAttachments: options?.hasAttachments,
+      timeoutMs: options?.timeoutMs,
+      llmClassifier: options?.llmClassifier,
+    });
+  }
+
   public prepareContext(
     userId: string,
     agent: AgentProfile,
@@ -191,14 +236,21 @@ export class ContextComposerService {
       memoryLimit?: number;
       candidateMemoryLimit?: number;
       maxCapsuleChars?: number;
+      taskPlan?: TaskPlan;
       contextPlan?: Partial<ContextPlan>;
       history?: Array<{ content: string }>;
       attachments?: ChatAttachment[];
     },
   ): PreparedAgentContext {
+    const derivedFromTask = options?.taskPlan
+      ? taskPlanToContextPlan(options.taskPlan)
+      : undefined;
     const contextPlan = createContextPlan(
-      `plan_${crypto.randomUUID().slice(0, 8)}`,
-      options?.contextPlan,
+      options?.taskPlan?.planId || `plan_${crypto.randomUUID().slice(0, 8)}`,
+      {
+        ...(derivedFromTask || {}),
+        ...(options?.contextPlan || {}),
+      },
     );
 
     const { provider, model } = resolveProviderAndModel(
@@ -300,6 +352,7 @@ export class ContextComposerService {
       autonomousCapsule,
       tools,
       systemPrompt,
+      ...(options?.taskPlan ? { taskPlan: options.taskPlan } : {}),
       contextPlan,
       layers,
       skillManifests,
