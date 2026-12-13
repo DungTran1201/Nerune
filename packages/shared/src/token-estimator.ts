@@ -45,16 +45,29 @@ export function taskPlanToContextPlan(taskPlan: TaskPlan): ContextPlan {
       skillIds: [],
       toolNames: [],
       historyLimit: taskPlan.historyPolicy.windowSize,
+      includeSkillSections: [],
+      maxToolSchemas: 0,
+      maxCapabilityTokens: 0,
     });
   }
+
+  const includeSections =
+    taskPlan.primaryIntent === "skill_assisted_task" ||
+    taskPlan.primaryIntent === "multi_intent_task"
+      ? (["overview", "core_instructions", "workflow"] as const)
+      : (["overview", "core_instructions"] as const);
 
   return createContextPlan(taskPlan.planId, {
     includeDomainInstructions: taskPlan.contextBudget.includeDomainInstructions,
     includeMemoryCapsule: taskPlan.memoryPolicy !== "skip",
-    includeToolTextSummary: taskPlan.contextBudget.includeToolTextSummary,
+    // P03: Do not duplicate tool descriptions in systemPrompt when structured schemas are passed
+    includeToolTextSummary: false,
     skillIds: taskPlan.requiredSkillIds,
     toolNames: taskPlan.candidateToolIds,
     historyLimit: taskPlan.historyPolicy.windowSize,
+    includeSkillSections: [...includeSections],
+    maxToolSchemas: 8,
+    maxCapabilityTokens: 4096,
   });
 }
 
