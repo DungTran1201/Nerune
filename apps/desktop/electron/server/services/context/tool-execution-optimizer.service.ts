@@ -128,7 +128,12 @@ export class ToolExecutionOptimizerService {
   public projectResult(
     result: unknown,
     opts?: ProjectionOptions,
-  ): { projected: unknown; wasProjected: boolean; originalBytes: number; projectedBytes: number } {
+  ): {
+    projected: unknown;
+    wasProjected: boolean;
+    originalBytes: number;
+    projectedBytes: number;
+  } {
     const rawJson = JSON.stringify(result) ?? "";
     const originalBytes = rawJson.length;
     const maxBytes = opts?.maxBytes ?? DEFAULT_MAX_PROJECTED_BYTES;
@@ -191,7 +196,8 @@ export class ToolExecutionOptimizerService {
             out[k] = v;
             budget -= s.length;
           } else if (typeof v === "string") {
-            out[k] = `${v.slice(0, Math.max(80, Math.floor(budget / 2)))}... [truncated]`;
+            out[k] =
+              `${v.slice(0, Math.max(80, Math.floor(budget / 2)))}... [truncated]`;
             budget = 0;
           }
         }
@@ -242,7 +248,10 @@ export class ToolExecutionOptimizerService {
       }
     }
 
-    const policy = this.getPolicyForTool(params.toolName, params.permissionLevel);
+    const policy = this.getPolicyForTool(
+      params.toolName,
+      params.permissionLevel,
+    );
     const cacheKey = this.buildKey({
       userId: params.userId,
       agentId: params.agentId,
@@ -257,7 +266,8 @@ export class ToolExecutionOptimizerService {
     if (policy !== "NONE" && !params.forceRefresh) {
       const cached = this.cache.get(cacheKey);
       if (cached) {
-        const expired = cached.expiresAt !== null && Date.now() > cached.expiresAt;
+        const expired =
+          cached.expiresAt !== null && Date.now() > cached.expiresAt;
         const versionMismatch =
           params.resourceVersion !== undefined &&
           cached.resourceVersion !== params.resourceVersion;

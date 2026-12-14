@@ -15,18 +15,18 @@ const __dirname = path.dirname(__filename);
 
 export function locateAiRuntimeSrcDir(): string | null {
   const envDir = process.env["YCW_AI_RUNTIME_SRC"];
+  const resourcesDir =
+    typeof (process as { resourcesPath?: string }).resourcesPath === "string"
+      ? (process as { resourcesPath: string }).resourcesPath
+      : null;
   const candidates = [
     ...(envDir ? [envDir] : []),
+    ...(resourcesDir ? [path.join(resourcesDir, "ai-runtime/src")] : []),
     path.resolve(__dirname, "../../../../../../services/ai-runtime/src"),
     path.resolve(__dirname, "../../../../../services/ai-runtime/src"),
     path.resolve(process.cwd(), "services/ai-runtime/src"),
     path.resolve(process.cwd(), "../../services/ai-runtime/src"),
   ];
-  if (typeof (process as any).resourcesPath === "string") {
-    candidates.push(
-      path.join((process as any).resourcesPath, "ai-runtime/src"),
-    );
-  }
 
   for (const dir of candidates) {
     try {
@@ -91,6 +91,10 @@ export async function resolvePythonRuntimeSpec(): Promise<PythonCommandSpec | nu
   }
 
   const runtimeRoot = path.dirname(runtimeSrcDir);
+  const bundledPythonBin =
+    process.platform === "win32"
+      ? path.join(runtimeRoot, "python/python.exe")
+      : path.join(runtimeRoot, "python/bin/python3");
   const venvBin =
     process.platform === "win32"
       ? path.join(runtimeRoot, ".venv/Scripts/python.exe")
@@ -102,6 +106,9 @@ export async function resolvePythonRuntimeSpec(): Promise<PythonCommandSpec | nu
       command: process.env["YCW_PYTHON_BIN"],
       prefixArgs: [],
     });
+  }
+  if (fs.existsSync(bundledPythonBin)) {
+    candidates.push({ command: bundledPythonBin, prefixArgs: [] });
   }
   if (fs.existsSync(venvBin)) {
     candidates.push({ command: venvBin, prefixArgs: [] });

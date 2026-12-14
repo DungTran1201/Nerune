@@ -240,7 +240,9 @@ const strategies: Array<{
             type="checkbox"
             class="ctx-switch-input"
           />
-          <span class="ctx-switch-track"><span class="ctx-switch-thumb" /></span>
+          <span class="ctx-switch-track"
+            ><span class="ctx-switch-thumb"
+          /></span>
         </span>
         <span>{{ draft.enabled ? "Enabled" : "Disabled (Raw Window)" }}</span>
       </label>
@@ -395,7 +397,9 @@ const strategies: Array<{
               class="ctx-switch-input"
               :disabled="isStructuredDisabled"
             />
-            <span class="ctx-switch-track"><span class="ctx-switch-thumb" /></span>
+            <span class="ctx-switch-track"
+              ><span class="ctx-switch-thumb"
+            /></span>
           </span>
           <span>
             Incremental Compression
@@ -418,7 +422,9 @@ const strategies: Array<{
                 class="ctx-switch-input"
                 :disabled="isStructuredDisabled"
               />
-              <span class="ctx-switch-track"><span class="ctx-switch-thumb" /></span>
+              <span class="ctx-switch-track"
+                ><span class="ctx-switch-thumb"
+              /></span>
             </span>
             <span>Goals</span>
           </label>
@@ -431,7 +437,9 @@ const strategies: Array<{
                 class="ctx-switch-input"
                 :disabled="isStructuredDisabled"
               />
-              <span class="ctx-switch-track"><span class="ctx-switch-thumb" /></span>
+              <span class="ctx-switch-track"
+                ><span class="ctx-switch-thumb"
+              /></span>
             </span>
             <span>Decisions</span>
           </label>
@@ -444,7 +452,9 @@ const strategies: Array<{
                 class="ctx-switch-input"
                 :disabled="isStructuredDisabled"
               />
-              <span class="ctx-switch-track"><span class="ctx-switch-thumb" /></span>
+              <span class="ctx-switch-track"
+                ><span class="ctx-switch-thumb"
+              /></span>
             </span>
             <span>Constraints</span>
           </label>
@@ -457,7 +467,9 @@ const strategies: Array<{
                 class="ctx-switch-input"
                 :disabled="isStructuredDisabled"
               />
-              <span class="ctx-switch-track"><span class="ctx-switch-thumb" /></span>
+              <span class="ctx-switch-track"
+                ><span class="ctx-switch-thumb"
+              /></span>
             </span>
             <span>Facts</span>
           </label>
@@ -656,7 +668,9 @@ const strategies: Array<{
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.16);
   border: 1px solid rgba(255, 255, 255, 0.2);
-  transition: background 0.18s ease, border-color 0.18s ease;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease;
   display: flex;
   align-items: center;
   padding: 2px;

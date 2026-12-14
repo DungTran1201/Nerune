@@ -1,205 +1,143 @@
-# YourCustomWaifu — Desktop-First Personal AI Companion
+<div align="center">
 
-A high-performance, type-safe personal AI companion desktop application powered by **Electron**, **Vue 3**, **Vite**, and **Three.js VRM**.
+<img src="assets/branding/nerune-banner.svg" alt="Nerune — Desktop-First Personal AI Companion & 3D VRM Stage" width="100%" />
 
-The application features **two decoupled desktop surfaces**:
-- **Workspace**: Text-focused conversation space, Agent personalization, Memory, Skills, Rules, Tools, AI Model Connections, Avatar Settings, and Account Security.
-- **Avatar Stage**: Independent, transparent, frameless desktop window rendering 3D VRM characters with Three.js subtle idle motions (breathing, swaying, blinking) and floating controls, remaining visible above standard desktop applications even after the Workspace is closed.
+<br />
 
-> **Architectural Notice — Desktop-Only Application**
-> This repository is exclusively structured as an installable Electron desktop application under `apps/desktop/`. Standalone website targets, browser web clients, and obsolete root directories (`frontend/`, `backend/`, `infra/`) have been completely removed.
+<img src="assets/branding/nerune-logo.png" alt="Nerune Exclusive Emblem" width="112" />
 
----
+<h1>Nerune</h1>
 
-## Architecture Overview
+<p><strong>A Desktop-First Personal AI Companion with an Independent Transparent 3D VRM Avatar Stage, SOLARIS Agent Galaxy, and Local-First Neural Memory.</strong></p>
 
-```mermaid
-graph TD
-    User[User Desktop] -->|Native Electron Shell| MainProcess[Electron Main Process: apps/desktop/electron/main]
-    MainProcess -->|IPC Preload Bridge| Workspace[Workspace Window: apps/desktop/src/workspace]
-    MainProcess -->|IPC Preload Bridge| Stage[Avatar Stage Window: apps/desktop/src/avatar-stage]
-    MainProcess -->|Embedded SQLite Engine| AuthService[Control Plane & Auth: apps/desktop/electron/server]
-    AuthService -->|NDJSON v1.0 stdin/stdout| PythonSidecar[Python AI Runtime: services/ai-runtime]
+<p>
+  <a href="https://github.com/DungTran1201/Nerune/releases/latest">
+    <img src="https://img.shields.io/badge/Release-v1.0.0-38BDF8?style=for-the-badge&logo=github&logoColor=white" alt="Release v1.0.0" />
+  </a>
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20(x64)-8B5CF6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10/11" />
+  <img src="https://img.shields.io/badge/Runtime-Zero%20Prerequisites-10B981?style=for-the-badge" alt="Zero Prerequisites" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-5EEAD4?style=for-the-badge" alt="MIT License" />
+  </a>
+</p>
 
-    subgraph "Desktop Application (apps/desktop)"
-        Workspace --> VueComponents[UI Components: src/components]
-        Workspace --> AppStore[State Stores: src/stores]
-        Stage --> ThreeVRM[Three.js & @pixiv/three-vrm]
-    end
+<p>
+  <a href="#-installation-no-coding-or-commands-required">Download &amp; Install</a> •
+  <a href="#-meet-nerune">Meet Nerune</a> •
+  <a href="#-key-capabilities">Capabilities</a> •
+  <a href="#%EF%B8%8F-desktop-controls--shortcuts">Shortcuts</a> •
+  <a href="#-security--privacy">Security</a>
+</p>
 
-    subgraph "Shared Packages (packages/)"
-        PlatformContracts[packages/platform-contracts]
-        SharedConstants[packages/shared]
-        Workspace -.-> PlatformContracts
-        MainProcess -.-> PlatformContracts
-        Workspace -.-> SharedConstants
-        MainProcess -.-> SharedConstants
-    end
-```
+</div>
 
 ---
 
-## Workspace Layout
+## ✨ Meet Nerune
 
-```text
-YourCustomWaifu/
-├── .agents/                    # Agent governance library (roles, rules, skills, workflows)
-├── .github/workflows/          # CI quality gates (lint, typecheck, test, build)
-├── .gitignore                  # Environment, cache, and artifact exclusions
-├── .npmrc                      # Strict pnpm workspace configuration
-├── .node-version               # Pinned Node.js runtime (v22 / v24)
-├── AGENTS.md                   # Operation Dev operating contract
-├── PACK-MANIFEST.json          # Agent pack validation manifest
-├── README.md                   # Project overview and operational guide
-├── CHANGELOG.md                # Version history and reset notes
-├── LICENSE                     # MIT License
-├── docs/                       # Domain technical documentation & ADRs
-├── diagrams/                   # Mermaid (.md) architecture diagrams & catalog.yaml
-├── package.json                # Root workspace scripts and testing harness
-├── pnpm-workspace.yaml         # Monorepo declarations (apps/*, packages/*)
-├── tsconfig.base.json          # Root TypeScript strict compiler settings
-├── vitest.config.ts            # Root Vitest test configuration
-├── apps/
-│   └── desktop/                # Canonical Desktop Application
-│       ├── package.json        # Desktop Electron package manifest
-│       ├── electron/           # Main process, preload bridge, and TypeScript control plane
-│       │   ├── main/           # Window lifecycles, bounds safety, hardening
-│       │   ├── preload/        # contextBridge safe desktopAPI exposure
-│       │   ├── ipc/            # Typed IPC channels and interfaces
-│       │   └── server/         # Embedded SQLite, Auth, AI Gateway & ToolExecutor
-│       ├── src/                # Vue 3 Renderer Application
-│       │   ├── workspace/      # Shell App.vue, main.ts, and companion views
-│       │   ├── avatar-stage/   # stage-main.ts Three.js VRM renderer
-│       │   ├── components/     # NavigationBar, ShellLayout, StatusBadge, StateView
-│       │   ├── stores/         # Pinia / reactive state stores and platform bridge
-│       │   ├── assets/         # Dark graphite tokens (tokens.css) & reset (base.css)
-│       │   ├── index.html      # Workspace window HTML entry point
-│       │   └── stage.html      # Transparent Avatar Stage HTML entry point
-│       ├── server/             # Re-exported local identity & control plane server
-│       ├── resources/          # Windows packaging specifications and installer assets
-│       └── tests/              # TypeScript unit, lifecycle, security, UI, and smoke suites
-├── services/
-│   └── ai-runtime/             # Independent asyncio Python AI Sidecar (NDJSON v1.0)
-│       ├── src/ycw_runtime/    # Providers, AgentRunner, MemoryRetriever, TaskScheduler
-│       └── tests/              # Python pytest unit & protocol integration suites
-├── packages/                   # Shared Type Contracts and Constants
-│   ├── platform-contracts/     # Pure TypeScript interfaces (DesktopAPI, StageStatus, IPC)
-│   └── shared/                 # Application metadata, default settings, and helpers
-└── schemas/                    # JSON Schema specifications (Desktop, Backend, AI Runtime)
-```
+**Nerune** (YourCustomWaifu) reimagines your personal AI assistant as a true native desktop companion rather than a disposable browser tab. Built on **Electron**, **Vue 3**, **Three.js (`@pixiv/three-vrm`)**, **Node.js `node:sqlite`**, and a bundled **Python 3.12 asyncio AI Sidecar**, Nerune runs privately on your PC with two decoupled native windows:
+
+- **Workspace Window** — A calm, text-focused command center for conversations, agent personalization, SOLARIS 3D tool constellations, memory management, local/cloud model configuration, and encrypted account security.
+- **Avatar Stage Window** — A separate frameless, transparent, always-on-top 3D VRM window that renders your companion with natural procedural breathing, periodic blinking, cursor gaze-tracking, and floating hover controls—remaining alive on your desktop even after you close the Workspace.
 
 ---
 
-## Technology Stack
+## 📦 Installation (No Coding or Commands Required)
 
-- **Desktop Shell**: [Electron 34+](https://www.electronjs.org/) (Context Isolation, Sandboxed, strict CSP, nodeIntegration disabled)
-- **Framework**: [Vue 3](https://vuejs.org/) (Composition API, `<script setup lang="ts">`)
-- **Language**: [TypeScript 5.7+](https://www.typescriptlang.org/) (strict mode enforced across all packages)
-- **Bundler & Dev Server**: [Vite 6+](https://vite.dev/)
-- **3D Avatar Rendering**: [Three.js](https://threejs.org/) + [@pixiv/three-vrm](https://github.com/pixiv/three-vrm)
-- **Local Identity & Auth**: Node.js `node:sqlite` (DatabaseSync, WAL mode, PBKDF2 hashing, `safeStorage` session encryption)
-- **Monorepo & Package Management**: [pnpm](https://pnpm.io/) workspaces
-- **Testing**: [Vitest 4+](https://vitest.dev/) with JSDOM
-- **Code Quality**: [Prettier](https://prettier.io/)
+You **do not** need to install Node.js, Python, Git, pnpm, or type a single terminal command. Everything required to run Nerune—including the Electron desktop shell, local SQLite engine, standalone Python 3.12 AI Sidecar (`ycw-ai-runtime`), GGUF inference engine, and default 3D VRM avatar—is pre-packaged automatically.
 
----
+### Option A — Windows Installer (Recommended)
 
-## Desktop Architecture: Two Independent Windows
+1. Open the **[Latest GitHub Release (v1.0.0)](https://github.com/DungTran1201/Nerune/releases/latest)**.
+2. Under **Assets**, download **`Nerune-Setup-1.0.0.exe`**.
+3. Double-click **`Nerune-Setup-1.0.0.exe`** and follow the setup wizard.
+   - Automatically installs the application, embedded AI runtime, and default 3D VRM model.
+   - Creates Desktop and Start Menu shortcuts and launches Nerune when finished.
 
-YourCustomWaifu operates via two decoupled native desktop windows in Electron:
+### Option B — Zero-Install Portable Edition
 
-```mermaid
-graph TD
-    MainProcess[Electron Main Process / Lifecycle Manager] -->|Tray & Global Shortcuts| User[User OS Interaction]
-    MainProcess -->|Independent Window 1| WorkspaceWindow[Workspace Window: Chat, Config, Settings]
-    MainProcess -->|Independent Window 2| StageWindow[Avatar Stage: Frameless, Transparent, VRM 3D]
+1. Download **`Nerune-1.0.0-Portable.exe`** from **[Releases](https://github.com/DungTran1201/Nerune/releases/latest)**.
+2. Double-click to launch immediately from any folder or USB drive—no installation wizard required.
 
-    subgraph "Workspace Window Context"
-        WorkspaceWindow --> VueUI[Vue 3 Application Shell]
-        VueUI --> ChatView[Chatspace: Text-Focused Companion]
-        VueUI --> AgentsView[Agent Personalization & Prompts]
-        VueUI --> SkillsView[Modular Skills Library]
-        VueUI --> RulesView[Operational Constraints & Scopes]
-        VueUI --> ToolsView[Permission-Isolated Tools]
-        VueUI --> ConnectionsView[AI Model Key Vault]
-        VueUI --> MemoryView[Local Memory & Privacy]
-        VueUI --> AvatarSettingsView[VRM Loader & Stage Config]
-    end
-
-    subgraph "Avatar Stage Context"
-        StageWindow --> ThreeWebGL[Three.js WebGL Transparent Canvas]
-        ThreeWebGL --> VRMLoader[@pixiv/three-vrm Loader Plugin]
-        ThreeWebGL --> IdleEngine[Procedural Breathing & Blink Motion]
-        StageWindow --> FloatingToolbar[Hover Floating Controls & Drag Handle]
-    end
-
-    MainProcess -->|Typed IPC Events| WorkspaceWindow
-    MainProcess -->|Typed IPC Events| StageWindow
-```
-
-### 1. Workspace
-- Main desktop hub for user interaction, personality editing, and account security.
-- Text-focused conversation area: strictly free of anime illustrations or avatar banners.
-- Independent lifecycle: closing or minimizing Workspace **does not terminate** Avatar Stage or reset companion runtime state.
-
-### 2. Avatar Stage
-- Dedicated frameless, transparent window rendering user-selected `.vrm` avatars with Three.js.
-- Always-on-top mode: remains visible above standard desktop applications (e.g. Chrome, VS Code).
-- Click-through mode: forward mouse events to underlying windows, toggled via `Ctrl+Shift+M` or System Tray.
-- Minimal floating toolbar: Drag handle, avatar scale adjust, pause/resume animation, open Workspace, hide Stage.
-- Idle animation: subtle procedural breathing, head sway, and natural periodic eye blinking.
-
-### 3. System Tray & Global Shortcuts
-- **System Tray Menu**: Open Workspace, Show / Hide Avatar Stage, Pause / Resume Motion, Avatar Settings, Application Settings, Quit Application.
-- **`Ctrl+Shift+A`** (`CommandOrControl+Shift+A`): Toggle Avatar Stage visibility globally.
-- **`Ctrl+Shift+M`** (`CommandOrControl+Shift+M`): Toggle Stage click-through mode globally.
+> **First Launch Tip:** Create a local account (encrypted offline via Windows DPAPI) or launch straight into your companion workspace, open **Connections** to connect a cloud provider (Gemini, OpenAI, Anthropic) or download an offline **Qwen3** model, and toggle the **Avatar Stage** (`Ctrl+Shift+A`) to bring your 3D VRM companion onto your desktop.
 
 ---
 
-## Getting Started
+## 🚀 Key Capabilities
 
-```bash
-# 1. Install all monorepo dependencies
+| Pillar | What It Delivers |
+| :--- | :--- |
+| **🪟 Decoupled Workspace & 3D Stage** | Closing or minimizing the Workspace never interrupts the Avatar Stage or background AI runtime. Supports custom `.vrm` imports, orientation calibration, scale presets, and click-through desktop overlay mode. |
+| **🌌 SOLARIS Agent Galaxy** | Interactive 3D orbital workbench (`Three.js`) to create specialized agents, bind modular **Skills**, enforce operational **Rules**, and grant fine-grained directory/system permissions to **Tools**. |
+| **🧠 Autonomous Neural Memory Graph** | Local SQLite WAL knowledge graph (`Neuron` & `Synapse` nodes) combining lexical search, 128-d vector similarity, and cycle-safe 2-hop graph expansion inside a prompt-injection-sanitized `MemoryCapsule`. |
+| **⚡ Adaptive Context & Compression (ACCE)** | Deterministic-first intent routing, dynamic skill/tool schema loading, prompt-cache analytics, and automatic context compression so conversations stay fast and token-efficient. |
+| **🤖 Local Offline & Cloud Models** | Run offline **GGUF** (`llama-cpp-python`) and **`.safetensors`** weights with built-in hardware evaluation and HuggingFace downloading, or connect **Google Gemini**, **OpenAI**, and **Anthropic**. |
+| **👁️ Screen & Vision Understanding** | Optional multimodal and ONNX vision analysis pipelines under strict OS sandbox and consent boundaries. |
+
+---
+
+## ⌨️ Desktop Controls & Shortcuts
+
+| Control | Action |
+| :--- | :--- |
+| **`Ctrl + Shift + A`** | Toggle **Avatar Stage** visibility globally from any application |
+| **`Ctrl + Shift + M`** | Toggle **Click-Through Overlay Mode** (mouse events pass straight to windows underneath) |
+| **System Tray Icon** | Open Workspace, Show/Hide Stage, Pause/Resume Animation, Avatar Settings, or Quit App |
+| **Stage Floating Kebab Menu** | Drag position, switch scale presets, toggle gaze/blink, hide Stage, or jump back to Workspace |
+
+---
+
+## 🔒 Security & Privacy
+
+Nerune is engineered as a **local-first, security-hardened Electron desktop application**:
+
+- **OS-Backed Key Vault**: API keys and the AES-256 master key are encrypted using Windows DPAPI (`safeStorage`) and never stored in plaintext.
+- **Sandboxed Renderers**: `contextIsolation = true`, `nodeIntegration = false`, `sandbox = true`, `webSecurity = true`, and strict Content Security Policy (CSP) headers.
+- **Typed IPC Boundary**: Renderer windows communicate strictly through allowlisted `window.desktopAPI` channels with sender-frame validation.
+- **Permission-Gated Tools**: Filesystem and execution tools require explicit user directory grants and confirmation before execution.
+- **Local Data Ownership**: Conversations, neural memory graphs, and preferences live locally in `%APPDATA%\Nerune\data\vrm.db`.
+
+---
+
+## 🛠️ Building from Source (For Developers)
+
+<details>
+<summary>Expand developer setup, test suites, and Windows packaging commands</summary>
+
+### Prerequisites (Source Build Only)
+- **Node.js** `>= 22.0.0` (built-in `node:sqlite`)
+- **pnpm** `12.x`
+- **Python** `3.12` (with `uv` for building the standalone runtime bundle)
+
+### Quick Setup & Development
+
+```powershell
+# Automated Windows dev environment setup (Node, pnpm, Python .venv, build, sample VRM)
+setup.bat
+
+# Or manually via pnpm:
 pnpm install
-
-# 2. Run the Electron Desktop application (Workspace + Avatar Stage + Embedded Auth)
 pnpm dev
+```
 
-# 3. Run TypeScript strict typecheck across all modules
-pnpm typecheck
+### Verification & Packaging
 
-# 4. Run lint code style check
+```powershell
 pnpm lint
-
-# 5. Run automated TypeScript & Python test suites
+pnpm typecheck
 pnpm test
 py -3.12 -m pytest services/ai-runtime/tests -v
+pnpm test:smoke
 
-# 6. Build production desktop bundles
-pnpm build
+# Build standalone Python AI runtime + Windows NSIS & Portable installers
+powershell -ExecutionPolicy Bypass -File scripts/build-standalone-python.ps1
+pnpm package
 ```
 
-## Documentation & Diagrams
-
-- [Documentation Index](docs/README.md) — Architecture, Product, Security, AI Runtime, and Operations guides
-- [Diagram Catalog](diagrams/README.md) — IDE-previewable Mermaid `.md` architecture diagrams & `diagrams/catalog.yaml`
-- [Agent Operating Contract](AGENTS.md) & [Agent Pack](.agents/README.md)
+</details>
 
 ---
 
-## Electron Security Invariants
+## 📄 License
 
-In compliance with the [Official Electron Security Checklist](https://www.electronjs.org/docs/latest/tutorial/security/):
-
-1. **`contextIsolation = true`**: Preload scripts execute in a separate context from the web page.
-2. **`nodeIntegration = false`**: Node.js APIs are completely inaccessible in the renderer.
-3. **`sandbox = true`**: Renderer processes run inside an OS sandbox.
-4. **`webSecurity = true`**: Standard same-origin policy is strictly enforced.
-5. **Typed IPC Bridge**: Only strongly typed channels (`stage:*`, `workspace:*`, `app:*`, `auth:*`) are exposed through `window.desktopAPI`.
-6. **Navigation Guard**: External URLs are intercepted and opened exclusively via `shell.openExternal`.
-
----
-
-## License
-
-This project is licensed under the [MIT License](LICENSE).
+Licensed under the [MIT License](LICENSE).

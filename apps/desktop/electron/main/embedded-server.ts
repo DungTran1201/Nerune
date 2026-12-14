@@ -45,7 +45,10 @@ export async function startEmbeddedAuthServer(options?: {
     await initMasterKey(app.getPath("userData")).catch((err) => {
       console.warn("[Crypto] Master key init:", err.message);
     });
-    const db = getDatabase();
+    const packagedDbPath = app.isPackaged
+      ? path.join(app.getPath("userData"), "data", "vrm.db")
+      : undefined;
+    const db = getDatabase(packagedDbPath);
     embeddedDatabaseClose = closeDatabase;
     const desktopCorsOrigins = [
       "http://localhost:5173",

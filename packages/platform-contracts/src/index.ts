@@ -595,10 +595,7 @@ export interface ModelManagerPreferences {
 }
 
 export type LocalModelId =
-  | "qwen3-0.6b"
-  | "qwen3-0.6b-base"
-  | "qwen3-1.7b"
-  | "qwen3-4b-instruct-2507";
+  "qwen3-0.6b" | "qwen3-0.6b-base" | "qwen3-1.7b" | "qwen3-4b-instruct-2507";
 
 export type LocalModelStatus =
   | "not_downloaded"

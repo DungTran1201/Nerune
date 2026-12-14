@@ -1,6 +1,6 @@
 {
   "name": "@vrm/desktop",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "description": "YourCustomWaifu — Desktop-first personal AI companion powered by Electron",
   "main": "./dist-electron/main/index.js",
   "type": "module",
@@ -20,7 +20,8 @@
     "test:guest": "node ./node_modules/electron/cli.js scripts/guest-smoke.cjs",
     "test:stage": "node ./node_modules/electron/cli.js scripts/visual-verify-stage.cjs",
     "test:blink": "node ./node_modules/electron/cli.js scripts/visual-verify-blink.cjs",
-    "package": "electron-builder --win"
+    "package": "pnpm build && node ./scripts/stage-package.mjs && electron-builder --win",
+    "package:dir": "pnpm build && node ./scripts/stage-package.mjs && electron-builder --win --dir"
   },
   "dependencies": {
     "@pixiv/three-vrm": "^3.5.5",
@@ -43,22 +44,59 @@
     "vue-tsc": "^2.2.0"
   },
   "build": {
-    "appId": "com.yourcustomwaifu.desktop",
-    "productName": "YourCustomWaifu",
+    "appId": "com.nerune.desktop",
+    "productName": "Nerune",
     "directories": {
+      "app": "build-resources/app-stage",
       "output": "release"
     },
+    "asar": true,
     "extraResources": [
       {
         "from": "assets/sample-vrm/AvatarSample_B.vrm",
         "to": "sample-vrm/AvatarSample_B.vrm"
+      },
+      {
+        "from": "resources/windows/icon.png",
+        "to": "windows/icon.png"
+      },
+      {
+        "from": "build-resources/ai-runtime",
+        "to": "ai-runtime"
       }
     ],
     "win": {
+      "icon": "resources/windows/icon.ico",
       "target": [
-        "portable",
-        "nsis"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "installerIcon": "resources/windows/icon.ico",
+      "uninstallerIcon": "resources/windows/icon.ico",
+      "installerHeaderIcon": "resources/windows/icon.ico",
+      "shortcutName": "Nerune",
+      "artifactName": "Nerune-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Nerune-${version}-Portable.${ext}"
     }
   }
 }

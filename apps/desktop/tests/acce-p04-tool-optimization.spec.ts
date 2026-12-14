@@ -53,7 +53,10 @@ describe("ACCE P04: Tool Execution Optimization (SingleFlight, Cache, Idempotenc
       enabled: true,
       status: "ready",
     });
-    repo.bindToolToAgent(userId, agentId, { toolId: readTool.id, enabled: true });
+    repo.bindToolToAgent(userId, agentId, {
+      toolId: readTool.id,
+      enabled: true,
+    });
     toolExecutor.registerHandler(
       "read_large_dataset",
       {
@@ -93,7 +96,10 @@ describe("ACCE P04: Tool Execution Optimization (SingleFlight, Cache, Idempotenc
       enabled: true,
       status: "ready",
     });
-    repo.bindToolToAgent(userId, agentId, { toolId: writeTool.id, enabled: true });
+    repo.bindToolToAgent(userId, agentId, {
+      toolId: writeTool.id,
+      enabled: true,
+    });
     toolExecutor.registerHandler(
       "mutate_setting",
       {
@@ -199,7 +205,9 @@ describe("ACCE P04: Tool Execution Optimization (SingleFlight, Cache, Idempotenc
     expect(projected.hasMore).toBe(true);
     expect(typeof projected.fullRefId).toBe("string");
 
-    const rawFull = toolExecutor.optimizer.getFullResultByRef(projected.fullRefId) as unknown[];
+    const rawFull = toolExecutor.optimizer.getFullResultByRef(
+      projected.fullRefId,
+    ) as unknown[];
     expect(Array.isArray(rawFull)).toBe(true);
     expect(rawFull).toHaveLength(500);
   });

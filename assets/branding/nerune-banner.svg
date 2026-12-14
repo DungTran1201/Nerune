@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="Nerune — Desktop-First Personal AI Companion">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070B14"/>
+      <stop offset="50%" stop-color="#0D1426"/>
+      <stop offset="100%" stop-color="#131029"/>
+    </linearGradient>
+    <radialGradient id="glowCyan" cx="22%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowViolet" cx="80%" cy="45%" r="45%">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="48%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#A855F7"/>
+    </linearGradient>
+    <linearGradient id="cardGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E293B" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#94A3B8" stop-opacity="0.65"/>
+      <stop offset="50%" stop-color="#334155" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0.5"/>
+    </linearGradient>
+    <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1200" height="320" rx="24" fill="url(#bg)"/>
+  <rect width="1200" height="320" rx="24" fill="url(#glowCyan)"/>
+  <rect width="1200" height="320" rx="24" fill="url(#glowViolet)"/>
+  <rect x="1" y="1" width="1198" height="318" rx="23" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="1.5"/>
+
+  <!-- Subtle Starfield -->
+  <g fill="#E2E8F0" opacity="0.45">
+    <circle cx="90" cy="56" r="1.4"/>
+    <circle cx="340" cy="48" r="1.1"/>
+    <circle cx="520" cy="72" r="1.2"/>
+    <circle cx="880" cy="54" r="1.5"/>
+    <circle cx="1090" cy="82" r="1.3"/>
+    <circle cx="1125" cy="240" r="1.2"/>
+    <circle cx="980" cy="272" r="1.5"/>
+    <circle cx="410" cy="276" r="1.1"/>
+    <circle cx="72" cy="258" r="1.3"/>
+  </g>
+  <g stroke="#38BDF8" stroke-opacity="0.12" stroke-width="1">
+    <line x1="880" y1="54" x2="1090" y2="82"/>
+    <line x1="1090" y1="82" x2="1125" y2="240"/>
+    <line x1="980" y1="272" x2="1125" y2="240"/>
+  </g>
+
+  <!-- Glassmorphic Emblem -->
+  <g transform="translate(88, 62)">
+    <rect x="0" y="0" width="196" height="196" rx="44" fill="url(#cardGrad)" stroke="url(#rimGrad)" stroke-width="2.2"/>
+    <g filter="url(#softGlow)">
+      <!-- Crescent -->
+      <path d="M108 42 A56 56 0 1 0 144 136 A46 46 0 1 1 108 42 Z" fill="url(#accentGrad)" opacity="0.92"/>
+      <!-- Orbital Ring -->
+      <ellipse cx="99" cy="100" rx="68" ry="26" transform="rotate(-36 99 100)" fill="none" stroke="url(#accentGrad)" stroke-width="4.2" stroke-linecap="round"/>
+      <!-- Center Four-Point Stars -->
+      <path d="M98 71 Q101 92 122 95 Q101 98 98 119 Q95 98 74 95 Q95 92 98 71 Z" fill="url(#accentGrad)"/>
+      <path d="M124 58 Q125.5 68 135 69.5 Q125.5 71 124 81 Q122.5 71 113 69.5 Q122.5 68 124 58 Z" fill="#C4B5FD"/>
+      <circle cx="131" cy="54" r="3.4" fill="#5EEAD4"/>
+      <circle cx="66" cy="138" r="2.6" fill="#38BDF8"/>
+    </g>
+  </g>
+
+  <!-- Wordmark & Tagline -->
+  <g transform="translate(328, 128)">
+    <text x="0" y="0" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="72" font-weight="800" letter-spacing="4" fill="#F8FAFC">NERUNE</text>
+    <rect x="2" y="18" width="112" height="4" rx="2" fill="url(#accentGrad)"/>
+    <text x="2" y="54" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="22" font-weight="500" fill="#CBD5E1">Desktop-First Personal AI Companion &amp; 3D VRM Stage</text>
+    <!-- Feature Pills -->
+    <g transform="translate(0, 82)" font-family="Inter, 'Segoe UI', system-ui, sans-serif" font-size="13.5" font-weight="600">
+      <rect x="0" y="0" width="154" height="32" rx="16" fill="rgba(56,189,248,0.14)" stroke="rgba(56,189,248,0.4)"/>
+      <text x="77" y="21" text-anchor="middle" fill="#7DD3FC">3D VRM Avatar Stage</text>
+
+      <rect x="168" y="0" width="166" height="32" rx="16" fill="rgba(168,85,247,0.14)" stroke="rgba(168,85,247,0.4)"/>
+      <text x="251" y="21" text-anchor="middle" fill="#D8B4FE">SOLARIS Agent Galaxy</text>
+
+      <rect x="348" y="0" width="162" height="32" rx="16" fill="rgba(94,234,212,0.14)" stroke="rgba(94,234,212,0.4)"/>
+      <text x="429" y="21" text-anchor="middle" fill="#99F6E4">Neural Memory Graph</text>
+
+      <rect x="524" y="0" width="160" height="32" rx="16" fill="rgba(248,250,252,0.08)" stroke="rgba(248,250,252,0.22)"/>
+      <text x="604" y="21" text-anchor="middle" fill="#E2E8F0">Local &amp; Cloud Models</text>
+    </g>
+  </g>
+</svg>

@@ -3471,13 +3471,10 @@ export function useAppStore() {
   ): Promise<HuggingFaceLookupResult | null> {
     state.modelManagerError = null;
     try {
-      const res = (await apiRequest(
-        "/api/v1/models/local/huggingface/lookup",
-        {
-          method: "POST",
-          body: JSON.stringify({ repoId }),
-        },
-      )) as HuggingFaceLookupResult;
+      const res = (await apiRequest("/api/v1/models/local/huggingface/lookup", {
+        method: "POST",
+        body: JSON.stringify({ repoId }),
+      })) as HuggingFaceLookupResult;
       return res;
     } catch (err: any) {
       state.modelManagerError =

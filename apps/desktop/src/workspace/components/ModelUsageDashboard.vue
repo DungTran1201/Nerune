@@ -352,7 +352,6 @@ function statusLabel(status: string): string {
     class="usage-dashboard"
     aria-label="Real-Time Model Usage Analytics"
   >
-
     <!-- Dashboard Header & Controls -->
     <div class="dash-toolbar">
       <div class="dash-title-group">

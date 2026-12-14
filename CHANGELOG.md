@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.0] - 2026-12-14
+
+### Added — Nerune v1.0.0 Public Desktop Release & Self-Contained Runtime
+- **Zero-Prerequisite Windows Installer & Portable Bundle**:
+  - Packaged Electron desktop application (`Nerune-Setup-1.0.0.exe` NSIS installer & `Nerune-1.0.0-Portable.exe`) with embedded Node.js runtime, bundled standalone Python 3.12 AI Sidecar (`resources/ai-runtime`), and pre-bundled `AvatarSample_B.vrm` 3D avatar.
+  - Relocated packaged SQLite database storage (`vrm.db`) to writable OS `userData` directory and added packaged resource resolution for bundled assets and icons.
+- **SOLARIS Agent Galaxy, Adaptive Context & Compression Engine (ACCE) & Local Models**:
+  - Multi-agent 3D SOLARIS galaxy workbench with tool authorization bridge and plugin skill linking.
+  - Adaptive Context & Compression Engine (ACCE P00–P07) with deterministic-first intent routing, dynamic skill/tool loading, prompt caching analytics, and token budget management.
+  - Local offline GGUF (`llama-cpp-python`) and `.safetensors` model management with HuggingFace downloader and hardware evaluation.
+- **Exclusive Nerune Branding & Dual-Repository Sync**:
+  - Added exclusive Nerune app emblem, vector banner, multi-resolution Windows `.ico` / `.png` icons, and updated `README.md`.
+  - Configured dual public/private repository governance and bidirectional sync tooling.
+
 ## [0.5.0] - 2026-11-29
 
 ### Added — Neural Memory Graph, Hybrid Retrieval, Sandboxed MemoryCapsule & Engineering Governance
