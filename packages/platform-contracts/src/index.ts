@@ -662,11 +662,16 @@ export interface HardwareEvaluationReport {
   modelEligibility: Record<string, LocalModelEligibility>;
 }
 
+export type LocalModelWeightFormat = "gguf" | "safetensors";
+
 export interface HuggingFaceGgufFile {
   filename: string;
   sizeBytes: number | null;
   quantization: string;
+  format?: LocalModelWeightFormat;
 }
+
+export type HuggingFaceModelFile = HuggingFaceGgufFile;
 
 export interface HuggingFaceLookupResult {
   repoId: string;
@@ -680,6 +685,7 @@ export interface LocalModelItem {
   family: "qwen3" | "huggingface" | string;
   parameterSize: "0.6B" | "1.7B" | "4B" | string;
   quantization: string;
+  weightFormat?: LocalModelWeightFormat;
   fileName: string;
   downloadUrl: string;
   source?: "builtin" | "huggingface";

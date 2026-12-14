@@ -529,7 +529,7 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
     expect(viewWrapper.find("#context-management-panel").exists()).toBe(true);
   });
 
-  it("supports HuggingFace GGUF lookup, validation, registration, and deletion", async () => {
+  it("supports HuggingFace GGUF and Safetensors lookup, validation, registration, and deletion", async () => {
     const modelsDir = await fsp.mkdtemp(path.join(os.tmpdir(), "nerune-hf-"));
     const db = new DatabaseSync(":memory:");
     initSchema(db);
@@ -538,13 +538,22 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
       makeProbe(),
     );
     const ggufPayload = new TextEncoder().encode("GGUF-FAKE-BINARY");
+    const safetensorsPayload = new TextEncoder().encode("SAFETENSORS-FAKE");
     const mockFetcher = async (url: string) => {
+      if (url.includes("/api/models/org/empty-repo")) {
+        return new Response(
+          JSON.stringify({
+            siblings: [{ rfilename: "README.md", size: 1200 }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
       if (url.includes("/api/models/Qwen/Qwen3.5-0.8B-Base")) {
         return new Response(
           JSON.stringify({
             siblings: [
               { rfilename: "README.md", size: 1200 },
-              { rfilename: "model.safetensors", size: 800_000_000 },
+              { rfilename: "model.safetensors", size: safetensorsPayload.byteLength },
             ],
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
@@ -571,6 +580,12 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
           headers: { "Content-Length": String(ggufPayload.byteLength) },
         });
       }
+      if (url.includes("/resolve/main/model.safetensors")) {
+        return new Response(safetensorsPayload, {
+          status: 200,
+          headers: { "Content-Length": String(safetensorsPayload.byteLength) },
+        });
+      }
       return new Response("Not Found", { status: 404 });
     };
 
@@ -586,11 +601,39 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
     });
 
     await expect(
-      manager.lookupHuggingFaceRepo("Qwen/Qwen3.5-0.8B-Base"),
+      manager.lookupHuggingFaceRepo("org/empty-repo"),
     ).rejects.toMatchObject({
       httpStatus: 404,
-      code: "no_gguf_files_found",
+      code: "no_model_files_found",
     });
+
+    const stLookup = await manager.lookupHuggingFaceRepo("Qwen/Qwen3.5-0.8B-Base");
+    expect(stLookup.files).toEqual([
+      {
+        filename: "model.safetensors",
+        sizeBytes: safetensorsPayload.byteLength,
+        quantization: "SAFETENSORS",
+        format: "safetensors",
+      },
+    ]);
+
+    const stItem = await manager.registerAndDownloadHuggingFaceModel({
+      repoId: stLookup.repoId,
+      filename: "model.safetensors",
+      sizeBytes: safetensorsPayload.byteLength,
+    });
+    expect(stItem.weightFormat).toBe("safetensors");
+    for (let i = 0; i < 20; i++) {
+      const { models } = await manager.listModels();
+      if (models.find((m) => m.id === stItem.id)?.status === "ready") break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    const stReady = (await manager.listModels()).models.find(
+      (m) => m.id === stItem.id,
+    );
+    expect(stReady?.status).toBe("ready");
+    expect(stReady?.weightFormat).toBe("safetensors");
+    await manager.deleteModel(stItem.id);
 
     const lookup = await manager.lookupHuggingFaceRepo(
       "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF",
@@ -601,6 +644,7 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
         filename: "Qwen3-0.6B-Q4_K_M.gguf",
         sizeBytes: ggufPayload.byteLength,
         quantization: "Q4_K_M",
+        format: "gguf",
       },
     ]);
 

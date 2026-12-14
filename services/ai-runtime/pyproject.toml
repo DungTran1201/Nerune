@@ -39,6 +39,11 @@ local = [
   # on CPUs without AVX-512 (e.g., Intel 12th Gen); 0.3.35-0.3.36 run cleanly on AVX2.
   "llama-cpp-python>=0.3.35,<=0.3.36",
 ]
+safetensors = [
+  "safetensors>=0.4.0",
+  "transformers>=4.45.0",
+  "torch>=2.3.0",
+]
 perf = [
   "orjson>=3.10.0",
   "psutil>=6.0.0",
