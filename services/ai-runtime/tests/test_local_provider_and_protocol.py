@@ -599,5 +599,135 @@ async def test_local_provider_retries_llama_context_failure_and_reports_clear_er
     assert "insufficient RAM/VRAM or context length 4096 too large" in exc_info.value.message
 
 
+@pytest.mark.anyio
+async def test_local_provider_validates_safetensors_and_unsupported_extensions(
+    tmp_path: Path,
+) -> None:
+    adapter = LocalProviderAdapter()
+    async with httpx.AsyncClient() as client:
+        bad_ext = tmp_path / "weights.bin"
+        bad_ext.write_bytes(b"12345678")
+        with pytest.raises(ProviderError) as ext_exc:
+            await adapter.generate_chat(
+                client,
+                "",
+                ProviderChatRequest(
+                    model="custom-bin",
+                    messages=[],
+                    model_path=str(bad_ext),
+                ),
+            )
+        assert ext_exc.value.code == "invalid_local_model"
+
+        corrupt_st = tmp_path / "corrupt.safetensors"
+        corrupt_st.write_bytes(b"NOT_SAFETENSORS")
+        with pytest.raises(ProviderError) as st_exc:
+            await adapter.generate_chat(
+                client,
+                "",
+                ProviderChatRequest(
+                    model="custom-st",
+                    messages=[],
+                    model_path=str(corrupt_st),
+                ),
+            )
+        assert st_exc.value.code == "invalid_local_model"
+
+
+@pytest.mark.anyio
+async def test_local_provider_loads_and_streams_safetensors_with_mocked_transformers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import struct
+
+    header_bytes = json.dumps({"__metadata__": {"format": "pt"}}).encode("utf-8")
+    st_file = tmp_path / "model.safetensors"
+    st_file.write_bytes(struct.pack("<Q", len(header_bytes)) + header_bytes)
+
+    class FakeTensor:
+        def __init__(self, shape: tuple[int, ...]) -> None:
+            self.shape = shape
+
+    class FakeInputs(dict):
+        def to(self, _device):
+            return self
+
+    class FakeTokenizer:
+        @classmethod
+        def from_pretrained(cls, _model_dir, **_kwargs):
+            return cls()
+
+        def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True):
+            return "\n".join(str(m.get("content") or "") for m in messages)
+
+        def __call__(self, _text, **_kwargs):
+            return FakeInputs({"input_ids": FakeTensor((1, 4))})
+
+        def decode(self, ids, skip_special_tokens=True):
+            return f"Safetensors reply ({len(ids)} tokens)"
+
+    class FakeModel:
+        device = "cpu"
+
+        @classmethod
+        def from_pretrained(cls, _model_dir, **kwargs):
+            assert kwargs.get("use_safetensors") is True
+            assert kwargs.get("local_files_only") is True
+            return cls()
+
+        def generate(self, **_kwargs):
+            return [[10, 11, 12, 13, 14, 15]]
+
+    class _NoGrad:
+        def __enter__(self):
+            return None
+
+        def __exit__(self, *_args):
+            return False
+
+    fake_torch = SimpleNamespace(
+        cuda=SimpleNamespace(is_available=lambda: False),
+        no_grad=lambda: _NoGrad(),
+    )
+    fake_transformers = SimpleNamespace(
+        AutoTokenizer=FakeTokenizer,
+        AutoModelForCausalLM=FakeModel,
+    )
+    monkeypatch.setitem(sys.modules, "safetensors", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "transformers", fake_transformers)
+
+    adapter = LocalProviderAdapter()
+    deltas: list[str] = []
+
+    async def _on_delta(text: str | None, _usage) -> None:
+        if text:
+            deltas.append(text)
+
+    async with httpx.AsyncClient() as client:
+        res = await adapter.stream_chat(
+            client,
+            "",
+            ProviderChatRequest(
+                model="qwen3-0.6b-st",
+                messages=[],
+                system_prompt="Be concise",
+                model_path=str(st_file),
+                context_length=2048,
+            ),
+            _on_delta,
+        )
+
+    assert res.content == "Safetensors reply (2 tokens)"
+    assert deltas == ["Safetensors reply (2 tokens)"]
+    assert res.usage is not None
+    assert res.usage.promptTokens == 4
+    assert res.usage.completionTokens == 2
+    assert res.usage.totalTokens == 6
+    assert len(adapter.get_loaded_models_info()) == 1
+    assert adapter.unload_all() == 1
+
+
+
 
 

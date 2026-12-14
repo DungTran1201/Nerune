@@ -5,6 +5,7 @@ import gc
 import json
 import os
 from pathlib import Path
+import struct
 import threading
 import time
 from typing import Any
@@ -24,6 +25,7 @@ from .base import (
 )
 
 _GGUF_MAGIC = b"GGUF"
+_SAFETENSORS_MAX_HEADER_BYTES = 100 * 1024 * 1024  # 100 MB sanity cap
 _WIN_ILLEGAL_INSTRUCTION = -1073741795  # 0xC000001D (STATUS_ILLEGAL_INSTRUCTION)
 
 
@@ -101,6 +103,72 @@ def _validate_gguf_file(model_path: str) -> Path:
             retryable=False,
         )
     return path
+
+
+def _validate_safetensors_file(model_path: str) -> Path:
+    path = Path(model_path)
+    if not path.is_file():
+        raise ProviderError(
+            "local_model_not_found",
+            f"Local model file not found: {model_path}",
+            http_status=400,
+            retryable=False,
+        )
+    try:
+        file_size = path.stat().st_size
+        with path.open("rb") as fh:
+            prefix = fh.read(8)
+            if len(prefix) < 8:
+                raise ValueError("Truncated safetensors header length")
+            (header_len,) = struct.unpack("<Q", prefix)
+            if (
+                header_len == 0
+                or header_len > _SAFETENSORS_MAX_HEADER_BYTES
+                or 8 + header_len > file_size
+            ):
+                raise ValueError(f"Invalid safetensors header length: {header_len}")
+            raw_header = fh.read(header_len)
+        parsed = json.loads(raw_header.decode("utf-8"))
+        if not isinstance(parsed, dict):
+            raise ValueError("Safetensors header must be a JSON object")
+    except Exception as exc:
+        raise ProviderError(
+            "invalid_local_model",
+            f"Local model file is not a valid safetensors archive: {path.name} ({exc})",
+            http_status=400,
+            retryable=False,
+        ) from exc
+    return path
+
+
+def _validate_local_model_file(model_path: str) -> tuple[Path, str]:
+    suffix = Path(model_path).suffix.lower()
+    if suffix == ".gguf":
+        return _validate_gguf_file(model_path), "gguf"
+    if suffix == ".safetensors":
+        return _validate_safetensors_file(model_path), "safetensors"
+    raise ProviderError(
+        "invalid_local_model",
+        f"Unsupported local model weight format '{suffix or '<none>'}' for {Path(model_path).name}. Expected .gguf or .safetensors.",
+        http_status=400,
+        retryable=False,
+    )
+
+
+def _probe_safetensors_runtime() -> tuple[bool, str | None, str | None]:
+    missing: list[str] = []
+    for pkg in ("safetensors", "torch", "transformers"):
+        try:
+            __import__(pkg)
+        except Exception:
+            missing.append(pkg)
+    if missing:
+        return (
+            False,
+            "local_runtime_missing",
+            f"Local safetensors inference engine ({', '.join(missing)}) is not installed in the Python runtime, and no YCW_LOCAL_LLM_URL server is configured.",
+        )
+    return (True, None, None)
 
 
 class LocalProviderAdapter(ProviderAdapter):
@@ -616,6 +684,124 @@ class LocalProviderAdapter(ProviderAdapter):
                 usage=usage,
             )
 
+    def _get_or_load_safetensors(
+        self,
+        model_path: Path,
+        context_length: int,
+    ) -> tuple[Any, Any]:
+        key = f"{model_path}::{context_length}"
+        if key in self._loaded_models:
+            self._last_used_at[key] = time.monotonic()
+            return self._loaded_models[key]
+
+        import torch  # type: ignore
+        from transformers import AutoModelForCausalLM, AutoTokenizer  # type: ignore
+
+        if self._loaded_models:
+            self.unload_all()
+
+        model_dir = str(model_path.parent)
+        tokenizer = AutoTokenizer.from_pretrained(model_dir, local_files_only=True)
+        model = AutoModelForCausalLM.from_pretrained(
+            model_dir,
+            local_files_only=True,
+            use_safetensors=True,
+            torch_dtype="auto",
+            device_map="auto" if torch.cuda.is_available() else None,
+        )
+        bundle = (tokenizer, model)
+        self._loaded_models[key] = bundle
+        self._last_used_at[key] = time.monotonic()
+        return bundle
+
+    async def _run_safetensors(
+        self,
+        req: ProviderChatRequest,
+        model_path: Path,
+        *,
+        stream: bool,
+        on_delta: DeltaCallback | None,
+    ) -> ProviderChatResponse:
+        messages = self._build_messages(req)
+        n_ctx = req.context_length or 4096
+        temperature = req.temperature if req.temperature is not None else 0.7
+        max_tokens = req.max_tokens or 1024
+        top_p = req.top_p if req.top_p is not None else 0.85
+        top_k = req.top_k if req.top_k is not None else 20
+        repeat_penalty = req.repeat_penalty if req.repeat_penalty is not None else 1.1
+        use_stream = bool(stream and on_delta is not None)
+
+        def _worker() -> tuple[str, TokenUsage]:
+            import torch  # type: ignore
+
+            tokenizer, model = self._get_or_load_safetensors(model_path, n_ctx)
+            if hasattr(tokenizer, "apply_chat_template"):
+                prompt_text = tokenizer.apply_chat_template(
+                    messages,
+                    tokenize=False,
+                    add_generation_prompt=True,
+                )
+            else:
+                prompt_text = "\n".join(
+                    f"{m.get('role', 'user')}: {m.get('content', '')}" for m in messages
+                )
+
+            inputs = tokenizer(
+                prompt_text,
+                return_tensors="pt",
+                truncation=True,
+                max_length=n_ctx,
+            )
+            device = getattr(model, "device", None)
+            if device is not None and hasattr(inputs, "to"):
+                inputs = inputs.to(device)
+
+            gen_kwargs: dict[str, Any] = {
+                "max_new_tokens": max_tokens,
+                "do_sample": temperature > 0,
+                "top_p": top_p,
+                "top_k": top_k,
+                "repetition_penalty": repeat_penalty,
+            }
+            if temperature > 0:
+                gen_kwargs["temperature"] = temperature
+
+            with torch.no_grad():
+                output_ids = model.generate(**inputs, **gen_kwargs)
+
+            prompt_len = int(inputs["input_ids"].shape[-1])
+            generated_ids = output_ids[0][prompt_len:]
+            text = tokenizer.decode(generated_ids, skip_special_tokens=True)
+            c_tok = int(len(generated_ids))
+            usage = TokenUsage(
+                promptTokens=prompt_len,
+                completionTokens=c_tok,
+                totalTokens=prompt_len + c_tok,
+            )
+            return str(text), usage
+
+        try:
+            content, usage = await asyncio.to_thread(_worker)
+        except ProviderError:
+            raise
+        except Exception as exc:
+            raise ProviderError(
+                "model_generation_failed",
+                f"Local safetensors inference failed: {exc}",
+                http_status=500,
+                retryable=False,
+            ) from exc
+
+        if use_stream and content and on_delta is not None:
+            await on_delta(content, None)
+
+        return ProviderChatResponse(
+            content=content,
+            model=req.model,
+            finish_reason="stop",
+            usage=usage,
+        )
+
     async def generate_chat(
         self,
         client: httpx.AsyncClient,
@@ -639,7 +825,20 @@ class LocalProviderAdapter(ProviderAdapter):
                 retryable=False,
             )
 
-        model_path = _validate_gguf_file(req.model_path)
+        model_path, weight_format = _validate_local_model_file(req.model_path)
+        if weight_format == "safetensors":
+            ok, err_code, err_msg = _probe_safetensors_runtime()
+            if not ok and err_code and err_msg:
+                raise ProviderError(
+                    err_code,
+                    err_msg,
+                    http_status=503,
+                    retryable=False,
+                )
+            return await self._run_safetensors(
+                req, model_path, stream=stream, on_delta=on_delta
+            )
+
         if not _has_llama_cpp():
             ok, err_code, err_msg = _probe_llama_cpp()
             if not ok and err_code and err_msg:

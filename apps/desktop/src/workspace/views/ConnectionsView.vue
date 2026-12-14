@@ -1045,7 +1045,7 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
           </h3>
           <p class="zone-subtitle">
             Monitor live RAM, GPU/VRAM, and disk consumption, configure
-            automatic offline fallback, and manage local GGUF model weights.
+            automatic offline fallback, and manage local GGUF / Safetensors model weights.
           </p>
         </div>
         <span class="vault-count-pill font-mono">
@@ -1201,12 +1201,12 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
           <div class="vault-title-block">
             <AppIcon name="download" size="16" />
             <div>
-              <h3 class="card-subtitle">Download GGUF from HuggingFace</h3>
+              <h3 class="card-subtitle">Download Local Model from HuggingFace</h3>
               <p class="provider-desc">
                 Enter a HuggingFace repository ID (e.g.
                 <code>unsloth/Qwen3-0.6B-GGUF</code> or
-                <code>itlwas/Qwen3-0.6B-Base-Q4_K_M-GGUF</code>) to inspect and
-                download any public GGUF model.
+                <code>Qwen/Qwen3-0.6B</code>) to inspect and
+                download any public <code>.gguf</code> or <code>.safetensors</code> model.
               </p>
             </div>
           </div>
@@ -1221,7 +1221,7 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
               v-model="hfRepoInput"
               type="text"
               class="secret-input"
-              placeholder="owner/repo (e.g. unsloth/Qwen3-0.6B-GGUF)..."
+              placeholder="owner/repo (e.g. unsloth/Qwen3-0.6B-GGUF or Qwen/Qwen3-0.6B)..."
               autocomplete="off"
               :disabled="hfLookupLoading || hfDownloading"
             />
@@ -1232,7 +1232,7 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
             class="btn-secondary"
             :disabled="hfLookupLoading || !hfRepoInput.trim()"
           >
-            {{ hfLookupLoading ? "Searching..." : "Fetch GGUF Files" }}
+            {{ hfLookupLoading ? "Searching..." : "Fetch Model Files" }}
           </button>
         </form>
         <p
@@ -1260,8 +1260,7 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
               :key="f.filename"
               :value="f.filename"
             >
-              {{ f.filename }} ({{ f.quantization
-              }}{{ f.sizeBytes ? ` · ${formatBytes(f.sizeBytes)}` : "" }})
+              {{ f.filename }} ({{ f.quantization }}{{ f.format ? ` · ${f.format.toUpperCase()}` : "" }}{{ f.sizeBytes ? ` · ${formatBytes(f.sizeBytes)}` : "" }})
             </option>
           </select>
           <button
@@ -1277,7 +1276,7 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
       </section>
 
       <!-- Local Qwen3 Model Cards -->
-      <h4 class="group-heading">Offline Local Models (GGUF)</h4>
+      <h4 class="group-heading">Offline Local Models (GGUF / Safetensors)</h4>
       <div class="local-models-grid">
         <div
           v-for="model in store.state.localModels"
@@ -1395,7 +1394,7 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
               <span>
                 {{
                   model.status === "verifying"
-                    ? "Verifying GGUF integrity..."
+                    ? "Verifying weight integrity..."
                     : `Downloading ${formatBytes(model.downloadedBytes)} / ${formatBytes(model.sizeBytes)}`
                 }}
               </span>

@@ -11,6 +11,7 @@ import type {
   LocalModelId,
   LocalModelItem,
   LocalModelStatus,
+  LocalModelWeightFormat,
 } from "@vrm/platform-contracts";
 import { DEFAULT_MODEL_PARAMETERS, LOCAL_QWEN3_MODELS } from "@vrm/shared";
 import { HardwareEvaluatorService } from "./hardware-evaluator.service.js";
@@ -62,9 +63,21 @@ function normalizeHuggingFaceRepoId(raw: string): string {
   return cleaned;
 }
 
+function detectWeightFormat(filename: string): LocalModelWeightFormat | null {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".gguf")) return "gguf";
+  if (lower.endsWith(".safetensors")) return "safetensors";
+  return null;
+}
+
 function inferQuantization(filename: string): string {
-  const m = filename.match(/(Q\d+_[A-Z0-9_]+|BF16|F16|F32|IQ\d+_[A-Z0-9]+)/i);
-  return m ? m[1]!.toUpperCase() : "GGUF";
+  const m = filename.match(
+    /(Q\d+_[A-Z0-9_]+|BF16|FP16|F16|F32|FP8|INT8|INT4|IQ\d+_[A-Z0-9]+)/i,
+  );
+  if (m) return m[1]!.toUpperCase();
+  return detectWeightFormat(filename) === "safetensors"
+    ? "SAFETENSORS"
+    : "GGUF";
 }
 
 function inferParamSize(text: string): string {
@@ -78,6 +91,7 @@ interface ResolvedLocalSpec {
   family: string;
   parameterSize: string;
   quantization: string;
+  weightFormat: LocalModelWeightFormat;
   fileName: string;
   downloadUrl: string;
   sizeBytes: number;
@@ -116,6 +130,7 @@ export class LocalModelManagerService {
     if (builtin) {
       return {
         ...builtin,
+        weightFormat: detectWeightFormat(builtin.fileName) ?? "gguf",
         source: "builtin",
       };
     }
@@ -123,7 +138,11 @@ export class LocalModelManagerService {
       .prepare("SELECT * FROM local_models WHERE id = ?")
       .get(modelId) as Record<string, any> | undefined;
     if (!row) return null;
-    let meta: { downloadUrl?: string; repoId?: string } = {};
+    let meta: {
+      downloadUrl?: string;
+      repoId?: string;
+      format?: LocalModelWeightFormat;
+    } = {};
     if (typeof row.hardware_report_json === "string") {
       try {
         meta = JSON.parse(row.hardware_report_json);
@@ -143,6 +162,8 @@ export class LocalModelManagerService {
       family: String(row.family || "huggingface"),
       parameterSize: String(row.parameter_size || "Custom"),
       quantization: String(row.quantization || "GGUF"),
+      weightFormat:
+        meta.format ?? detectWeightFormat(String(row.file_name)) ?? "gguf",
       fileName: String(row.file_name),
       downloadUrl,
       sizeBytes: Number(row.size_bytes || 0),
@@ -181,13 +202,10 @@ export class LocalModelManagerService {
         }>;
       };
       const files: HuggingFaceGgufFile[] = [];
-      let hasSafetensors = false;
       for (const s of data.siblings || []) {
         const fname = String(s.rfilename || "");
-        if (fname.toLowerCase().endsWith(".safetensors")) {
-          hasSafetensors = true;
-        }
-        if (!fname.toLowerCase().endsWith(".gguf")) continue;
+        const format = detectWeightFormat(fname);
+        if (!format) continue;
         if (fname.includes("/") || fname.includes("\\") || fname.includes("..")) {
           continue;
         }
@@ -201,27 +219,22 @@ export class LocalModelManagerService {
           filename: fname,
           sizeBytes,
           quantization: inferQuantization(fname),
+          format,
         });
       }
       if (files.length === 0) {
-        const detail = hasSafetensors
-          ? `No .gguf files found in "${repoId}". This repository contains .safetensors weights, which cannot run on the local GGUF engine — please enter a "-GGUF" repository instead.`
-          : `No .gguf files found in HuggingFace repository "${repoId}".`;
-        logger.warn("huggingface_no_gguf_files", {
+        logger.warn("huggingface_no_model_files", {
           system: "TS-ControlPlane",
           service: "LocalModelManagerService",
           output: {
             repoId,
-            hasSafetensors,
-            reason: hasSafetensors
-              ? "Repository contains .safetensors weights only (no .gguf)"
-              : "Repository contains no .gguf files",
+            reason: "Repository contains no .gguf or .safetensors weight files",
           },
         });
         throw new LocalModelGateError(
-          "no_gguf_files_found",
+          "no_model_files_found",
           404,
-          detail,
+          `No .gguf or .safetensors weight files found in HuggingFace repository "${repoId}".`,
         );
       }
       return { repoId, files };
@@ -245,19 +258,16 @@ export class LocalModelManagerService {
   }): Promise<LocalModelItem> {
     const repoId = normalizeHuggingFaceRepoId(input.repoId);
     const filename = path.basename(String(input.filename || "").trim());
-    if (
-      !filename ||
-      !filename.toLowerCase().endsWith(".gguf") ||
-      filename.includes("..")
-    ) {
+    const format = detectWeightFormat(filename);
+    if (!filename || !format || filename.includes("..")) {
       throw new LocalModelGateError(
-        "invalid_gguf_filename",
+        "invalid_model_filename",
         400,
-        "A valid .gguf filename is required.",
+        "A valid .gguf or .safetensors filename is required.",
       );
     }
 
-    const safeSlug = `${repoId}--${filename.replace(/\.gguf$/i, "")}`
+    const safeSlug = `${repoId}--${filename.replace(/\.(gguf|safetensors)$/i, "")}`
       .replace(/[^a-zA-Z0-9._-]/g, "--")
       .slice(0, 96);
     const modelId = `hf--${safeSlug}`;
@@ -293,7 +303,7 @@ export class LocalModelManagerService {
         quant,
         filename,
         sizeBytes,
-        JSON.stringify({ downloadUrl, repoId }),
+        JSON.stringify({ downloadUrl, repoId, format }),
         now,
       );
 
@@ -438,6 +448,7 @@ export class LocalModelManagerService {
         family: spec.family,
         parameterSize: spec.parameterSize,
         quantization: spec.quantization,
+        weightFormat: detectWeightFormat(spec.fileName) ?? "gguf",
         fileName: spec.fileName,
         downloadUrl: spec.downloadUrl,
         sizeBytes: totalBytes,
@@ -510,6 +521,7 @@ export class LocalModelManagerService {
         family: spec.family,
         parameterSize: spec.parameterSize,
         quantization: spec.quantization,
+        weightFormat: detectWeightFormat(spec.fileName) ?? "gguf",
         fileName: spec.fileName,
         downloadUrl: spec.downloadUrl,
         source: "huggingface",
