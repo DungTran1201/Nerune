@@ -669,6 +669,9 @@ export interface HuggingFaceGgufFile {
   sizeBytes: number | null;
   quantization: string;
   format?: LocalModelWeightFormat;
+  shardCount?: number;
+  shardFiles?: string[];
+  configFiles?: string[];
 }
 
 export type HuggingFaceModelFile = HuggingFaceGgufFile;

@@ -2445,6 +2445,8 @@ export function useAppStore() {
               : "gemini");
 
     const targetAgent = activeConversationAgent.value || state.agents[0];
+    const wasLocal = targetAgent?.preferredProvider === "local";
+    const prevModel = targetAgent?.preferredModel;
 
     if (targetAgent) {
       targetAgent.preferredModel = model;
@@ -2463,6 +2465,13 @@ export function useAppStore() {
           }),
         }).catch(() => {});
       }
+    }
+
+    if (
+      wasLocal &&
+      (resolvedProvider !== "local" || (prevModel && prevModel !== model))
+    ) {
+      await unloadLocalModelsNow().catch(() => {});
     }
 
     const conn = state.modelConnections.find(
@@ -3482,6 +3491,8 @@ export function useAppStore() {
     filename: string;
     displayName?: string;
     sizeBytes?: number | null;
+    shardFiles?: string[];
+    configFiles?: string[];
   }) {
     state.modelManagerError = null;
     try {
@@ -3548,9 +3559,53 @@ export function useAppStore() {
     }
   }
 
+  async function deactivateLocalModel(modelId?: string) {
+    state.modelManagerError = null;
+    try {
+      const res = await apiRequest("/api/v1/models/local/deactivate", {
+        method: "POST",
+        body: JSON.stringify({ modelId }),
+      });
+      const targetAgent = activeConversationAgent.value || state.agents[0];
+      if (
+        targetAgent &&
+        targetAgent.preferredProvider === "local" &&
+        (!modelId || targetAgent.preferredModel === modelId)
+      ) {
+        const readyCloud = state.modelConnections.find(
+          (c) => c.provider !== "local" && c.status === "ready",
+        );
+        const nextProvider = readyCloud?.provider || "gemini";
+        const nextModel = readyCloud?.selectedModel || "gemini-2.5-flash";
+        targetAgent.preferredProvider = nextProvider;
+        targetAgent.preferredModel = nextModel;
+        if (state.isAuthenticated && !state.isGuest) {
+          await updateAgent(targetAgent.id, {
+            preferredProvider: nextProvider,
+            preferredModel: nextModel,
+          }).catch(() => {});
+        }
+      }
+      await fetchLocalResourceTelemetry().catch(() => {});
+      return res;
+    } catch (err: any) {
+      state.modelManagerError =
+        err?.message || "Failed to deactivate local model";
+      throw err;
+    }
+  }
+
   async function deleteLocalModel(modelId: string) {
     state.modelManagerError = null;
     try {
+      const targetAgent = activeConversationAgent.value || state.agents[0];
+      if (
+        targetAgent &&
+        targetAgent.preferredProvider === "local" &&
+        targetAgent.preferredModel === modelId
+      ) {
+        await deactivateLocalModel(modelId).catch(() => {});
+      }
       await apiRequest(`/api/v1/models/local/${encodeURIComponent(modelId)}`, {
         method: "DELETE",
       });
@@ -3558,6 +3613,7 @@ export function useAppStore() {
       if (Array.isArray(res?.models)) {
         state.localModels = res.models;
       }
+      await fetchLocalResourceTelemetry().catch(() => {});
     } catch (err: any) {
       state.modelManagerError =
         err?.message || `Failed to delete local model ${modelId}`;
@@ -4908,6 +4964,7 @@ export function useAppStore() {
     saveContextManagementConfig,
     deleteContextManagementOverride,
     unloadLocalModelsNow,
+    deactivateLocalModel,
     evaluateHardware,
     getModelParameters,
     saveModelConfig,

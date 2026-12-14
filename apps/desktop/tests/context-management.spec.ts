@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import fsp from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
@@ -538,7 +539,10 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
       makeProbe(),
     );
     const ggufPayload = new TextEncoder().encode("GGUF-FAKE-BINARY");
-    const safetensorsPayload = new TextEncoder().encode("SAFETENSORS-FAKE");
+    const shard1 = new TextEncoder().encode("ST-SHARD-1");
+    const shard2 = new TextEncoder().encode("ST-SHARD-2");
+    const cfgJson = new TextEncoder().encode('{"model_type":"qwen3"}');
+    const tokJson = new TextEncoder().encode('{"version":"1.0"}');
     const mockFetcher = async (url: string) => {
       if (url.includes("/api/models/org/empty-repo")) {
         return new Response(
@@ -553,7 +557,16 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
           JSON.stringify({
             siblings: [
               { rfilename: "README.md", size: 1200 },
-              { rfilename: "model.safetensors", size: safetensorsPayload.byteLength },
+              { rfilename: "config.json", size: cfgJson.byteLength },
+              { rfilename: "tokenizer.json", size: tokJson.byteLength },
+              {
+                rfilename: "model-00001-of-00002.safetensors",
+                size: shard1.byteLength,
+              },
+              {
+                rfilename: "model-00002-of-00002.safetensors",
+                size: shard2.byteLength,
+              },
             ],
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
@@ -580,10 +593,28 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
           headers: { "Content-Length": String(ggufPayload.byteLength) },
         });
       }
-      if (url.includes("/resolve/main/model.safetensors")) {
-        return new Response(safetensorsPayload, {
+      if (url.includes("/resolve/main/model-00001-of-00002.safetensors")) {
+        return new Response(shard1, {
           status: 200,
-          headers: { "Content-Length": String(safetensorsPayload.byteLength) },
+          headers: { "Content-Length": String(shard1.byteLength) },
+        });
+      }
+      if (url.includes("/resolve/main/model-00002-of-00002.safetensors")) {
+        return new Response(shard2, {
+          status: 200,
+          headers: { "Content-Length": String(shard2.byteLength) },
+        });
+      }
+      if (url.includes("/resolve/main/config.json")) {
+        return new Response(cfgJson, {
+          status: 200,
+          headers: { "Content-Length": String(cfgJson.byteLength) },
+        });
+      }
+      if (url.includes("/resolve/main/tokenizer.json")) {
+        return new Response(tokJson, {
+          status: 200,
+          headers: { "Content-Length": String(tokJson.byteLength) },
         });
       }
       return new Response("Not Found", { status: 404 });
@@ -610,20 +641,32 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
     const stLookup = await manager.lookupHuggingFaceRepo("Qwen/Qwen3.5-0.8B-Base");
     expect(stLookup.files).toEqual([
       {
-        filename: "model.safetensors",
-        sizeBytes: safetensorsPayload.byteLength,
-        quantization: "SAFETENSORS",
+        filename: "model-00001-of-00002.safetensors",
+        sizeBytes:
+          shard1.byteLength +
+          shard2.byteLength +
+          cfgJson.byteLength +
+          tokJson.byteLength,
+        quantization: "SAFETENSORS (2 parts)",
         format: "safetensors",
+        shardCount: 2,
+        shardFiles: [
+          "model-00001-of-00002.safetensors",
+          "model-00002-of-00002.safetensors",
+        ],
+        configFiles: ["config.json", "tokenizer.json"],
       },
     ]);
 
     const stItem = await manager.registerAndDownloadHuggingFaceModel({
       repoId: stLookup.repoId,
-      filename: "model.safetensors",
-      sizeBytes: safetensorsPayload.byteLength,
+      filename: stLookup.files[0]!.filename,
+      sizeBytes: stLookup.files[0]!.sizeBytes,
+      shardFiles: stLookup.files[0]!.shardFiles,
+      configFiles: stLookup.files[0]!.configFiles,
     });
     expect(stItem.weightFormat).toBe("safetensors");
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 30; i++) {
       const { models } = await manager.listModels();
       if (models.find((m) => m.id === stItem.id)?.status === "ready") break;
       await new Promise((r) => setTimeout(r, 20));
@@ -633,7 +676,14 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
     );
     expect(stReady?.status).toBe("ready");
     expect(stReady?.weightFormat).toBe("safetensors");
+    const stDir = path.join(modelsDir, stItem.id);
+    expect(fs.existsSync(path.join(stDir, "model-00001-of-00002.safetensors"))).toBe(true);
+    expect(fs.existsSync(path.join(stDir, "model-00002-of-00002.safetensors"))).toBe(true);
+    expect(fs.existsSync(path.join(stDir, "config.json"))).toBe(true);
+    expect(fs.existsSync(path.join(stDir, "tokenizer.json"))).toBe(true);
+
     await manager.deleteModel(stItem.id);
+    expect(fs.existsSync(stDir)).toBe(false);
 
     const lookup = await manager.lookupHuggingFaceRepo(
       "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF",

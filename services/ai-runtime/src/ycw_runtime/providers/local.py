@@ -193,6 +193,19 @@ class LocalProviderAdapter(ProviderAdapter):
             return
         self._idle_unload_seconds = max(0, min(3600, int(seconds)))
 
+    def _release_device_cache(self) -> None:
+        gc.collect()
+        try:
+            import sys
+
+            torch_mod = sys.modules.get("torch")
+            if torch_mod is not None:
+                cuda = getattr(torch_mod, "cuda", None)
+                if cuda is not None and cuda.is_available():
+                    cuda.empty_cache()
+        except Exception:
+            pass
+
     def unload_all(self) -> int:
         count = len(self._loaded_models)
         if count <= 0:
@@ -200,7 +213,7 @@ class LocalProviderAdapter(ProviderAdapter):
         self._loaded_models.clear()
         self._last_used_at.clear()
         self._unloaded_count += count
-        gc.collect()
+        self._release_device_cache()
         return count
 
     def unload_idle_models(self, now_monotonic: float | None = None) -> int:
@@ -218,7 +231,7 @@ class LocalProviderAdapter(ProviderAdapter):
             self._loaded_models.pop(key, None)
             self._last_used_at.pop(key, None)
         self._unloaded_count += len(expired)
-        gc.collect()
+        self._release_device_cache()
         return len(expired)
 
     def get_loaded_models_info(

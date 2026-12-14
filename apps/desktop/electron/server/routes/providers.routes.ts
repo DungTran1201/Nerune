@@ -421,6 +421,12 @@ export async function handleProvidersRoutes(
                 : undefined,
             sizeBytes:
               typeof body.sizeBytes === "number" ? body.sizeBytes : undefined,
+            shardFiles: Array.isArray(body.shardFiles)
+              ? body.shardFiles.map((s: unknown) => String(s))
+              : undefined,
+            configFiles: Array.isArray(body.configFiles)
+              ? body.configFiles.map((c: unknown) => String(c))
+              : undefined,
           },
         );
       sendJson(202, { model }, rateHeaders);
@@ -506,6 +512,22 @@ export async function handleProvidersRoutes(
     return true;
   }
 
+  if (method === "POST" && pathname === "/api/v1/models/local/deactivate") {
+    const unloadRes = runtime.gateway.unloadLocalModels
+      ? await runtime.gateway.unloadLocalModels("model_deactivated")
+      : { unloadedCount: 0, rssMb: 0 };
+    sendJson(
+      200,
+      {
+        deactivated: true,
+        unloadedCount: unloadRes.unloadedCount,
+        rssMb: unloadRes.rssMb,
+      },
+      rateHeaders,
+    );
+    return true;
+  }
+
   const localDeleteMatch = pathname.match(
     /^\/api\/v1\/models\/local\/([^/]+)$/,
   );
@@ -520,8 +542,20 @@ export async function handleProvidersRoutes(
     }
     const modelId = decodeURIComponent(localDeleteMatch[1]);
     try {
+      const unloadRes = runtime.gateway.unloadLocalModels
+        ? await runtime.gateway.unloadLocalModels("model_deleted")
+        : { unloadedCount: 0, rssMb: 0 };
       await modelServices.localModelManager.deleteModel(modelId);
-      sendJson(200, { deleted: true, modelId }, rateHeaders);
+      sendJson(
+        200,
+        {
+          deleted: true,
+          modelId,
+          unloadedCount: unloadRes.unloadedCount,
+          rssMb: unloadRes.rssMb,
+        },
+        rateHeaders,
+      );
     } catch (err: any) {
       if (err instanceof LocalModelGateError) {
         sendError(err.httpStatus, err.code, err.message, rateHeaders);

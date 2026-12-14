@@ -97,6 +97,8 @@ interface ResolvedLocalSpec {
   sizeBytes: number;
   source: "builtin" | "huggingface";
   repoId?: string;
+  shardFiles?: string[];
+  configFiles?: string[];
 }
 
 export class LocalModelManagerService {
@@ -142,6 +144,8 @@ export class LocalModelManagerService {
       downloadUrl?: string;
       repoId?: string;
       format?: LocalModelWeightFormat;
+      shardFiles?: string[];
+      configFiles?: string[];
     } = {};
     if (typeof row.hardware_report_json === "string") {
       try {
@@ -169,6 +173,8 @@ export class LocalModelManagerService {
       sizeBytes: Number(row.size_bytes || 0),
       source: "huggingface",
       repoId: meta.repoId,
+      shardFiles: Array.isArray(meta.shardFiles) ? meta.shardFiles : undefined,
+      configFiles: Array.isArray(meta.configFiles) ? meta.configFiles : undefined,
     };
   }
 
@@ -202,10 +208,15 @@ export class LocalModelManagerService {
         }>;
       };
       const files: HuggingFaceGgufFile[] = [];
+      const safetensorsEntries: Array<{
+        filename: string;
+        sizeBytes: number | null;
+      }> = [];
+      const configFiles: string[] = [];
+      let configBytesSum = 0;
+
       for (const s of data.siblings || []) {
         const fname = String(s.rfilename || "");
-        const format = detectWeightFormat(fname);
-        if (!format) continue;
         if (fname.includes("/") || fname.includes("\\") || fname.includes("..")) {
           continue;
         }
@@ -215,11 +226,58 @@ export class LocalModelManagerService {
             : typeof s.lfs?.size === "number"
               ? s.lfs.size
               : null;
+        const lower = fname.toLowerCase();
+        if (lower.endsWith(".gguf")) {
+          files.push({
+            filename: fname,
+            sizeBytes,
+            quantization: inferQuantization(fname),
+            format: "gguf",
+          });
+          continue;
+        }
+        if (lower.endsWith(".safetensors")) {
+          safetensorsEntries.push({ filename: fname, sizeBytes });
+          continue;
+        }
+        if (
+          !fname.startsWith(".") &&
+          (lower.endsWith(".json") ||
+            lower === "merges.txt" ||
+            lower === "tokenizer.model")
+        ) {
+          configFiles.push(fname);
+          if (typeof sizeBytes === "number" && sizeBytes > 0) {
+            configBytesSum += sizeBytes;
+          }
+        }
+      }
+
+      if (safetensorsEntries.length > 0) {
+        safetensorsEntries.sort((a, b) =>
+          a.filename.localeCompare(b.filename),
+        );
+        const shardFiles = safetensorsEntries.map((e) => e.filename);
+        const allHaveSizes = safetensorsEntries.every(
+          (e) => typeof e.sizeBytes === "number" && e.sizeBytes > 0,
+        );
+        const totalStBytes = allHaveSizes
+          ? safetensorsEntries.reduce((acc, e) => acc + (e.sizeBytes ?? 0), 0) +
+            configBytesSum
+          : null;
+        const primary = shardFiles[0]!;
+        const baseQuant = inferQuantization(primary);
         files.push({
-          filename: fname,
-          sizeBytes,
-          quantization: inferQuantization(fname),
-          format,
+          filename: primary,
+          sizeBytes: totalStBytes,
+          quantization:
+            shardFiles.length > 1
+              ? `${baseQuant} (${shardFiles.length} parts)`
+              : baseQuant,
+          format: "safetensors",
+          shardCount: shardFiles.length,
+          shardFiles,
+          configFiles: configFiles.sort(),
         });
       }
       if (files.length === 0) {
@@ -255,6 +313,8 @@ export class LocalModelManagerService {
     filename: string;
     displayName?: string;
     sizeBytes?: number | null;
+    shardFiles?: string[];
+    configFiles?: string[];
   }): Promise<LocalModelItem> {
     const repoId = normalizeHuggingFaceRepoId(input.repoId);
     const filename = path.basename(String(input.filename || "").trim());
@@ -267,12 +327,44 @@ export class LocalModelManagerService {
       );
     }
 
-    const safeSlug = `${repoId}--${filename.replace(/\.(gguf|safetensors)$/i, "")}`
+    const cleanShards =
+      format === "safetensors" && Array.isArray(input.shardFiles)
+        ? Array.from(
+            new Set(
+              input.shardFiles
+                .map((f) => path.basename(String(f || "").trim()))
+                .filter(
+                  (f) =>
+                    f.toLowerCase().endsWith(".safetensors") &&
+                    !f.includes(".."),
+                ),
+            ),
+          )
+        : [];
+    const cleanConfigs =
+      format === "safetensors" && Array.isArray(input.configFiles)
+        ? Array.from(
+            new Set(
+              input.configFiles
+                .map((f) => path.basename(String(f || "").trim()))
+                .filter((f) => Boolean(f) && !f.includes("..")),
+            ),
+          )
+        : [];
+
+    const slugBase =
+      format === "safetensors"
+        ? repoId
+        : `${repoId}--${filename.replace(/\.gguf$/i, "")}`;
+    const safeSlug = slugBase
       .replace(/[^a-zA-Z0-9._-]/g, "--")
       .slice(0, 96);
     const modelId = `hf--${safeSlug}`;
     const downloadUrl = `https://huggingface.co/${repoId}/resolve/main/${encodeURIComponent(filename)}`;
-    const quant = inferQuantization(filename);
+    const quant =
+      cleanShards.length > 1
+        ? `${inferQuantization(filename)} (${cleanShards.length} parts)`
+        : inferQuantization(filename);
     const paramSize = inferParamSize(`${repoId} ${filename}`);
     const displayName =
       input.displayName?.trim() || `${repoId.split("/")[1]} (${quant})`;
@@ -291,6 +383,7 @@ export class LocalModelManagerService {
         ) VALUES (?, ?, 'huggingface', ?, ?, ?, NULL, ?, 0, 'not_downloaded', 1, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           display_name = excluded.display_name,
+          quantization = excluded.quantization,
           file_name = excluded.file_name,
           size_bytes = CASE WHEN excluded.size_bytes > 0 THEN excluded.size_bytes ELSE local_models.size_bytes END,
           hardware_report_json = excluded.hardware_report_json,
@@ -303,7 +396,13 @@ export class LocalModelManagerService {
         quant,
         filename,
         sizeBytes,
-        JSON.stringify({ downloadUrl, repoId, format }),
+        JSON.stringify({
+          downloadUrl,
+          repoId,
+          format,
+          shardFiles: cleanShards.length > 0 ? cleanShards : undefined,
+          configFiles: cleanConfigs.length > 0 ? cleanConfigs : undefined,
+        }),
         now,
       );
 
@@ -499,7 +598,13 @@ export class LocalModelManagerService {
             spec.fileName,
             spec.weightFormat === "safetensors" ? spec.id : undefined,
           );
-        if (!fs.existsSync(expectedPath)) {
+        const missingShard =
+          spec.weightFormat === "safetensors" && spec.shardFiles?.length
+            ? spec.shardFiles.some(
+                (sf) => !fs.existsSync(path.join(path.dirname(expectedPath), sf)),
+              )
+            : false;
+        if (!fs.existsSync(expectedPath) || missingShard) {
           status = "not_downloaded";
           localPath = null;
           downloadedBytes = 0;
@@ -676,6 +781,8 @@ export class LocalModelManagerService {
             downloadUrl: spec.downloadUrl,
             repoId: spec.repoId,
             format: spec.weightFormat,
+            shardFiles: spec.shardFiles,
+            configFiles: spec.configFiles,
           }
         : eligibility;
     this.db
@@ -704,17 +811,21 @@ export class LocalModelManagerService {
     repoId: string,
     targetDir: string,
     signal: AbortSignal,
+    extraFiles: string[] = [],
   ): Promise<void> {
-    const companionNames = [
-      "config.json",
-      "tokenizer.json",
-      "tokenizer_config.json",
-      "generation_config.json",
-      "vocab.json",
-      "merges.txt",
-      "special_tokens_map.json",
-      "model.safetensors.index.json",
-    ];
+    const companionNames = Array.from(
+      new Set([
+        ...extraFiles,
+        "config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "generation_config.json",
+        "vocab.json",
+        "merges.txt",
+        "special_tokens_map.json",
+        "model.safetensors.index.json",
+      ]),
+    );
     const downloadedShards = new Set<string>();
     const tryFetchToFile = async (filename: string): Promise<string | null> => {
       const clean = path.basename(filename);
@@ -760,7 +871,10 @@ export class LocalModelManagerService {
         for (const shard of shardNames) {
           if (signal.aborted || downloadedShards.has(shard)) continue;
           downloadedShards.add(shard);
-          await tryFetchToFile(shard);
+          const dest = path.join(targetDir, shard);
+          if (!fs.existsSync(dest)) {
+            await tryFetchToFile(shard);
+          }
         }
       } catch {
         // Ignore malformed index json
@@ -768,16 +882,16 @@ export class LocalModelManagerService {
     }
   }
 
-  private async runDownloadTask(
+  private async streamFileToDisk(
+    url: string,
+    destPath: string,
     modelId: string,
-    spec: ResolvedLocalSpec,
-    targetPath: string,
     state: ActiveDownloadState,
     expectedSha256?: string,
   ): Promise<void> {
-    const partPath = `${targetPath}.part`;
+    const partPath = `${destPath}.part`;
     try {
-      const res = await this.fetcher(spec.downloadUrl, {
+      const res = await this.fetcher(url, {
         signal: state.controller.signal,
       });
 
@@ -788,7 +902,11 @@ export class LocalModelManagerService {
       }
 
       const contentLength = Number(res.headers.get("content-length") || 0);
-      if (Number.isFinite(contentLength) && contentLength > 0) {
+      if (
+        state.totalBytes === 0 &&
+        Number.isFinite(contentLength) &&
+        contentLength > 0
+      ) {
         state.totalBytes = contentLength;
       }
 
@@ -840,10 +958,6 @@ export class LocalModelManagerService {
         await fileHandle.close();
       }
 
-      if (state.downloadedBytes === 0) {
-        throw new Error("Downloaded model file is empty");
-      }
-
       if (expectedSha256) {
         this.db
           .prepare(
@@ -858,7 +972,49 @@ export class LocalModelManagerService {
         }
       }
 
-      await fsp.rename(partPath, targetPath);
+      await fsp.rename(partPath, destPath);
+    } catch (err) {
+      await fsp.unlink(partPath).catch(() => {});
+      throw err;
+    }
+  }
+
+  private async runDownloadTask(
+    modelId: string,
+    spec: ResolvedLocalSpec,
+    targetPath: string,
+    state: ActiveDownloadState,
+    expectedSha256?: string,
+  ): Promise<void> {
+    const partPath = `${targetPath}.part`;
+    try {
+      const targetDir = path.dirname(targetPath);
+      const isMultiPartSafetensors =
+        spec.source === "huggingface" &&
+        spec.weightFormat === "safetensors" &&
+        Boolean(spec.repoId) &&
+        (spec.shardFiles?.length ?? 0) > 1;
+
+      if (isMultiPartSafetensors && spec.repoId && spec.shardFiles) {
+        for (const shard of spec.shardFiles) {
+          const shardDest = this.resolveSafeModelPath(shard, spec.id);
+          const shardUrl = `https://huggingface.co/${spec.repoId}/resolve/main/${encodeURIComponent(shard)}`;
+          await this.streamFileToDisk(shardUrl, shardDest, modelId, state);
+        }
+      } else {
+        await this.streamFileToDisk(
+          spec.downloadUrl,
+          targetPath,
+          modelId,
+          state,
+          expectedSha256,
+        );
+      }
+
+      if (state.downloadedBytes === 0) {
+        throw new Error("Downloaded model file is empty");
+      }
+
       if (
         spec.source === "huggingface" &&
         spec.weightFormat === "safetensors" &&
@@ -866,8 +1022,9 @@ export class LocalModelManagerService {
       ) {
         await this.fetchSafetensorsCompanionFiles(
           spec.repoId,
-          path.dirname(targetPath),
+          targetDir,
           state.controller.signal,
+          spec.configFiles ?? [],
         );
       }
       const finishedAt = new Date().toISOString();

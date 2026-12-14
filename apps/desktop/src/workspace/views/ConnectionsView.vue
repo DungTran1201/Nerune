@@ -87,6 +87,8 @@ async function handleDownloadHuggingFace() {
       repoId: hfResolvedRepoId.value,
       filename: hfSelectedFilename.value,
       sizeBytes: file?.sizeBytes ?? undefined,
+      shardFiles: file?.shardFiles,
+      configFiles: file?.configFiles,
     });
     paramSaveNotice.value = `Started downloading ${hfSelectedFilename.value}`;
     setTimeout(() => {
@@ -367,6 +369,18 @@ async function handleDownloadLocal(model: LocalModelItem) {
 async function handleCancelLocal(modelId: string) {
   try {
     await store.cancelLocalModelDownload(modelId);
+  } catch {
+    // Error is already surfaced via store.state.modelManagerError
+  }
+}
+
+async function handleDeactivateLocal(modelId: string) {
+  try {
+    await store.deactivateLocalModel(modelId);
+    paramSaveNotice.value = `Deactivated ${modelId} and released RAM`;
+    setTimeout(() => {
+      paramSaveNotice.value = null;
+    }, 2500);
   } catch {
     // Error is already surfaced via store.state.modelManagerError
   }
@@ -1260,7 +1274,7 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
               :key="f.filename"
               :value="f.filename"
             >
-              {{ f.filename }} ({{ f.quantization }}{{ f.format ? ` · ${f.format.toUpperCase()}` : "" }}{{ f.sizeBytes ? ` · ${formatBytes(f.sizeBytes)}` : "" }})
+              {{ f.shardCount && f.shardCount > 1 ? `${hfResolvedRepoId} — Full Safetensors Package (${f.shardCount} parts + configs)` : f.filename }} ({{ f.quantization }}{{ f.format ? ` · ${f.format.toUpperCase()}` : "" }}{{ f.sizeBytes ? ` · ${formatBytes(f.sizeBytes)}` : "" }})
             </option>
           </select>
           <button
@@ -1336,17 +1350,25 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
               </template>
               <template v-else-if="model.status === 'ready'">
                 <button
+                  v-if="
+                    activeAgent?.preferredProvider === 'local' &&
+                    activeAgent?.preferredModel === model.id
+                  "
+                  :id="`deactivate-local-${model.id}`"
+                  type="button"
+                  class="btn-secondary"
+                  @click="handleDeactivateLocal(model.id)"
+                >
+                  Deactivate (Free RAM)
+                </button>
+                <button
+                  v-else
                   :id="`activate-local-${model.id}`"
                   type="button"
                   class="btn-primary"
                   @click="handleUseModelInChat('local', model.id)"
                 >
-                  {{
-                    activeAgent?.preferredProvider === "local" &&
-                    activeAgent?.preferredModel === model.id
-                      ? "Active in Chat"
-                      : "Use in Chat"
-                  }}
+                  Use in Chat
                 </button>
                 <button
                   :id="`tune-params-local-${model.id}`"

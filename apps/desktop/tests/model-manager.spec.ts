@@ -809,6 +809,31 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
         expect(wrapper.find("#local-res-live-toggle").text()).toContain(
           "PAUSED",
         );
+
+        // Verify deactivate endpoint unloads RAM and delete endpoint unloads RAM + removes file
+        const deactRes = await fetch(`${base}/api/v1/models/local/deactivate`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: cookie,
+            "X-CSRF-Token": "test-csrf",
+          },
+          body: JSON.stringify({ modelId: "qwen3-0.6b" }),
+        });
+        expect(deactRes.status).toBe(200);
+        const deactJson = await deactRes.json();
+        expect(deactJson.deactivated).toBe(true);
+        expect(typeof deactJson.unloadedCount).toBe("number");
+
+        const delRes = await fetch(`${base}/api/v1/models/local/qwen3-0.6b`, {
+          method: "DELETE",
+          headers: { Cookie: cookie, "X-CSRF-Token": "test-csrf" },
+        });
+        expect(delRes.status).toBe(200);
+        const delJson = await delRes.json();
+        expect(delJson.deleted).toBe(true);
+        expect(typeof delJson.unloadedCount).toBe("number");
+        expect(localMgr.getReadyModelPath("qwen3-0.6b")).toBeNull();
       } finally {
         await new Promise<void>((resolve) => srv.close(() => resolve()));
       }
