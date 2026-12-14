@@ -5,6 +5,9 @@ import type {
   ChatAttachment,
   ChatFinishReason,
   ChatTurnDelta,
+  ContextCostBreakdown,
+  ContextPlan,
+  TaskPlan,
   ExtractedMemoryCandidate,
   MemoryItem,
   MemoryIngestRequestPayload,
@@ -63,6 +66,10 @@ export interface ChatGatewayInput {
   maxToolTurns?: number;
   timeoutMs?: number;
   confirmedToolCallIds?: string[];
+  contextPlan?: ContextPlan;
+  costBreakdown?: ContextCostBreakdown;
+  taskPlan?: TaskPlan;
+  stablePromptPrefix?: string;
 }
 
 export interface ChatGatewayCallbacks {

@@ -37,6 +37,7 @@ import { LocalModelManagerService } from "./services/local-model-manager.service
 import { LocalResourceMonitorService } from "./services/local-resource-monitor.service.js";
 import { ModelUsageService } from "./services/model-usage.service.js";
 import { ResourceSaverService } from "./services/resource-saver.service.js";
+import { ContextManagementEngine } from "./services/context-management/index.js";
 import { VisionEvaluationService } from "./services/vision-evaluation.service.js";
 import { VisionModelManagerService } from "./services/vision-model-manager.service.js";
 import { createLogger } from "./services/logger.js";
@@ -358,6 +359,7 @@ export function createManagedServer(
       resolvedModelsDir,
     );
   const resourceSaverService = new ResourceSaverService();
+  const contextManagementEngine = new ContextManagementEngine(options.db);
   const modelUsageService = new ModelUsageService(
     options.db,
     resourceSaverService,
@@ -641,6 +643,7 @@ export function createManagedServer(
             localResourceMonitor,
             modelUsageService,
             resourceSaverService,
+            contextManagementEngine,
           },
         )
       ) {
@@ -658,6 +661,7 @@ export function createManagedServer(
           localModelManager,
           modelUsageService,
           resourceSaverService,
+          contextManagementEngine,
           solarisBridge: agentSolarisBridge,
         })
       ) {

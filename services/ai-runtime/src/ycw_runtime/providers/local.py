@@ -34,6 +34,10 @@ def _is_illegal_instruction_error(exc: BaseException) -> bool:
     return "0xc000001d" in msg or str(_WIN_ILLEGAL_INSTRUCTION) in msg
 
 
+def _is_llama_context_error(exc: BaseException) -> bool:
+    return "failed to create llama_context" in str(exc).lower()
+
+
 def _illegal_instruction_message() -> str:
     return (
         "Local GGUF inference failed with Windows Illegal Instruction (0xc000001d): "
@@ -215,6 +219,7 @@ class LocalProviderAdapter(ProviderAdapter):
                         "success": True,
                         "availableModels": [
                             "qwen3-0.6b",
+                            "qwen3-0.6b-base",
                             "qwen3-1.7b",
                             "qwen3-4b-instruct-2507",
                         ],
@@ -240,6 +245,7 @@ class LocalProviderAdapter(ProviderAdapter):
             "success": True,
             "availableModels": [
                 "qwen3-0.6b",
+                "qwen3-0.6b-base",
                 "qwen3-1.7b",
                 "qwen3-4b-instruct-2507",
             ],
@@ -263,15 +269,51 @@ class LocalProviderAdapter(ProviderAdapter):
             if max_local_threads is not None
             else min(default_threads, 8)
         )
-        llm = Llama(
-            model_path=str(model_path),
-            n_ctx=context_length,
-            n_threads=n_threads,
-            verbose=False,
-        )
-        # Keep at most 1 model loaded in memory to protect desktop RAM
+        # Keep at most 1 model loaded in memory to protect desktop RAM; unload
+        # before allocating the new model/context so peak memory stays bounded.
         if self._loaded_models:
             self.unload_all()
+
+        try:
+            llm = Llama(
+                model_path=str(model_path),
+                n_ctx=context_length,
+                n_threads=n_threads,
+                verbose=False,
+            )
+        except Exception as exc:
+            if not _is_llama_context_error(exc):
+                raise
+            # Retry with CPU-only (n_gpu_layers=0) and progressively smaller
+            # context lengths in case KV-cache or VRAM allocation failed.
+            fallback_attempts: list[tuple[int, int]] = [(context_length, 0)]
+            for candidate_ctx in (2048, 1024, 512):
+                if candidate_ctx < context_length:
+                    fallback_attempts.append((candidate_ctx, 0))
+
+            llm = None
+            last_exc: Exception = exc
+            for ctx_try, gpu_layers in fallback_attempts:
+                gc.collect()
+                try:
+                    llm = Llama(
+                        model_path=str(model_path),
+                        n_ctx=ctx_try,
+                        n_threads=n_threads,
+                        n_gpu_layers=gpu_layers,
+                        verbose=False,
+                    )
+                    break
+                except Exception as retry_exc:
+                    last_exc = retry_exc
+                    if not _is_llama_context_error(retry_exc):
+                        raise
+            if llm is None:
+                raise RuntimeError(
+                    f"{last_exc} (insufficient RAM/VRAM or context length {context_length} too large; "
+                    "try lowering context length in Settings or closing other memory-heavy apps)"
+                ) from last_exc
+
         self._loaded_models[key] = llm
         self._last_used_at[key] = time.monotonic()
         return llm
@@ -345,12 +387,31 @@ class LocalProviderAdapter(ProviderAdapter):
                             loop.call_soon_threadsafe(
                                 queue.put_nowait, ("delta", delta_text)
                             )
+                    full_text_str = "".join(full_text)
+                    if usage_obj is None:
+                        try:
+                            prompt_str = "\n".join(
+                                str(m.get("content") or "") for m in messages
+                            )
+                            if hasattr(llm, "tokenize"):
+                                p_tok = len(llm.tokenize(prompt_str.encode("utf-8")))
+                                c_tok = len(llm.tokenize(full_text_str.encode("utf-8")))
+                            else:
+                                p_tok = max(1, len(prompt_str) // 4) if prompt_str else 0
+                                c_tok = max(1, len(full_text_str) // 4) if full_text_str else 0
+                            usage_obj = TokenUsage(
+                                promptTokens=p_tok,
+                                completionTokens=c_tok,
+                                totalTokens=p_tok + c_tok,
+                            )
+                        except Exception:
+                            pass
                     loop.call_soon_threadsafe(
                         queue.put_nowait,
                         (
                             "done",
                             {
-                                "content": "".join(full_text),
+                                "content": full_text_str,
                                 "finish_reason": finish_reason,
                                 "usage": usage_obj,
                             },
@@ -386,6 +447,24 @@ class LocalProviderAdapter(ProviderAdapter):
                         if isinstance(usage_raw, dict) and usage_raw
                         else None
                     )
+                    if usage_obj is None:
+                        try:
+                            prompt_str = "\n".join(
+                                str(m.get("content") or "") for m in messages
+                            )
+                            if hasattr(llm, "tokenize"):
+                                p_tok = len(llm.tokenize(prompt_str.encode("utf-8")))
+                                c_tok = len(llm.tokenize(str(content).encode("utf-8")))
+                            else:
+                                p_tok = max(1, len(prompt_str) // 4) if prompt_str else 0
+                                c_tok = max(1, len(str(content)) // 4) if content else 0
+                            usage_obj = TokenUsage(
+                                promptTokens=p_tok,
+                                completionTokens=c_tok,
+                                totalTokens=p_tok + c_tok,
+                            )
+                        except Exception:
+                            pass
                     loop.call_soon_threadsafe(
                         queue.put_nowait,
                         (

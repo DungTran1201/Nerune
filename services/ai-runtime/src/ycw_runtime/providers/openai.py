@@ -204,11 +204,18 @@ class OpenAIProviderAdapter(ProviderAdapter):
                 if tc.get("function", {}).get("name")
             ]
             u = data.get("usage") or {}
+            prompt_details = u.get("prompt_tokens_details") or {}
+            cached_tok = (
+                prompt_details.get("cached_tokens")
+                if isinstance(prompt_details, dict)
+                else None
+            )
             usage = (
                 TokenUsage(
                     promptTokens=u.get("prompt_tokens"),
                     completionTokens=u.get("completion_tokens"),
                     totalTokens=u.get("total_tokens"),
+                    cachedPromptTokens=cached_tok,
                 )
                 if u
                 else None
@@ -272,10 +279,17 @@ class OpenAIProviderAdapter(ProviderAdapter):
                         entry["rawArgs"] += str(fn["arguments"])
                 u = data.get("usage")
                 if u:
+                    prompt_details = u.get("prompt_tokens_details") or {}
+                    cached_tok = (
+                        prompt_details.get("cached_tokens")
+                        if isinstance(prompt_details, dict)
+                        else None
+                    )
                     usage_stream = TokenUsage(
                         promptTokens=u.get("prompt_tokens"),
                         completionTokens=u.get("completion_tokens"),
                         totalTokens=u.get("total_tokens"),
+                        cachedPromptTokens=cached_tok,
                     )
                     if on_delta:
                         await on_delta(None, usage_stream)

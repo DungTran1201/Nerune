@@ -91,7 +91,25 @@ class AnthropicProviderAdapter(ProviderAdapter):
             "stream": stream,
         }
         if req.system_prompt:
-            payload["system"] = req.system_prompt
+            stable = (req.stable_prompt_prefix or "").strip()
+            if (
+                stable
+                and len(stable) >= 1024
+                and req.system_prompt.startswith(stable)
+            ):
+                remainder = req.system_prompt[len(stable) :].lstrip("\n")
+                sys_blocks: list[dict[str, Any]] = [
+                    {
+                        "type": "text",
+                        "text": stable,
+                        "cache_control": {"type": "ephemeral"},
+                    }
+                ]
+                if remainder:
+                    sys_blocks.append({"type": "text", "text": remainder})
+                payload["system"] = sys_blocks
+            else:
+                payload["system"] = req.system_prompt
         if req.temperature is not None:
             payload["temperature"] = req.temperature
         if req.top_p is not None:
@@ -211,11 +229,19 @@ class AnthropicProviderAdapter(ProviderAdapter):
             u = data.get("usage") or {}
             in_tok = int(u.get("input_tokens") or 0)
             out_tok = int(u.get("output_tokens") or 0)
+            cache_read = u.get("cache_read_input_tokens")
+            cache_create = u.get("cache_creation_input_tokens")
             usage = (
                 TokenUsage(
                     promptTokens=in_tok,
                     completionTokens=out_tok,
                     totalTokens=in_tok + out_tok,
+                    cacheReadInputTokens=int(cache_read)
+                    if cache_read is not None
+                    else None,
+                    cacheCreationInputTokens=int(cache_create)
+                    if cache_create is not None
+                    else None,
                 )
                 if u
                 else None
@@ -233,6 +259,8 @@ class AnthropicProviderAdapter(ProviderAdapter):
         finish_reason: str | None = None
         prompt_tokens = 0
         completion_tokens = 0
+        cache_read_tokens: int | None = None
+        cache_create_tokens: int | None = None
 
         async with client.stream(
             "POST",
@@ -254,11 +282,14 @@ class AnthropicProviderAdapter(ProviderAdapter):
                     continue
                 ev_type = data.get("type")
                 if ev_type == "message_start":
-                    prompt_tokens = int(
-                        (data.get("message") or {}).get("usage", {}).get(
-                            "input_tokens", 0
+                    msg_usage = (data.get("message") or {}).get("usage", {})
+                    prompt_tokens = int(msg_usage.get("input_tokens", 0))
+                    if msg_usage.get("cache_read_input_tokens") is not None:
+                        cache_read_tokens = int(msg_usage["cache_read_input_tokens"])
+                    if msg_usage.get("cache_creation_input_tokens") is not None:
+                        cache_create_tokens = int(
+                            msg_usage["cache_creation_input_tokens"]
                         )
-                    )
                 elif ev_type == "content_block_start":
                     idx = int(data.get("index", 0))
                     cb = data.get("content_block") or {}
@@ -295,6 +326,8 @@ class AnthropicProviderAdapter(ProviderAdapter):
                 promptTokens=prompt_tokens,
                 completionTokens=completion_tokens,
                 totalTokens=prompt_tokens + completion_tokens,
+                cacheReadInputTokens=cache_read_tokens,
+                cacheCreationInputTokens=cache_create_tokens,
             )
             if (prompt_tokens or completion_tokens)
             else None

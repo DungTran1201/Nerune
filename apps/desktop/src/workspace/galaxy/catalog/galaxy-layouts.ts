@@ -168,7 +168,7 @@ export function mapSkillsToAsteroidBelt(
       rng() * Math.max(0.15, band.outerRadius - band.innerRadius);
     const orbitalAngle = rng() * Math.PI * 2;
     const heightOffset = (rng() - 0.5) * band.verticalThickness;
-    const size = skill.enabled ? 0.24 + rng() * 0.18 : 0.17 + rng() * 0.1;
+    const size = skill.enabled ? 0.28 + rng() * 0.2 : 0.2 + rng() * 0.12;
     const orbitalSpeed =
       (0.14 + rng() * 0.12) * (bandIndex % 2 === 0 ? 1 : 0.86);
     const rotationSpeed = (0.55 + rng() * 1.15) * (rng() > 0.5 ? 1 : -1);
@@ -255,7 +255,7 @@ export function mapRulesToAsteroidBelt(
 
     // Global rules are larger crystalline/octahedral sentinels; agent rules are tighter perimeter shards
     const baseSize =
-      rule.scope === "global" ? 0.38 + rng() * 0.16 : 0.25 + rng() * 0.14;
+      rule.scope === "global" ? 0.55 + rng() * 0.23 : 0.36 + rng() * 0.18;
     const size = rule.enabled ? baseSize : baseSize * 0.72;
     const orbitalSpeed =
       (0.045 + rng() * 0.045) * (rule.scope === "global" ? -1 : 1);
@@ -316,11 +316,11 @@ export const ANDROMEDA_VMAX = 14.0;
 export const ANDROMEDA_CORE_SOFTENING = 240;
 
 export const ANDROMEDA_GALAXY_BOUNDS: GalaxyBounds = {
-  coreRadius: 190,
-  diskRadius: 1480,
-  haloRadius: 2450,
-  deepSpaceRadius: 5200,
-  minInterSystemGap: 160,
+  coreRadius: 210,
+  diskRadius: 2650,
+  haloRadius: 3650,
+  deepSpaceRadius: 7200,
+  minInterSystemGap: 140,
 };
 
 /**
@@ -350,7 +350,7 @@ export function computeDifferentialGalacticOmega(radius: number): number {
   );
 }
 
-const GALACTIC_RING_RADII = [300, 485, 675, 875, 1080, 1295];
+const GALACTIC_RING_RADII = [420, 810, 1210, 1620, 2040, 2470];
 
 /**
  * Computes deterministic non-overlapping 3D Andromeda coordinates along two
@@ -374,7 +374,7 @@ export function computeGalacticSpiralPosition(
   const galacticRadius =
     bandIdx < GALACTIC_RING_RADII.length
       ? GALACTIC_RING_RADII[bandIdx]!
-      : 1295 + (bandIdx - GALACTIC_RING_RADII.length + 1) * 215;
+      : 2470 + (bandIdx - GALACTIC_RING_RADII.length + 1) * 430;
 
   const armBaseOffset = (2 * Math.PI * armIndex) / ANDROMEDA_ARM_COUNT;
   const spiralTheta = computeLogarithmicSpiralAngleForRadius(galacticRadius);

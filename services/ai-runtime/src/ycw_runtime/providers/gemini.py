@@ -316,10 +316,23 @@ class GeminiProviderAdapter(ProviderAdapter):
                         delta_text = chunk.text or extract_visible_text(chunk.content)
                         delta_usage: TokenUsage | None = None
                         if chunk.usage_metadata:
+                            in_details = (
+                                chunk.usage_metadata.get("input_token_details") or {}
+                            )
+                            cached_tok = (
+                                in_details.get("cache_read")
+                                if isinstance(in_details, dict)
+                                else None
+                            )
+                            if cached_tok is None:
+                                cached_tok = chunk.usage_metadata.get(
+                                    "cached_content_token_count"
+                                )
                             delta_usage = TokenUsage(
                                 promptTokens=chunk.usage_metadata.get("input_tokens"),
                                 completionTokens=chunk.usage_metadata.get("output_tokens"),
                                 totalTokens=chunk.usage_metadata.get("total_tokens"),
+                                cachedPromptTokens=cached_tok,
                             )
                         if delta_text or delta_usage is not None:
                             await on_delta(delta_text or None, delta_usage)
@@ -341,10 +354,21 @@ class GeminiProviderAdapter(ProviderAdapter):
 
             usage: TokenUsage | None = None
             if final_ai.usage_metadata:
+                in_details = final_ai.usage_metadata.get("input_token_details") or {}
+                cached_tok = (
+                    in_details.get("cache_read")
+                    if isinstance(in_details, dict)
+                    else None
+                )
+                if cached_tok is None:
+                    cached_tok = final_ai.usage_metadata.get(
+                        "cached_content_token_count"
+                    )
                 usage = TokenUsage(
                     promptTokens=final_ai.usage_metadata.get("input_tokens"),
                     completionTokens=final_ai.usage_metadata.get("output_tokens"),
                     totalTokens=final_ai.usage_metadata.get("total_tokens"),
+                    cachedPromptTokens=cached_tok,
                 )
 
             finish_reason = None

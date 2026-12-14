@@ -1,5 +1,11 @@
 import crypto from "node:crypto";
-import type { AIProviderId, ChatAttachment } from "@vrm/platform-contracts";
+import type {
+  AIProviderId,
+  ChatAttachment,
+  ContextTurnMetadata,
+} from "@vrm/platform-contracts";
+import { estimateTokens } from "@vrm/shared";
+import type { ContextManagementEngine } from "../services/context-management/index.js";
 import type { AuthService } from "../auth-service.js";
 import type { CompanionRepository } from "../companion-repository.js";
 import type { ToolExecutor } from "../tool-executor.js";
@@ -201,6 +207,7 @@ export async function handleChatRoutes(
     localModelManager?: LocalModelManagerService;
     modelUsageService?: ModelUsageService;
     resourceSaverService?: ResourceSaverService;
+    contextManagementEngine?: ContextManagementEngine;
     solarisBridge?: AgentSolarisBridgeService;
   },
 ): Promise<boolean> {
@@ -360,11 +367,20 @@ export async function handleChatRoutes(
       conversationId,
     );
 
+    const taskPlan = await contextComposer
+      .routeIntent(userId, agent, rawContent, {
+        hasAttachments: attachments.length > 0,
+      })
+      .catch(() => undefined);
+
     const prepared = contextComposer.prepareContext(userId, agent, rawContent, {
       conversationId,
       incognito: Boolean(body.incognito),
       requestedModel: body.model,
       requestedProvider: body.provider,
+      taskPlan,
+      history: chatHistory,
+      attachments,
     });
 
     const modelPrefs = companionRepo.getModelManagerPreferences(userId);
@@ -472,11 +488,41 @@ export async function handleChatRoutes(
       Object.keys(requestOverrides).length > 0 ? requestOverrides : undefined,
     );
 
+    let turnHistory = chatHistory;
+    let effectiveSystemPrompt = prepared.systemPrompt;
+    let contextManagementMeta: ContextTurnMetadata | null = null;
+
+    if (deps.contextManagementEngine) {
+      const resolvedContextCfg =
+        deps.contextManagementEngine.configs.resolveEffectiveConfig(
+          userId,
+          activeProvider,
+          activeModel,
+          conversationId,
+        );
+      if (resolvedContextCfg.effective.enabled) {
+        const assembled =
+          deps.contextManagementEngine.assembler.assembleForTurn({
+            userId,
+            conversationId,
+            config: resolvedContextCfg.effective,
+            activeSource: resolvedContextCfg.activeSource,
+            baseSystemPrompt: prepared.systemPrompt,
+            tools: prepared.tools,
+            memoryCapsule: prepared.memoryCapsule,
+            modelContextLimit: effectiveParams.contextLength,
+          });
+        turnHistory = assembled.history;
+        effectiveSystemPrompt = assembled.systemPrompt;
+        contextManagementMeta = assembled.metadata;
+      }
+    }
+
     const optimization = deps.resourceSaverService
       ? deps.resourceSaverService.optimizeChatContext(
           {
             config: modelPrefs.resourceSaver,
-            history: chatHistory,
+            history: turnHistory,
             memories: prepared.memories,
             candidateMemories: prepared.candidateMemories,
             attachments,
@@ -487,7 +533,7 @@ export async function handleChatRoutes(
       : {
           applied: false,
           mode: modelPrefs.resourceSaver.profile,
-          history: chatHistory,
+          history: turnHistory,
           memories: prepared.memories,
           candidateMemories: prepared.candidateMemories,
           attachments,
@@ -554,6 +600,9 @@ export async function handleChatRoutes(
         provider: activeProvider,
         model: activeModel,
         ...(fallbackInfo ? { fallbackInfo } : {}),
+        ...(contextManagementMeta
+          ? { contextManagement: contextManagementMeta }
+          : {}),
       });
     }
 
@@ -595,7 +644,7 @@ export async function handleChatRoutes(
           apiKey: targetApiKey,
           modelPath: targetModelPath,
           userMessage: rawContent,
-          systemPrompt: prepared.systemPrompt,
+          systemPrompt: effectiveSystemPrompt,
           history: effectiveHistory,
           attachments: effectiveAttachments,
           agent: prepared.agent,
@@ -623,6 +672,12 @@ export async function handleChatRoutes(
           confirmedToolCallIds: Array.isArray(body.confirmedToolCallIds)
             ? body.confirmedToolCallIds.map(String)
             : undefined,
+          contextPlan: prepared.contextPlan,
+          costBreakdown: prepared.costBreakdown,
+          ...(prepared.taskPlan ? { taskPlan: prepared.taskPlan } : {}),
+          ...(prepared.stabilityZones?.stableContext
+            ? { stablePromptPrefix: prepared.stabilityZones.stableContext }
+            : {}),
         },
         {
           onDelta: isStream
@@ -758,14 +813,29 @@ export async function handleChatRoutes(
         result.usage?.totalTokens,
       );
 
+      const fallbackPromptTokens =
+        result.usage?.promptTokens && result.usage.promptTokens > 0
+          ? result.usage.promptTokens
+          : estimateTokens(
+              `${effectiveSystemPrompt}\n${effectiveHistory.map((h) => h.content).join("\n")}\n${rawContent}`,
+            );
+      const fallbackCompletionTokens =
+        result.usage?.completionTokens && result.usage.completionTokens > 0
+          ? result.usage.completionTokens
+          : estimateTokens(result.content);
+      const fallbackTotalTokens =
+        result.usage?.totalTokens && result.usage.totalTokens > 0
+          ? result.usage.totalTokens
+          : fallbackPromptTokens + fallbackCompletionTokens;
+
       deps.modelUsageService?.recordUsage(userId, {
         provider: activeProvider,
         modelId: activeModel,
         conversationId,
         requestId,
-        promptTokens: result.usage?.promptTokens,
-        completionTokens: result.usage?.completionTokens,
-        totalTokens: result.usage?.totalTokens,
+        promptTokens: fallbackPromptTokens,
+        completionTokens: fallbackCompletionTokens,
+        totalTokens: fallbackTotalTokens,
         latencyMs: result.latencyMs || Date.now() - turnStartedAt,
         status: fallbackInfo ? "fallback" : "success",
         fallbackFromProvider: fallbackInfo?.fromProvider,
@@ -850,6 +920,9 @@ export async function handleChatRoutes(
         provider: activeProvider,
         model: activeModel,
         ...(fallbackInfo ? { fallbackInfo } : {}),
+        ...(contextManagementMeta
+          ? { contextManagement: contextManagementMeta }
+          : {}),
         usage: result.usage,
         finishReason: result.finishReason,
         latencyMs: result.latencyMs,

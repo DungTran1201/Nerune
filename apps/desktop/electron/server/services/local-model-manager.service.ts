@@ -5,11 +5,14 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type {
   HardwareEvaluationReport,
+  HuggingFaceGgufFile,
+  HuggingFaceLookupResult,
+  LocalModelEligibility,
   LocalModelId,
   LocalModelItem,
   LocalModelStatus,
 } from "@vrm/platform-contracts";
-import { LOCAL_QWEN3_MODELS } from "@vrm/shared";
+import { DEFAULT_MODEL_PARAMETERS, LOCAL_QWEN3_MODELS } from "@vrm/shared";
 import { HardwareEvaluatorService } from "./hardware-evaluator.service.js";
 import { createLogger } from "./logger.js";
 
@@ -41,9 +44,50 @@ interface ActiveDownloadState {
   startedAt: number;
 }
 
+function normalizeHuggingFaceRepoId(raw: string): string {
+  let cleaned = raw.trim();
+  cleaned = cleaned.replace(/^https?:\/\/(?:www\.)?huggingface\.co\//i, "");
+  cleaned = cleaned.replace(/\/(?:tree|blob|resolve)\/.*$/i, "");
+  cleaned = cleaned.replace(/^\/+|\/+$/g, "");
+  if (
+    cleaned.includes("..") ||
+    !/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/.test(cleaned)
+  ) {
+    throw new LocalModelGateError(
+      "invalid_huggingface_repo",
+      400,
+      "Enter a valid HuggingFace repository ID (e.g. unsloth/Qwen3-0.6B-GGUF)",
+    );
+  }
+  return cleaned;
+}
+
+function inferQuantization(filename: string): string {
+  const m = filename.match(/(Q\d+_[A-Z0-9_]+|BF16|F16|F32|IQ\d+_[A-Z0-9]+)/i);
+  return m ? m[1]!.toUpperCase() : "GGUF";
+}
+
+function inferParamSize(text: string): string {
+  const m = text.match(/(\d+(?:\.\d+)?[BM])\b/i);
+  return m ? m[1]!.toUpperCase() : "Custom";
+}
+
+interface ResolvedLocalSpec {
+  id: string;
+  displayName: string;
+  family: string;
+  parameterSize: string;
+  quantization: string;
+  fileName: string;
+  downloadUrl: string;
+  sizeBytes: number;
+  source: "builtin" | "huggingface";
+  repoId?: string;
+}
+
 export class LocalModelManagerService {
   private readonly activeDownloads = new Map<
-    LocalModelId,
+    string,
     ActiveDownloadState
   >();
 
@@ -59,8 +103,201 @@ export class LocalModelManagerService {
     this.ensureCatalogSeeded();
   }
 
-  public isSupportedModelId(modelId: string): modelId is LocalModelId {
-    return LOCAL_QWEN3_MODELS.some((m) => m.id === modelId);
+  public isSupportedModelId(modelId: string): boolean {
+    if (LOCAL_QWEN3_MODELS.some((m) => m.id === modelId)) return true;
+    const row = this.db
+      .prepare("SELECT 1 FROM local_models WHERE id = ?")
+      .get(modelId);
+    return Boolean(row);
+  }
+
+  private resolveModelSpec(modelId: string): ResolvedLocalSpec | null {
+    const builtin = LOCAL_QWEN3_MODELS.find((m) => m.id === modelId);
+    if (builtin) {
+      return {
+        ...builtin,
+        source: "builtin",
+      };
+    }
+    const row = this.db
+      .prepare("SELECT * FROM local_models WHERE id = ?")
+      .get(modelId) as Record<string, any> | undefined;
+    if (!row) return null;
+    let meta: { downloadUrl?: string; repoId?: string } = {};
+    if (typeof row.hardware_report_json === "string") {
+      try {
+        meta = JSON.parse(row.hardware_report_json);
+      } catch {
+        meta = {};
+      }
+    }
+    const downloadUrl =
+      meta.downloadUrl ||
+      (meta.repoId
+        ? `https://huggingface.co/${meta.repoId}/resolve/main/${encodeURIComponent(String(row.file_name))}`
+        : "");
+    if (!downloadUrl) return null;
+    return {
+      id: String(row.id),
+      displayName: String(row.display_name),
+      family: String(row.family || "huggingface"),
+      parameterSize: String(row.parameter_size || "Custom"),
+      quantization: String(row.quantization || "GGUF"),
+      fileName: String(row.file_name),
+      downloadUrl,
+      sizeBytes: Number(row.size_bytes || 0),
+      source: "huggingface",
+      repoId: meta.repoId,
+    };
+  }
+
+  public async lookupHuggingFaceRepo(
+    repoInput: string,
+  ): Promise<HuggingFaceLookupResult> {
+    const repoId = normalizeHuggingFaceRepoId(repoInput);
+    const apiUrl = `https://huggingface.co/api/models/${repoId}?blobs=true`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12_000);
+
+    try {
+      const res = await this.fetcher(apiUrl, { signal: controller.signal });
+      if (!res.ok) {
+        logger.warn("huggingface_repo_lookup_failed", {
+          system: "TS-ControlPlane",
+          service: "LocalModelManagerService",
+          output: { repoId, status: res.status },
+        });
+        throw new LocalModelGateError(
+          "huggingface_repo_not_found",
+          res.status === 404 || res.status === 401 ? 404 : 502,
+          `HuggingFace repository "${repoId}" was not found or is private (HTTP ${res.status}).`,
+        );
+      }
+      const data = (await res.json()) as {
+        siblings?: Array<{
+          rfilename?: string;
+          size?: number;
+          lfs?: { size?: number };
+        }>;
+      };
+      const files: HuggingFaceGgufFile[] = [];
+      let hasSafetensors = false;
+      for (const s of data.siblings || []) {
+        const fname = String(s.rfilename || "");
+        if (fname.toLowerCase().endsWith(".safetensors")) {
+          hasSafetensors = true;
+        }
+        if (!fname.toLowerCase().endsWith(".gguf")) continue;
+        if (fname.includes("/") || fname.includes("\\") || fname.includes("..")) {
+          continue;
+        }
+        const sizeBytes =
+          typeof s.size === "number"
+            ? s.size
+            : typeof s.lfs?.size === "number"
+              ? s.lfs.size
+              : null;
+        files.push({
+          filename: fname,
+          sizeBytes,
+          quantization: inferQuantization(fname),
+        });
+      }
+      if (files.length === 0) {
+        const detail = hasSafetensors
+          ? `No .gguf files found in "${repoId}". This repository contains .safetensors weights, which cannot run on the local GGUF engine — please enter a "-GGUF" repository instead.`
+          : `No .gguf files found in HuggingFace repository "${repoId}".`;
+        logger.warn("huggingface_no_gguf_files", {
+          system: "TS-ControlPlane",
+          service: "LocalModelManagerService",
+          output: {
+            repoId,
+            hasSafetensors,
+            reason: hasSafetensors
+              ? "Repository contains .safetensors weights only (no .gguf)"
+              : "Repository contains no .gguf files",
+          },
+        });
+        throw new LocalModelGateError(
+          "no_gguf_files_found",
+          404,
+          detail,
+        );
+      }
+      return { repoId, files };
+    } catch (err: any) {
+      if (err instanceof LocalModelGateError) throw err;
+      throw new LocalModelGateError(
+        "huggingface_lookup_failed",
+        502,
+        err?.message || `Failed to query HuggingFace repository "${repoId}".`,
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  public async registerAndDownloadHuggingFaceModel(input: {
+    repoId: string;
+    filename: string;
+    displayName?: string;
+    sizeBytes?: number | null;
+  }): Promise<LocalModelItem> {
+    const repoId = normalizeHuggingFaceRepoId(input.repoId);
+    const filename = path.basename(String(input.filename || "").trim());
+    if (
+      !filename ||
+      !filename.toLowerCase().endsWith(".gguf") ||
+      filename.includes("..")
+    ) {
+      throw new LocalModelGateError(
+        "invalid_gguf_filename",
+        400,
+        "A valid .gguf filename is required.",
+      );
+    }
+
+    const safeSlug = `${repoId}--${filename.replace(/\.gguf$/i, "")}`
+      .replace(/[^a-zA-Z0-9._-]/g, "--")
+      .slice(0, 96);
+    const modelId = `hf--${safeSlug}`;
+    const downloadUrl = `https://huggingface.co/${repoId}/resolve/main/${encodeURIComponent(filename)}`;
+    const quant = inferQuantization(filename);
+    const paramSize = inferParamSize(`${repoId} ${filename}`);
+    const displayName =
+      input.displayName?.trim() || `${repoId.split("/")[1]} (${quant})`;
+    const sizeBytes =
+      typeof input.sizeBytes === "number" && input.sizeBytes > 0
+        ? Math.floor(input.sizeBytes)
+        : 0;
+    const now = new Date().toISOString();
+
+    this.db
+      .prepare(
+        `INSERT INTO local_models (
+          id, display_name, family, parameter_size, quantization, file_name,
+          local_path, size_bytes, downloaded_bytes, status, hardware_eligible,
+          hardware_report_json, updated_at
+        ) VALUES (?, ?, 'huggingface', ?, ?, ?, NULL, ?, 0, 'not_downloaded', 1, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          display_name = excluded.display_name,
+          file_name = excluded.file_name,
+          size_bytes = CASE WHEN excluded.size_bytes > 0 THEN excluded.size_bytes ELSE local_models.size_bytes END,
+          hardware_report_json = excluded.hardware_report_json,
+          updated_at = excluded.updated_at`,
+      )
+      .run(
+        modelId,
+        displayName,
+        paramSize,
+        quant,
+        filename,
+        sizeBytes,
+        JSON.stringify({ downloadUrl, repoId }),
+        now,
+      );
+
+    return this.startDownload(modelId);
   }
 
   /**
@@ -97,10 +334,14 @@ export class LocalModelManagerService {
 
     const now = new Date().toISOString();
     const stmt = this.db.prepare(
-      `INSERT OR IGNORE INTO local_models (
+      `INSERT INTO local_models (
         id, display_name, family, parameter_size, quantization, file_name,
         local_path, size_bytes, downloaded_bytes, status, hardware_eligible, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 0, 'not_downloaded', 0, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 0, 'not_downloaded', 0, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        display_name = excluded.display_name,
+        file_name = CASE WHEN local_models.status != 'ready' THEN excluded.file_name ELSE local_models.file_name END,
+        size_bytes = CASE WHEN local_models.status != 'ready' THEN excluded.size_bytes ELSE local_models.size_bytes END`,
     );
 
     for (const model of LOCAL_QWEN3_MODELS) {
@@ -133,7 +374,16 @@ export class LocalModelManagerService {
 
     const models: LocalModelItem[] = LOCAL_QWEN3_MODELS.map((spec) => {
       const row = rows.find((r) => r.id === spec.id);
-      const eligibility = hardwareReport.modelEligibility[spec.id];
+      const eligibility: LocalModelEligibility =
+        hardwareReport.modelEligibility[spec.id] || {
+          modelId: spec.id,
+          eligible: true,
+          tier: "compatible",
+          estimatedTokensPerSec: 15,
+          checks: [],
+          blockingReasons: [],
+          warnings: [],
+        };
       const active = this.activeDownloads.get(spec.id);
 
       let status = (row?.status || "not_downloaded") as LocalModelStatus;
@@ -206,6 +456,87 @@ export class LocalModelManagerService {
       };
     });
 
+    const builtinIds = new Set<string>(LOCAL_QWEN3_MODELS.map((m) => m.id));
+    const customRows = rows.filter((r) => !builtinIds.has(String(r.id)));
+    for (const row of customRows) {
+      const id = String(row.id);
+      const spec = this.resolveModelSpec(id);
+      if (!spec) continue;
+      const active = this.activeDownloads.get(id);
+      let status = (row.status || "not_downloaded") as LocalModelStatus;
+      let downloadedBytes = Number(row.downloaded_bytes || 0);
+      let totalBytes = Number(row.size_bytes || spec.sizeBytes);
+      let localPath: string | null = row.local_path || null;
+
+      if (status === "downloading" && !active) status = "cancelled";
+      if (status === "ready") {
+        const expectedPath = localPath || this.resolveSafeModelPath(spec.fileName);
+        if (!fs.existsSync(expectedPath)) {
+          status = "not_downloaded";
+          localPath = null;
+          downloadedBytes = 0;
+        } else {
+          localPath = expectedPath;
+        }
+      }
+      let speedBps: number | undefined;
+      let etaSeconds: number | undefined;
+      if (active) {
+        status = "downloading";
+        downloadedBytes = active.downloadedBytes;
+        totalBytes = active.totalBytes || totalBytes;
+        speedBps = active.speedBps;
+        etaSeconds = active.etaSeconds;
+      }
+      const percent =
+        status === "ready"
+          ? 100
+          : totalBytes > 0
+            ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100))
+            : 0;
+      const customEligibility: LocalModelEligibility = {
+        modelId: id as LocalModelId,
+        eligible: true,
+        tier: "compatible",
+        estimatedTokensPerSec: 15,
+        checks: [],
+        blockingReasons: [],
+        warnings: [],
+      };
+      models.push({
+        id,
+        provider: "local",
+        displayName: spec.displayName,
+        family: spec.family,
+        parameterSize: spec.parameterSize,
+        quantization: spec.quantization,
+        fileName: spec.fileName,
+        downloadUrl: spec.downloadUrl,
+        source: "huggingface",
+        repoId: spec.repoId,
+        sizeBytes: totalBytes,
+        downloadedBytes,
+        percent,
+        speedBps,
+        etaSeconds,
+        localPath,
+        status,
+        errorMessage: row.error_message || undefined,
+        installedAt: row.installed_at || undefined,
+        updatedAt: row.updated_at || hardwareReport.evaluatedAt,
+        requirements: {
+          minRamGb: 4,
+          recommendedRamGb: 8,
+          minFreeRamGb: 1,
+          minDiskGb: 1,
+          minCpuCores: 2,
+          recommendedVramGb: 2,
+        },
+        defaultParameters: { ...DEFAULT_MODEL_PARAMETERS },
+        eligibility: customEligibility,
+      });
+    }
+
     return { models, hardwareReport };
   }
 
@@ -251,12 +582,28 @@ export class LocalModelManagerService {
       );
     }
 
-    const spec = LOCAL_QWEN3_MODELS.find((m) => m.id === modelId)!;
+    const spec = this.resolveModelSpec(modelId);
+    if (!spec) {
+      throw new LocalModelGateError(
+        "unknown_local_model",
+        404,
+        `Unsupported local model: ${modelId}`,
+      );
+    }
     const report = await this.hardwareEvaluator.evaluate({
       modelsDir: this.modelsDir,
       forceRefresh: true,
     });
-    const eligibility = report.modelEligibility[modelId];
+    const eligibility: LocalModelEligibility =
+      report.modelEligibility[modelId] || {
+        modelId: modelId as LocalModelId,
+        eligible: true,
+        tier: "compatible",
+        estimatedTokensPerSec: 15,
+        checks: [],
+        blockingReasons: [],
+        warnings: [],
+      };
 
     if (!eligibility.eligible) {
       throw new LocalModelGateError(
@@ -288,6 +635,10 @@ export class LocalModelManagerService {
     this.activeDownloads.set(modelId, state);
 
     const now = new Date().toISOString();
+    const reportPayload =
+      spec.source === "huggingface"
+        ? { ...eligibility, downloadUrl: spec.downloadUrl, repoId: spec.repoId }
+        : eligibility;
     this.db
       .prepare(
         `UPDATE local_models
@@ -295,7 +646,7 @@ export class LocalModelManagerService {
              hardware_eligible = 1, hardware_report_json = ?, updated_at = ?
          WHERE id = ?`,
       )
-      .run(JSON.stringify(eligibility), now, modelId);
+      .run(JSON.stringify(reportPayload), now, modelId);
 
     // Execute streaming download asynchronously in background
     void this.runDownloadTask(
@@ -311,8 +662,8 @@ export class LocalModelManagerService {
   }
 
   private async runDownloadTask(
-    modelId: LocalModelId,
-    spec: (typeof LOCAL_QWEN3_MODELS)[number],
+    modelId: string,
+    spec: ResolvedLocalSpec,
     targetPath: string,
     state: ActiveDownloadState,
     expectedSha256?: string,
@@ -479,10 +830,16 @@ export class LocalModelManagerService {
       this.activeDownloads.delete(modelId);
     }
 
-    const spec = LOCAL_QWEN3_MODELS.find((m) => m.id === modelId)!;
+    const spec = this.resolveModelSpec(modelId);
+    if (!spec) return;
     const targetPath = this.resolveSafeModelPath(spec.fileName);
     await fsp.unlink(targetPath).catch(() => {});
     await fsp.unlink(`${targetPath}.part`).catch(() => {});
+
+    if (spec.source === "huggingface") {
+      this.db.prepare("DELETE FROM local_models WHERE id = ?").run(modelId);
+      return;
+    }
 
     this.db
       .prepare(

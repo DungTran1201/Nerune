@@ -138,7 +138,7 @@ export class StarSystemScene {
       });
       this.disposables.push(this.starGlowMaterial);
       this.starGlowSprite = new THREE.Sprite(this.starGlowMaterial);
-      const glowSpan = definition.star.radius * 4.4;
+      const glowSpan = definition.star.radius * 3.4;
       this.starGlowSprite.scale.set(glowSpan, glowSpan, 1);
       this.starRoot.add(this.starGlowSprite);
     } else {
@@ -308,7 +308,7 @@ export class StarSystemScene {
       shared.unitHitSphere,
       shared.invisibleHitMaterial,
     );
-    hitMesh.scale.setScalar(planetDef.radius * 1.55);
+    hitMesh.scale.setScalar(Math.max(planetDef.radius * 1.65, 0.95));
     hitMesh.userData = {
       kind: "planet",
       systemId: this.definition.id,
@@ -399,7 +399,7 @@ export class StarSystemScene {
       shared.unitHitSphere,
       shared.invisibleHitMaterial,
     );
-    hitMesh.scale.setScalar(satDef.radius * 2.5);
+    hitMesh.scale.setScalar(Math.max(satDef.radius * 2.5, 0.42));
     hitMesh.userData = {
       kind: "satellite",
       systemId: this.definition.id,

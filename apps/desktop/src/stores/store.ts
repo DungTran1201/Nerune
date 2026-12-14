@@ -38,9 +38,11 @@ import type {
   ModelParameters,
   ModelUsageDashboardSnapshot,
   ResourceSaverConfig,
+  ContextManagementSnapshotResponse,
+  UpsertContextManagementConfigRequest,
   UsageTimeWindow,
-  LocalModelId,
   LocalModelItem,
+  HuggingFaceLookupResult,
   LocalResourceTelemetrySnapshot,
   HardwareEvaluationReport,
   UserMemoryProfileDTO,
@@ -176,6 +178,9 @@ export interface AppState {
   modelUsageError: string | null;
   localResourceTelemetry: LocalResourceTelemetrySnapshot | null;
   localTelemetryLoading: boolean;
+  contextManagement: ContextManagementSnapshotResponse | null;
+  contextManagementLoading: boolean;
+  contextManagementError: string | null;
   // Agent Vision state (isolated from chat)
   visionModels: VisionModelCatalogItem[];
   visionActiveModelId: string | null;
@@ -477,6 +482,9 @@ const state = reactive<AppState>({
   modelUsageError: null,
   localResourceTelemetry: null,
   localTelemetryLoading: false,
+  contextManagement: null,
+  contextManagementLoading: false,
+  contextManagementError: null,
   visionModels: CURATED_YOLO_VISION_MODELS.map((spec) => ({
     id: spec.id,
     displayName: spec.displayName,
@@ -3449,7 +3457,59 @@ export function useAppStore() {
     }
   }
 
-  async function downloadLocalModel(modelId: LocalModelId) {
+  async function lookupHuggingFaceModel(
+    repoId: string,
+  ): Promise<HuggingFaceLookupResult | null> {
+    state.modelManagerError = null;
+    try {
+      const res = (await apiRequest(
+        "/api/v1/models/local/huggingface/lookup",
+        {
+          method: "POST",
+          body: JSON.stringify({ repoId }),
+        },
+      )) as HuggingFaceLookupResult;
+      return res;
+    } catch (err: any) {
+      state.modelManagerError =
+        err?.message || "Failed to look up HuggingFace repository";
+      throw err;
+    }
+  }
+
+  async function downloadHuggingFaceModel(payload: {
+    repoId: string;
+    filename: string;
+    displayName?: string;
+    sizeBytes?: number | null;
+  }) {
+    state.modelManagerError = null;
+    try {
+      const res = await apiRequest(
+        "/api/v1/models/local/huggingface/download",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+      );
+      if (res?.model) {
+        const idx = state.localModels.findIndex((m) => m.id === res.model.id);
+        if (idx !== -1) {
+          state.localModels[idx] = res.model;
+        } else {
+          state.localModels.push(res.model);
+        }
+      }
+      scheduleLocalDownloadPoll();
+      return res?.model || null;
+    } catch (err: any) {
+      state.modelManagerError =
+        err?.message || "Failed to start HuggingFace model download";
+      throw err;
+    }
+  }
+
+  async function downloadLocalModel(modelId: string) {
     state.modelManagerError = null;
     try {
       const res = await apiRequest("/api/v1/models/local/download", {
@@ -3470,7 +3530,7 @@ export function useAppStore() {
     }
   }
 
-  async function cancelLocalModelDownload(modelId: LocalModelId) {
+  async function cancelLocalModelDownload(modelId: string) {
     state.modelManagerError = null;
     try {
       await apiRequest("/api/v1/models/local/cancel", {
@@ -3488,7 +3548,7 @@ export function useAppStore() {
     }
   }
 
-  async function deleteLocalModel(modelId: LocalModelId) {
+  async function deleteLocalModel(modelId: string) {
     state.modelManagerError = null;
     try {
       await apiRequest(`/api/v1/models/local/${encodeURIComponent(modelId)}`, {
@@ -3837,6 +3897,76 @@ export function useAppStore() {
         ...patch,
       },
     });
+  }
+
+  async function fetchContextManagementConfig(params?: {
+    provider?: AIProviderId;
+    modelId?: string;
+    conversationId?: string;
+  }): Promise<ContextManagementSnapshotResponse | null> {
+    if (!state.isAuthenticated || state.isGuest) return null;
+    state.contextManagementLoading = true;
+    state.contextManagementError = null;
+    try {
+      const qs = new URLSearchParams();
+      if (params?.provider) qs.set("provider", params.provider);
+      if (params?.modelId) qs.set("modelId", params.modelId);
+      if (params?.conversationId) {
+        qs.set("conversationId", params.conversationId);
+      }
+      const query = qs.toString();
+      const res = (await apiRequest(
+        `/api/v1/models/context-config${query ? `?${query}` : ""}`,
+      )) as ContextManagementSnapshotResponse;
+      state.contextManagement = res;
+      return res;
+    } catch (err: any) {
+      state.contextManagementError =
+        err?.message || "Failed to load Context Management config";
+      return null;
+    } finally {
+      state.contextManagementLoading = false;
+    }
+  }
+
+  async function saveContextManagementConfig(
+    payload: UpsertContextManagementConfigRequest,
+  ): Promise<ContextManagementSnapshotResponse | null> {
+    if (!state.isAuthenticated || state.isGuest) return null;
+    state.contextManagementError = null;
+    try {
+      await apiRequest("/api/v1/models/context-config", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      return await fetchContextManagementConfig({
+        provider: payload.provider,
+        modelId: payload.modelId,
+        conversationId: payload.conversationId,
+      });
+    } catch (err: any) {
+      state.contextManagementError =
+        err?.message || "Failed to save Context Management config";
+      throw err;
+    }
+  }
+
+  async function deleteContextManagementOverride(
+    scope: "model" | "conversation",
+    targetKey: string,
+    refreshParams?: {
+      provider?: AIProviderId;
+      modelId?: string;
+      conversationId?: string;
+    },
+  ): Promise<ContextManagementSnapshotResponse | null> {
+    if (!state.isAuthenticated || state.isGuest) return null;
+    state.contextManagementError = null;
+    const qs = new URLSearchParams({ scope, targetKey });
+    await apiRequest(`/api/v1/models/context-config?${qs.toString()}`, {
+      method: "DELETE",
+    });
+    return await fetchContextManagementConfig(refreshParams);
   }
 
   async function unloadLocalModelsNow(): Promise<{
@@ -4774,6 +4904,9 @@ export function useAppStore() {
     fetchModelUsageDashboard,
     fetchLocalResourceTelemetry,
     updateResourceSaverConfig,
+    fetchContextManagementConfig,
+    saveContextManagementConfig,
+    deleteContextManagementOverride,
     unloadLocalModelsNow,
     evaluateHardware,
     getModelParameters,
@@ -4781,6 +4914,8 @@ export function useAppStore() {
     resetModelConfig,
     updateModelManagerPreferences,
     downloadLocalModel,
+    lookupHuggingFaceModel,
+    downloadHuggingFaceModel,
     cancelLocalModelDownload,
     deleteLocalModel,
     fetchMemoryOverview,

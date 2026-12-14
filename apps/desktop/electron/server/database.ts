@@ -708,6 +708,11 @@ export function initSchema(
   if (!appliedVersions.has(16)) {
     runMigration016(db);
   }
+
+  // Migration 017: Context Management (Model Management configs & conversation context snapshots)
+  if (!appliedVersions.has(17)) {
+    runMigration017(db);
+  }
 }
 
 function runMigration014(db: DatabaseSync): void {
@@ -959,6 +964,72 @@ function runMigration016(db: DatabaseSync): void {
     db.prepare(
       "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
     ).run(16, "016_agent_solaris_tool_bindings", new Date().toISOString());
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+function runMigration017(db: DatabaseSync): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS context_management_configs (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        scope TEXT NOT NULL CHECK (scope IN ('global', 'model', 'conversation')),
+        target_key TEXT NOT NULL,
+        enabled INTEGER,
+        conversation_steps INTEGER,
+        token_budget INTEGER,
+        compression_strategy TEXT CHECK (compression_strategy IN ('raw', 'structured', 'adaptive')),
+        incremental_compression INTEGER,
+        preserve_goals INTEGER,
+        preserve_decisions INTEGER,
+        preserve_constraints INTEGER,
+        preserve_facts INTEGER,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+        UNIQUE(user_id, scope, target_key)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_context_mgmt_configs_lookup
+        ON context_management_configs(user_id, scope, target_key);
+
+      CREATE TABLE IF NOT EXISTS conversation_context_snapshots (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        strategy TEXT NOT NULL CHECK (strategy IN ('raw', 'structured', 'adaptive')),
+        config_hash TEXT NOT NULL,
+        last_message_id TEXT,
+        last_message_created_at TEXT,
+        message_count INTEGER NOT NULL DEFAULT 0,
+        source_message_ids_json TEXT NOT NULL DEFAULT '[]',
+        structured_context_json TEXT NOT NULL,
+        compressed_text TEXT NOT NULL,
+        token_count INTEGER NOT NULL DEFAULT 0,
+        is_stale INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_context_snapshots_conv_ver
+        ON conversation_context_snapshots(user_id, conversation_id, version DESC);
+
+      CREATE INDEX IF NOT EXISTS idx_context_snapshots_stale
+        ON conversation_context_snapshots(conversation_id, is_stale);
+    `);
+
+    db.prepare(
+      "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(17, "017_context_management", new Date().toISOString());
 
     db.exec("COMMIT");
   } catch (err) {

@@ -8,6 +8,7 @@ import type {
 import type { CompanionRepository } from "./companion-repository.js";
 import { sanitizeForMemoryCapsule } from "./memory/domain.js";
 import { AgentToolAuthorizationService } from "./security/agent-tool-authorization.service.js";
+import { ToolExecutionOptimizerService } from "./services/context/tool-execution-optimizer.service.js";
 
 export interface ToolHandlerContext {
   userId: string;
@@ -95,7 +96,6 @@ export const BUILTIN_TOOL_DEFINITIONS = {
   },
 } satisfies Record<string, ToolDefinition>;
 
-const MAX_RESULT_BYTES = 64 * 1024; // 64 KB
 const DEFAULT_TIMEOUT_MS = 5000;
 
 /**
@@ -172,6 +172,11 @@ export class ToolExecutor {
   private canonicalNames = new Map<string, string>();
   private companionRepo: CompanionRepository;
   public readonly authorizationService: AgentToolAuthorizationService;
+  public readonly optimizer = new ToolExecutionOptimizerService();
+
+  public getOptimizationStats() {
+    return this.optimizer.getStats();
+  }
 
   constructor(companionRepo: CompanionRepository) {
     this.companionRepo = companionRepo;
@@ -371,10 +376,10 @@ export class ToolExecutor {
   }
 
   public validateParameters(
-    schema: Record<string, ToolParameterSchema>,
+    schema: Record<string, ToolParameterSchema> | undefined,
     args: Record<string, unknown>,
   ): { valid: boolean; error?: string } {
-    for (const [paramName, paramDef] of Object.entries(schema)) {
+    for (const [paramName, paramDef] of Object.entries(schema || {})) {
       const val = args[paramName];
 
       if (val === undefined || val === null) {
@@ -523,97 +528,80 @@ export class ToolExecutor {
       companionRepo: this.companionRepo,
     };
 
-    try {
-      const executionPromise = Promise.resolve(handler(args, context));
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        setTimeout(
-          () => reject(new Error(`EXECUTION_TIMEOUT_${timeoutMs}`)),
-          timeoutMs,
-        );
-      });
-
-      const result = await Promise.race([executionPromise, timeoutPromise]);
-
-      // Output Size Boundary Check
-      const serialized = JSON.stringify(result);
-      if (serialized && serialized.length > MAX_RESULT_BYTES) {
-        this.companionRepo.recordAgentAuditEvent(
-          userId,
-          agent?.id ?? request.agentId ?? null,
-          "tool_execution_failed",
-          "failure",
-          `Tool "${toolRecord.name}" output exceeded size limit`,
-          { toolId: toolRecord.id, errorCode: "execution_failed" },
-        );
-        return {
-          success: false,
-          toolId,
-          error: {
-            code: "execution_failed",
-            message: `Tool output exceeded maximum size limit of ${MAX_RESULT_BYTES} bytes`,
-          },
-          executionTimeMs: Date.now() - startTime,
-        };
-      }
-
-      const executionTimeMs = Date.now() - startTime;
-      this.companionRepo.recordAgentAuditEvent(
+    return this.optimizer.executeWithOptimization(
+      {
         userId,
-        agent?.id ?? request.agentId ?? null,
-        "tool_execution_succeeded",
-        "success",
-        `Executed tool "${toolRecord.name}" in ${executionTimeMs}ms`,
-        {
-          toolId: toolRecord.id,
-          toolName: toolRecord.name,
-          executionTimeMs,
-        },
-      );
+        agentId: agent?.id ?? request.agentId,
+        conversationId: request.conversationId,
+        toolId: toolRecord.id,
+        toolName: toolRecord.name,
+        permissionLevel: toolRecord.permissionLevel,
+        args,
+        idempotencyKey: request.idempotencyKey,
+        forceRefresh: request.forceRefresh,
+        resourceVersion: request.resourceVersion,
+      },
+      async () => {
+        try {
+          const executionPromise = Promise.resolve(handler(args, context));
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            setTimeout(
+              () => reject(new Error(`EXECUTION_TIMEOUT_${timeoutMs}`)),
+              timeoutMs,
+            );
+          });
 
-      return {
-        success: true,
-        toolId,
-        result,
-        executionTimeMs,
-      };
-    } catch (err: any) {
-      const executionTimeMs = Date.now() - startTime;
-      const isTimeout = Boolean(
-        err.message && err.message.startsWith("EXECUTION_TIMEOUT_"),
-      );
-      this.companionRepo.recordAgentAuditEvent(
-        userId,
-        agent?.id ?? request.agentId ?? null,
-        "tool_execution_failed",
-        "failure",
-        err.message || `Tool "${toolRecord.name}" execution failed`,
-        {
-          toolId: toolRecord.id,
-          errorCode: isTimeout ? "execution_timeout" : "execution_failed",
-        },
-      );
-      if (isTimeout) {
-        return {
-          success: false,
-          toolId,
-          error: {
-            code: "execution_timeout",
-            message: `Tool execution timed out after ${timeoutMs}ms`,
-          },
-          executionTimeMs,
-        };
-      }
+          const result = await Promise.race([executionPromise, timeoutPromise]);
 
-      return {
-        success: false,
-        toolId,
-        error: {
-          code: "execution_failed",
-          message:
-            err.message || "Tool execution encountered an unexpected error",
-        },
-        executionTimeMs,
-      };
-    }
+          const executionTimeMs = Date.now() - startTime;
+          this.companionRepo.recordAgentAuditEvent(
+            userId,
+            agent?.id ?? request.agentId ?? null,
+            "tool_execution_succeeded",
+            "success",
+            `Executed tool "${toolRecord.name}" in ${executionTimeMs}ms`,
+            {
+              toolId: toolRecord.id,
+              toolName: toolRecord.name,
+              executionTimeMs,
+            },
+          );
+
+          return {
+            success: true,
+            toolId,
+            result,
+            executionTimeMs,
+          };
+        } catch (err: any) {
+          const executionTimeMs = Date.now() - startTime;
+          const isTimeout = Boolean(
+            err.message && err.message.startsWith("EXECUTION_TIMEOUT_"),
+          );
+          this.companionRepo.recordAgentAuditEvent(
+            userId,
+            agent?.id ?? request.agentId ?? null,
+            "tool_execution_failed",
+            "failure",
+            err.message || `Tool "${toolRecord.name}" execution failed`,
+            {
+              toolId: toolRecord.id,
+              errorCode: isTimeout ? "execution_timeout" : "execution_failed",
+            },
+          );
+          return {
+            success: false,
+            toolId,
+            error: {
+              code: isTimeout ? "execution_timeout" : "execution_failed",
+              message: isTimeout
+                ? `Tool execution timed out after ${timeoutMs}ms`
+                : err.message || "Tool execution encountered an unexpected error",
+            },
+            executionTimeMs,
+          };
+        }
+      },
+    );
   }
 }

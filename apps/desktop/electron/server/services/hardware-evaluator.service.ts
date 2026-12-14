@@ -331,6 +331,7 @@ export function evaluateHardwareAgainstCatalog(
       { cpuSlope: number; cpuMin: number; cpuMax: number; gpuTps: number }
     > = {
       "qwen3-0.6b": { cpuSlope: 3.5, cpuMin: 8, cpuMax: 45, gpuTps: 65 },
+      "qwen3-0.6b-base": { cpuSlope: 3.5, cpuMin: 8, cpuMax: 45, gpuTps: 65 },
       "qwen3-1.7b": { cpuSlope: 1.6, cpuMin: 4, cpuMax: 24, gpuTps: 40 },
       "qwen3-4b-instruct-2507": {
         cpuSlope: 0.9,

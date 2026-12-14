@@ -31,6 +31,17 @@ export interface GalaxyLoadOptions {
 
 const LIVE_SPECTRAL_POOL = ["G", "B", "A", "F", "K", "O", "M"] as const;
 
+const SPECTRAL_STAR_RADII: Record<(typeof LIVE_SPECTRAL_POOL)[number], number> =
+  {
+    O: 7.8,
+    B: 7.1,
+    A: 6.6,
+    F: 6.3,
+    G: 6.2,
+    K: 5.7,
+    M: 5.0,
+  };
+
 function buildLiveBlueprint(
   agent: AgentProfile,
   index: number,
@@ -46,6 +57,7 @@ function buildLiveBlueprint(
     "G";
   const seed =
     agent.galaxyLayout?.seed ?? 99000 + (idHash % 90000) + index * 37;
+  const starRadius = SPECTRAL_STAR_RADII[spectralType] ?? 6.8;
 
   return {
     systemId: safeId,
@@ -54,14 +66,14 @@ function buildLiveBlueprint(
     layoutType: agent.galaxyLayout?.layoutType || "live-companion-system",
     seed,
     spectralType,
-    starRadius: 2.75,
+    starRadius,
     starRotationPeriod: 16,
     starRotationDirection: 1,
     starAxialTilt: 0.1,
     skillBelt: createBeltBlueprintSafe(
       "dual-stream",
-      4.5,
-      6.9,
+      14.0,
+      19.5,
       0.07,
       0.78,
       "#38bdf8",
@@ -70,15 +82,15 @@ function buildLiveBlueprint(
     ),
     ruleBelt: createBeltBlueprintSafe(
       "dual-stream",
-      35.0,
-      40.5,
+      96.0,
+      110.0,
       -0.06,
       0.78,
       "#fbbf24",
       "#38bdf8",
       2,
     ),
-    boundaryRadius: 46,
+    boundaryRadius: 118,
     planets: [
       {
         category: "Presentation",
@@ -88,7 +100,7 @@ function buildLiveBlueprint(
         atmosphereColor: "#ddd6fe",
         orbitColor: "#a78bfa",
         materialStyle: "cryo-silicate",
-        radius: 1.5,
+        radius: 0.58,
         eccentricity: 0.04,
         inclination: 0.05,
         longitudeOfAscendingNode: 0.4,
@@ -108,7 +120,7 @@ function buildLiveBlueprint(
         atmosphereColor: "#99f6e4",
         orbitColor: "#2dd4bf",
         materialStyle: "cyber-titanium",
-        radius: 1.7,
+        radius: 0.88,
         eccentricity: 0.06,
         inclination: -0.07,
         longitudeOfAscendingNode: 2.1,
@@ -130,7 +142,7 @@ function buildLiveBlueprint(
         atmosphereColor: "#bae6fd",
         orbitColor: "#38bdf8",
         materialStyle: "terracotta-archive",
-        radius: 1.85,
+        radius: 1.48,
         eccentricity: 0.05,
         inclination: 0.09,
         longitudeOfAscendingNode: 3.9,
@@ -151,7 +163,7 @@ function buildLiveBlueprint(
         atmosphereColor: "#fde68a",
         orbitColor: "#f59e0b",
         materialStyle: "basalt-forge",
-        radius: 1.75,
+        radius: 1.32,
         eccentricity: 0.05,
         inclination: -0.06,
         longitudeOfAscendingNode: 5.1,
@@ -161,7 +173,8 @@ function buildLiveBlueprint(
         rotationPeriod: 14,
         rotationDirection: -1,
         axialTilt: 0.18,
-        hasRings: false,
+        hasRings: true,
+        ringColor: "#fcd34d",
       },
       {
         category: "Memory & Knowledge",
@@ -172,7 +185,7 @@ function buildLiveBlueprint(
         atmosphereColor: "#fbcfe8",
         orbitColor: "#ec4899",
         materialStyle: "cryo-silicate",
-        radius: 1.9,
+        radius: 1.06,
         eccentricity: 0.04,
         inclination: 0.08,
         longitudeOfAscendingNode: 1.3,

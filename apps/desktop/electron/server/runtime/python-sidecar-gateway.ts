@@ -640,6 +640,14 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
               timeoutMs: input.timeoutMs ?? 180000,
               stream: input.stream,
               confirmedToolCallIds: input.confirmedToolCallIds || [],
+              ...(input.contextPlan ? { contextPlan: input.contextPlan } : {}),
+              ...(input.costBreakdown
+                ? { costBreakdown: input.costBreakdown }
+                : {}),
+              ...(input.taskPlan ? { taskPlan: input.taskPlan } : {}),
+              ...(input.stablePromptPrefix
+                ? { stablePromptPrefix: input.stablePromptPrefix }
+                : {}),
             },
           ),
         );

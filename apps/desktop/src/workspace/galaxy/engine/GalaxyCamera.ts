@@ -20,18 +20,18 @@ const ARM_BOUNDS: GalaxyCameraBounds = {
 };
 
 const SYSTEM_BOUNDS: GalaxyCameraBounds = {
-  minDistance: 16,
-  maxDistance: 280,
+  minDistance: 14,
+  maxDistance: 560,
 };
 
 const PLANET_BOUNDS: GalaxyCameraBounds = {
-  minDistance: 4.5,
-  maxDistance: 64,
+  minDistance: 2.2,
+  maxDistance: 84,
 };
 
 const RESOURCE_BOUNDS: GalaxyCameraBounds = {
-  minDistance: 3.2,
-  maxDistance: 42,
+  minDistance: 1.5,
+  maxDistance: 48,
 };
 
 function easeInOutCubic(t: number): number {
@@ -219,7 +219,7 @@ export class GalaxyCamera {
     );
     this.targetAzimuth = 0.54;
     this.targetPolar = 1.06;
-    this.targetDistance = Math.max(76, boundaryRadius * 2.05);
+    this.targetDistance = Math.max(96, boundaryRadius * 1.85);
     this.updateDynamicClipping(0.4, this.galaxyBounds.deepSpaceRadius * 1.85);
   }
 
@@ -232,12 +232,12 @@ export class GalaxyCamera {
     this.mode = "system";
     this.targetPanOffset.set(0, 0, 0);
     this.beginCurvedFlightTo(starPos);
-    this.activeMinDistance = Math.max(starRadius * 2.6, 8.0);
+    this.activeMinDistance = Math.max(starRadius * 2.4, 12.0);
     this.activeMaxDistance = Math.max(
       SYSTEM_BOUNDS.maxDistance,
       boundaryRadius * 3.8,
     );
-    this.targetDistance = Math.max(starRadius * 5.2, 20);
+    this.targetDistance = Math.max(starRadius * 4.4, 24);
     this.updateDynamicClipping(0.3, this.galaxyBounds.deepSpaceRadius * 1.8);
   }
 
@@ -252,16 +252,19 @@ export class GalaxyCamera {
     this.targetAnchor.set(planetPos.x, planetPos.y, planetPos.z);
     this.activeMinDistance = Math.max(
       PLANET_BOUNDS.minDistance,
-      planetRadius * 2.5,
+      planetRadius * 2.4,
     );
-    this.activeMaxDistance = PLANET_BOUNDS.maxDistance;
-    this.targetDistance = Math.max(11.0, planetRadius * 6.4);
+    this.activeMaxDistance = Math.max(
+      PLANET_BOUNDS.maxDistance,
+      planetRadius * 28,
+    );
+    this.targetDistance = Math.max(7.2, planetRadius * 7.8);
     this.updateDynamicClipping(0.2, this.galaxyBounds.deepSpaceRadius * 1.6);
   }
 
   public focusResource(
     worldPos: { x: number; y: number; z: number },
-    radius = 0.6,
+    radius = 0.35,
   ): void {
     this.hyperspaceDriven = false;
     this.mode = "resource";
@@ -270,10 +273,10 @@ export class GalaxyCamera {
     this.targetAnchor.set(worldPos.x, worldPos.y, worldPos.z);
     this.activeMinDistance = Math.max(
       RESOURCE_BOUNDS.minDistance,
-      radius * 4.0,
+      radius * 4.5,
     );
     this.activeMaxDistance = RESOURCE_BOUNDS.maxDistance;
-    this.targetDistance = Math.max(7.4, radius * 12);
+    this.targetDistance = Math.max(3.8, radius * 14);
     this.updateDynamicClipping(0.15, this.galaxyBounds.deepSpaceRadius * 1.5);
   }
 
@@ -319,7 +322,7 @@ export class GalaxyCamera {
         ? this.galaxyBounds.diskRadius * 0.9
         : this.mode === "arm"
           ? 480
-          : 72;
+          : Math.max(180, this.targetDistance * 0.65);
     if (this.targetPanOffset.length() > maxPan) {
       this.targetPanOffset.setLength(maxPan);
     }
@@ -344,15 +347,15 @@ export class GalaxyCamera {
     } else if (this.mode === "system") {
       this.targetAzimuth = 0.54;
       this.targetPolar = 1.06;
-      this.targetDistance = Math.max(76, boundaryRadius * 2.05);
+      this.targetDistance = Math.max(96, boundaryRadius * 1.85);
     } else if (this.mode === "planet") {
       this.targetAzimuth = 0.54;
       this.targetPolar = 1.06;
-      this.targetDistance = 12.5;
+      this.targetDistance = 10.5;
     } else {
       this.targetAzimuth = 0.54;
       this.targetPolar = 1.06;
-      this.targetDistance = 8.2;
+      this.targetDistance = 5.4;
     }
   }
 
@@ -398,7 +401,7 @@ export class GalaxyCamera {
     );
     this.targetAzimuth = 0.54;
     this.targetPolar = 1.06;
-    this.targetDistance = Math.max(76, boundaryRadius * 2.08);
+    this.targetDistance = Math.max(96, boundaryRadius * 1.85);
     this.updateDynamicClipping(0.35, this.galaxyBounds.deepSpaceRadius * 2.1);
   }
 

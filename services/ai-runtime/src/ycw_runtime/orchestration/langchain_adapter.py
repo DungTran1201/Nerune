@@ -49,6 +49,7 @@ class YcwProviderChatModel(BaseChatModel):
     model_path: str | None = None
     timeout_sec: float = 180.0
     base_url: str | None = None
+    stable_prompt_prefix: str | None = None
     streaming_enabled: bool = True
 
     _adapter: ProviderAdapter = PrivateAttr()
@@ -78,6 +79,7 @@ class YcwProviderChatModel(BaseChatModel):
         model_path: str | None = None,
         timeout_sec: float = 180.0,
         base_url: str | None = None,
+        stable_prompt_prefix: str | None = None,
         streaming_enabled: bool = True,
         on_delta: DeltaEmitter | None = None,
     ) -> None:
@@ -96,6 +98,7 @@ class YcwProviderChatModel(BaseChatModel):
             model_path=model_path,
             timeout_sec=timeout_sec,
             base_url=base_url,
+            stable_prompt_prefix=stable_prompt_prefix,
             streaming_enabled=streaming_enabled,
         )
         self._adapter = adapter
@@ -153,6 +156,7 @@ class YcwProviderChatModel(BaseChatModel):
             model_path=self.model_path,
             timeout_sec=self.timeout_sec,
             base_url=self.base_url,
+            stable_prompt_prefix=self.stable_prompt_prefix,
         )
 
         emitted_text = False

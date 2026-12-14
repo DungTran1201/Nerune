@@ -59,11 +59,23 @@ def _merge_usage(
             completionTokens=nxt.completionTokens,
             totalTokens=nxt.totalTokens,
         )
+    def _sum_opt(a: int | None, b: int | None) -> int | None:
+        if a is None and b is None:
+            return None
+        return (a or 0) + (b or 0)
+
     return TokenUsage(
         promptTokens=(acc.promptTokens or 0) + (nxt.promptTokens or 0),
         completionTokens=(acc.completionTokens or 0)
         + (nxt.completionTokens or 0),
         totalTokens=(acc.totalTokens or 0) + (nxt.totalTokens or 0),
+        cachedPromptTokens=_sum_opt(acc.cachedPromptTokens, nxt.cachedPromptTokens),
+        cacheReadInputTokens=_sum_opt(
+            acc.cacheReadInputTokens, nxt.cacheReadInputTokens
+        ),
+        cacheCreationInputTokens=_sum_opt(
+            acc.cacheCreationInputTokens, nxt.cacheCreationInputTokens
+        ),
     )
 
 
@@ -715,6 +727,7 @@ class AgentRunner:
                     repeat_penalty=req.repeatPenalty,
                     context_length=req.contextLength,
                     max_local_threads=req.maxLocalThreads,
+                    stable_prompt_prefix=req.stablePromptPrefix,
                     model_path=req.modelPath,
                     timeout_sec=max(1.0, req.timeoutMs / 1000.0),
                     base_url=req.baseUrl,

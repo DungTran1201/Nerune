@@ -3,13 +3,14 @@ import { ref, reactive, computed, onMounted } from "vue";
 import { useAppStore } from "@vrm/app-core";
 import type {
   AIProviderId,
-  LocalModelId,
+  HuggingFaceGgufFile,
   LocalModelItem,
   ModelParameters,
 } from "@vrm/platform-contracts";
 import AppIcon from "../../components/AppIcon.vue";
 import LocalModelResourceDashboard from "../components/LocalModelResourceDashboard.vue";
 import ModelUsageDashboard from "../components/ModelUsageDashboard.vue";
+import ContextManagementPanel from "../components/ContextManagementPanel.vue";
 
 const store = useAppStore();
 
@@ -38,12 +39,139 @@ const paramDraft = reactive<ModelParameters>({
   contextLength: 8192,
 });
 
-const activeZone = ref<"all" | "api" | "local">("all");
+const activeZone = ref<"all" | "api" | "local" | "usage" | "context">("all");
 const expandedChecks = reactive<Record<string, boolean>>({});
+const configParamModelKey = ref<string>("");
+const hfRepoInput = ref("");
+const hfLookupLoading = ref(false);
+const hfResolvedRepoId = ref<string | null>(null);
+const hfGgufFiles = ref<HuggingFaceGgufFile[]>([]);
+const hfSelectedFilename = ref("");
+const hfDownloading = ref(false);
+const hfError = ref<string | null>(null);
+
+async function handleLookupHuggingFace() {
+  const raw = hfRepoInput.value.trim();
+  if (!raw) return;
+  hfLookupLoading.value = true;
+  hfError.value = null;
+  hfResolvedRepoId.value = null;
+  hfGgufFiles.value = [];
+  hfSelectedFilename.value = "";
+  try {
+    const res = await store.lookupHuggingFaceModel(raw);
+    if (res && res.files.length > 0) {
+      hfResolvedRepoId.value = res.repoId;
+      hfGgufFiles.value = res.files;
+      const preferred =
+        res.files.find((f) => /q4_k_m/i.test(f.filename)) || res.files[0]!;
+      hfSelectedFilename.value = preferred.filename;
+    }
+  } catch (err: any) {
+    hfError.value =
+      err?.message || "Failed to look up HuggingFace repository.";
+  } finally {
+    hfLookupLoading.value = false;
+  }
+}
+
+async function handleDownloadHuggingFace() {
+  if (!hfResolvedRepoId.value || !hfSelectedFilename.value) return;
+  const file = hfGgufFiles.value.find(
+    (f) => f.filename === hfSelectedFilename.value,
+  );
+  hfDownloading.value = true;
+  hfError.value = null;
+  try {
+    await store.downloadHuggingFaceModel({
+      repoId: hfResolvedRepoId.value,
+      filename: hfSelectedFilename.value,
+      sizeBytes: file?.sizeBytes ?? undefined,
+    });
+    paramSaveNotice.value = `Started downloading ${hfSelectedFilename.value}`;
+    setTimeout(() => {
+      paramSaveNotice.value = null;
+    }, 3000);
+  } catch (err: any) {
+    hfError.value =
+      err?.message || "Failed to start HuggingFace model download.";
+  } finally {
+    hfDownloading.value = false;
+  }
+}
+
+const configurableModels = computed(() => {
+  const list: Array<{
+    key: string;
+    label: string;
+    provider: AIProviderId;
+    modelId: string;
+    displayName: string;
+  }> = [];
+  for (const conn of store.state.modelConnections) {
+    if (conn.selectedModel) {
+      list.push({
+        key: `${conn.provider}:${conn.selectedModel}`,
+        label: `${conn.displayName} — ${conn.selectedModel}`,
+        provider: conn.provider,
+        modelId: conn.selectedModel,
+        displayName: conn.selectedModel,
+      });
+    }
+    for (const m of conn.availableModels || []) {
+      if (m !== conn.selectedModel) {
+        list.push({
+          key: `${conn.provider}:${m}`,
+          label: `${conn.displayName} — ${m}`,
+          provider: conn.provider,
+          modelId: m,
+          displayName: m,
+        });
+      }
+    }
+  }
+  for (const lm of store.state.localModels) {
+    list.push({
+      key: `local:${lm.id}`,
+      label: `Local — ${lm.displayName}`,
+      provider: "local",
+      modelId: lm.id,
+      displayName: lm.displayName,
+    });
+  }
+  return list;
+});
+
+const selectedConfigModel = computed(
+  () =>
+    configurableModels.value.find((m) => m.key === configParamModelKey.value) ||
+    configurableModels.value[0] ||
+    null,
+);
+
+function selectConfigParamModel(key: string) {
+  configParamModelKey.value = key;
+  const target = configurableModels.value.find((m) => m.key === key);
+  if (!target) return;
+  const current = store.getModelParameters(target.provider, target.modelId);
+  Object.assign(paramDraft, {
+    temperature: current.temperature,
+    maxTokens: current.maxTokens,
+    topP: current.topP,
+    topK: current.topK ?? 40,
+    presencePenalty: current.presencePenalty ?? 0,
+    frequencyPenalty: current.frequencyPenalty ?? 0,
+    repeatPenalty: current.repeatPenalty ?? 1.1,
+    contextLength: current.contextLength ?? 8192,
+  });
+}
 
 onMounted(() => {
   store.fetchSecrets();
   store.fetchModelManagerState(false);
+  if (configurableModels.value.length > 0 && !configParamModelKey.value) {
+    selectConfigParamModel(configurableModels.value[0]!.key);
+  }
 });
 
 const readyLocalModels = computed(() =>
@@ -236,7 +364,7 @@ async function handleDownloadLocal(model: LocalModelItem) {
   }
 }
 
-async function handleCancelLocal(modelId: LocalModelId) {
+async function handleCancelLocal(modelId: string) {
   try {
     await store.cancelLocalModelDownload(modelId);
   } catch {
@@ -244,7 +372,7 @@ async function handleCancelLocal(modelId: LocalModelId) {
   }
 }
 
-async function handleDeleteLocal(modelId: LocalModelId) {
+async function handleDeleteLocal(modelId: string) {
   try {
     await store.deleteLocalModel(modelId);
   } catch {
@@ -319,6 +447,22 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
             readyLocalModels.length
           }}</span>
         </button>
+        <button
+          id="mm-zone-tab-usage"
+          type="button"
+          :class="['mm-zone-tab', { active: activeZone === 'usage' }]"
+          @click="activeZone = 'usage'"
+        >
+          <span>Usage &amp; Telemetry</span>
+        </button>
+        <button
+          id="mm-zone-tab-context"
+          type="button"
+          :class="['mm-zone-tab', { active: activeZone === 'context' }]"
+          @click="activeZone = 'context'"
+        >
+          <span>Configurations</span>
+        </button>
       </nav>
     </div>
 
@@ -353,11 +497,11 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
             >ZONE 01 · API KEY &amp; CLOUD</span
           >
           <h3 class="zone-heading">
-            Encrypted API Key Vault, Cloud Providers &amp; Usage Analytics
+            Encrypted API Key Vault &amp; Cloud Providers
           </h3>
           <p class="zone-subtitle">
-            Manage AES-256-GCM encrypted keys, test provider connectivity, tune
-            cloud parameters, and monitor token consumption with Resource Saver.
+            Manage AES-256-GCM encrypted keys, test provider connectivity, and
+            choose your active Cloud model.
           </p>
         </div>
         <span class="vault-count-pill font-mono">
@@ -365,15 +509,12 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
         </span>
       </div>
 
-      <!-- Zone 1 Top Grid: Left (API Key Vault) | Right (Usage Analytics & Resource Saver) -->
-      <div class="mm-top-grid">
-        <div class="mm-left-col">
-          <!-- Integrated API Key Vault (KMS / AES-256-GCM) -->
-          <section
-            id="api-key-vault-section"
-            class="vault-card"
-            aria-label="Unified API Key Vault"
-          >
+      <!-- Integrated API Key Vault (Full-width structured bar) -->
+      <section
+        id="api-key-vault-section"
+        class="vault-card vault-card-full"
+        aria-label="Unified API Key Vault"
+      >
             <div class="vault-header-row">
               <div class="vault-title-block">
                 <AppIcon name="secrets" size="16" />
@@ -509,16 +650,9 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
               </div>
             </div>
           </section>
-        </div>
 
-        <div class="mm-right-col">
-          <!-- Real-Time Usage Dashboard & Resource Saver -->
-          <ModelUsageDashboard />
-        </div>
-      </div>
-
-      <!-- Cloud AI Providers & Parameters -->
-      <h4 class="group-heading">Cloud AI Providers &amp; Parameters</h4>
+      <!-- Cloud AI Providers -->
+      <h4 class="group-heading">Cloud AI Providers</h4>
       <div class="providers-list">
         <div
           v-for="conn in store.state.modelConnections"
@@ -684,19 +818,6 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
             </select>
             <button
               v-if="conn.selectedModel"
-              :id="`tune-params-${conn.provider}`"
-              type="button"
-              class="btn-secondary btn-sm"
-              @click="toggleParamEditor(conn.provider, conn.selectedModel)"
-            >
-              {{
-                editingParamKey === `${conn.provider}:${conn.selectedModel}`
-                  ? "Close Parameters"
-                  : "Tune Parameters"
-              }}
-            </button>
-            <button
-              v-if="conn.selectedModel"
               type="button"
               class="btn-secondary btn-sm"
               @click="handleUseModelInChat(conn.provider, conn.selectedModel)"
@@ -710,108 +831,199 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
             </button>
           </div>
 
-          <!-- Per-Model Parameter Customization Drawer -->
-          <div
-            v-if="
-              conn.selectedModel &&
-              editingParamKey === `${conn.provider}:${conn.selectedModel}`
-            "
-            :id="`params-drawer-${conn.provider}`"
-            class="params-drawer"
-          >
-            <div class="params-grid">
-              <div class="param-field">
-                <label class="param-label"
-                  >Temperature ({{ paramDraft.temperature }})</label
-                >
-                <input
-                  v-model.number="paramDraft.temperature"
-                  type="range"
-                  min="0"
-                  max="2"
-                  step="0.05"
-                />
-              </div>
-              <div class="param-field">
-                <label class="param-label">Max Tokens</label>
-                <input
-                  v-model.number="paramDraft.maxTokens"
-                  type="number"
-                  min="64"
-                  max="131072"
-                  class="param-input"
-                />
-              </div>
-              <div class="param-field">
-                <label class="param-label">Top-P ({{ paramDraft.topP }})</label>
-                <input
-                  v-model.number="paramDraft.topP"
-                  type="range"
-                  min="0.05"
-                  max="1"
-                  step="0.05"
-                />
-              </div>
-              <div class="param-field">
-                <label class="param-label">Top-K</label>
-                <input
-                  v-model.number="paramDraft.topK"
-                  type="number"
-                  min="1"
-                  max="200"
-                  class="param-input"
-                />
-              </div>
-              <div class="param-field">
-                <label class="param-label">Presence Penalty</label>
-                <input
-                  v-model.number="paramDraft.presencePenalty"
-                  type="number"
-                  min="-2"
-                  max="2"
-                  step="0.1"
-                  class="param-input"
-                />
-              </div>
-              <div class="param-field">
-                <label class="param-label">Frequency Penalty</label>
-                <input
-                  v-model.number="paramDraft.frequencyPenalty"
-                  type="number"
-                  min="-2"
-                  max="2"
-                  step="0.1"
-                  class="param-input"
-                />
-              </div>
-            </div>
-            <div class="params-actions">
-              <button
-                :id="`save-params-${conn.provider}`"
-                type="button"
-                class="btn-primary btn-sm"
-                @click="handleSaveParameters(conn.provider, conn.selectedModel)"
-              >
-                Save Parameters
-              </button>
-              <button
-                type="button"
-                class="btn-secondary btn-sm"
-                @click="
-                  handleResetParameters(conn.provider, conn.selectedModel)
-                "
-              >
-                Reset Defaults
-              </button>
-            </div>
-          </div>
-
           <!-- Error notification if any -->
           <div v-if="conn.errorMessage" class="error-strip">
             {{ conn.errorMessage }}
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- ZONE 3: DEDICATED USAGE & TELEMETRY DASHBOARD                    -->
+    <!-- ================================================================ -->
+    <section
+      v-if="activeZone === 'usage'"
+      id="zone-usage-telemetry"
+      class="mm-zone-section"
+      aria-label="Usage and Token Telemetry"
+    >
+      <div class="mm-zone-header">
+        <div class="mm-zone-title-wrap">
+          <span class="zone-kicker font-mono">ZONE 03 · USAGE &amp; TELEMETRY</span>
+          <h3 class="zone-heading">Real-Time Usage &amp; Token Consumption</h3>
+          <p class="zone-sub">
+            Monitor token usage across Cloud and Local Qwen3 models with
+            per-model breakdowns and recent request logs.
+          </p>
+        </div>
+      </div>
+      <ModelUsageDashboard />
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- ZONE 4: DEDICATED CONFIGURATIONS (MODEL PARAMETERS & CONTEXT)    -->
+    <!-- ================================================================ -->
+    <section
+      v-if="activeZone === 'context'"
+      id="zone-context-management"
+      class="mm-zone-section"
+      aria-label="Model Configurations and Context Management"
+    >
+      <div class="mm-zone-header">
+        <div class="mm-zone-title-wrap">
+          <span class="zone-kicker font-mono">ZONE 04 · CONFIGURATIONS</span>
+          <h3 class="zone-heading">Model Parameters &amp; Context Management</h3>
+          <p class="zone-sub">
+            Tune per-model inference parameters and configure context
+            extraction, token budgets, and compression strategies.
+          </p>
+        </div>
+      </div>
+
+      <!-- Model Parameters Card (moved from API Keys & Cloud zone) -->
+      <section
+        v-if="selectedConfigModel"
+        id="configurations-model-params"
+        class="params-drawer"
+        style="margin-bottom: 16px"
+        aria-label="Model Inference Parameters"
+      >
+        <div
+          style="
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+          "
+        >
+          <div>
+            <h4 style="margin: 0; font-size: 14px; font-weight: 600">
+              Model Inference Parameters
+            </h4>
+            <p style="margin: 2px 0 0; font-size: 12px; opacity: 0.7">
+              Select a Cloud or Local model to customize generation parameters.
+            </p>
+          </div>
+          <select
+            id="config-param-model-select"
+            :value="selectedConfigModel.key"
+            class="param-input"
+            style="min-width: 240px"
+            @change="
+              selectConfigParamModel(
+                ($event.target as HTMLSelectElement).value,
+              )
+            "
+          >
+            <option
+              v-for="m in configurableModels"
+              :key="m.key"
+              :value="m.key"
+            >
+              {{ m.label }}
+            </option>
+          </select>
+        </div>
+        <div class="params-grid">
+          <div class="param-field">
+            <label class="param-label"
+              >Temperature ({{ paramDraft.temperature }})</label
+            >
+            <input
+              v-model.number="paramDraft.temperature"
+              type="range"
+              min="0"
+              max="2"
+              step="0.05"
+            />
+          </div>
+          <div class="param-field">
+            <label class="param-label">Max Tokens</label>
+            <input
+              v-model.number="paramDraft.maxTokens"
+              type="number"
+              min="64"
+              max="131072"
+              class="param-input"
+            />
+          </div>
+          <div class="param-field">
+            <label class="param-label">Top-P ({{ paramDraft.topP }})</label>
+            <input
+              v-model.number="paramDraft.topP"
+              type="range"
+              min="0.05"
+              max="1"
+              step="0.05"
+            />
+          </div>
+          <div class="param-field">
+            <label class="param-label">Top-K</label>
+            <input
+              v-model.number="paramDraft.topK"
+              type="number"
+              min="1"
+              max="200"
+              class="param-input"
+            />
+          </div>
+          <div class="param-field">
+            <label class="param-label">Presence Penalty</label>
+            <input
+              v-model.number="paramDraft.presencePenalty"
+              type="number"
+              min="-2"
+              max="2"
+              step="0.1"
+              class="param-input"
+            />
+          </div>
+          <div class="param-field">
+            <label class="param-label">Frequency Penalty</label>
+            <input
+              v-model.number="paramDraft.frequencyPenalty"
+              type="number"
+              min="-2"
+              max="2"
+              step="0.1"
+              class="param-input"
+            />
+          </div>
+        </div>
+        <div class="params-actions">
+          <button
+            id="save-config-params-btn"
+            type="button"
+            class="btn-primary btn-sm"
+            @click="
+              handleSaveParameters(
+                selectedConfigModel.provider,
+                selectedConfigModel.modelId,
+                selectedConfigModel.displayName,
+              )
+            "
+          >
+            Save Parameters
+          </button>
+          <button
+            type="button"
+            class="btn-secondary btn-sm"
+            @click="
+              handleResetParameters(
+                selectedConfigModel.provider,
+                selectedConfigModel.modelId,
+              )
+            "
+          >
+            Reset Defaults
+          </button>
+        </div>
+      </section>
+
+      <ContextManagementPanel />
     </section>
 
     <!-- ================================================================ -->
@@ -978,8 +1190,94 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
         </div>
       </div>
 
+      <!-- Custom HuggingFace GGUF Downloader -->
+      <section
+        id="hf-custom-downloader"
+        class="vault-card vault-card-full"
+        style="margin-bottom: 16px"
+        aria-label="Download Local Model from HuggingFace"
+      >
+        <div class="vault-header-row">
+          <div class="vault-title-block">
+            <AppIcon name="download" size="16" />
+            <div>
+              <h3 class="card-subtitle">Download GGUF from HuggingFace</h3>
+              <p class="provider-desc">
+                Enter a HuggingFace repository ID (e.g.
+                <code>unsloth/Qwen3-0.6B-GGUF</code> or
+                <code>itlwas/Qwen3-0.6B-Base-Q4_K_M-GGUF</code>) to inspect and
+                download any public GGUF model.
+              </p>
+            </div>
+          </div>
+        </div>
+        <form
+          class="vault-quick-form"
+          @submit.prevent="handleLookupHuggingFace"
+        >
+          <div class="vault-input-wrap">
+            <input
+              id="hf-repo-input"
+              v-model="hfRepoInput"
+              type="text"
+              class="secret-input"
+              placeholder="owner/repo (e.g. unsloth/Qwen3-0.6B-GGUF)..."
+              autocomplete="off"
+              :disabled="hfLookupLoading || hfDownloading"
+            />
+          </div>
+          <button
+            id="hf-lookup-btn"
+            type="submit"
+            class="btn-secondary"
+            :disabled="hfLookupLoading || !hfRepoInput.trim()"
+          >
+            {{ hfLookupLoading ? "Searching..." : "Fetch GGUF Files" }}
+          </button>
+        </form>
+        <p
+          v-if="hfError"
+          id="hf-error-banner"
+          class="error-banner"
+          role="alert"
+          style="margin-top: 10px; margin-bottom: 0"
+        >
+          {{ hfError }}
+        </p>
+        <div
+          v-if="hfResolvedRepoId && hfGgufFiles.length > 0"
+          class="model-select-row"
+          style="margin-top: 10px"
+        >
+          <select
+            id="hf-file-select"
+            v-model="hfSelectedFilename"
+            class="model-select"
+            :disabled="hfDownloading"
+          >
+            <option
+              v-for="f in hfGgufFiles"
+              :key="f.filename"
+              :value="f.filename"
+            >
+              {{ f.filename }} ({{ f.quantization
+              }}{{ f.sizeBytes ? ` · ${formatBytes(f.sizeBytes)}` : "" }})
+            </option>
+          </select>
+          <button
+            id="hf-download-btn"
+            type="button"
+            class="btn-primary"
+            :disabled="hfDownloading || !hfSelectedFilename"
+            @click="handleDownloadHuggingFace"
+          >
+            {{ hfDownloading ? "Starting..." : "Download Model" }}
+          </button>
+        </div>
+      </section>
+
       <!-- Local Qwen3 Model Cards -->
-      <h4 class="group-heading">Offline Local Models (Qwen3 GGUF)</h4>
+      <h4 class="group-heading">Offline Local Models (GGUF)</h4>
       <div class="local-models-grid">
         <div
           v-for="model in store.state.localModels"
@@ -1700,9 +1998,19 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
 
 .providers-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
+}
+
+@media (min-width: 920px) {
+  .providers-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.vault-card-full {
+  width: 100%;
 }
 
 .local-models-grid {
@@ -1714,12 +2022,15 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
 
 .provider-card {
   background: var(--bg-card);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-md);
-  padding: 22px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 14px;
   min-width: 0;
+  height: 100%;
 }
 
 .provider-main {
@@ -1883,9 +2194,21 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
 .model-select-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding-top: 8px;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.model-select-row .model-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-select-row .btn-secondary {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .model-label {
