@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+IS_PUBLIC_DISTRIBUTION = (ROOT / ".public-repo").is_file()
 errors: list[str] = []
 
 
@@ -23,10 +24,10 @@ def check_structure() -> None:
         "schemas/backend",
         "schemas/ai-runtime",
         "schemas/openapi",
-        "docs",
-        "diagrams",
         ".agents",
     ]
+    if not IS_PUBLIC_DISTRIBUTION:
+        required_dirs.extend(["docs", "diagrams"])
     for d in required_dirs:
         if not (ROOT / d).is_dir():
             errors.append(f"[structure] Missing required directory: {d}")
@@ -63,6 +64,8 @@ def check_links_and_hygiene() -> None:
 
 
 def check_docs_frontmatter() -> None:
+    if IS_PUBLIC_DISTRIBUTION and not (ROOT / "docs").is_dir():
+        return
     docs_dir = ROOT / "docs"
     seen_ids: dict[str, Path] = {}
     for p in sorted(docs_dir.glob("**/*.md")):
@@ -107,6 +110,8 @@ def check_docs_frontmatter() -> None:
 
 
 def check_diagrams() -> None:
+    if IS_PUBLIC_DISTRIBUTION and not (ROOT / "diagrams").is_dir():
+        return
     diag_dir = ROOT / "diagrams"
     mmds = list(diag_dir.glob("**/*.mmd"))
     if mmds:

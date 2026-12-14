@@ -100,7 +100,9 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
       expect(report.modelEligibility["qwen3-4b-instruct-2507"]!.tier).toBe(
         "recommended",
       );
-      expect(report.modelEligibility["qwen3-0.6b"]!.blockingReasons).toEqual([]);
+      expect(report.modelEligibility["qwen3-0.6b"]!.blockingReasons).toEqual(
+        [],
+      );
     });
 
     it("blocks Qwen3-4B-Instruct-2507 on 8GB machine while allowing smaller Qwen3 models", () => {

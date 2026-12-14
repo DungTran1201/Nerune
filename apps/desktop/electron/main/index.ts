@@ -13,6 +13,7 @@ import {
 import { fileURLToPath } from "node:url";
 import { dirname, join, basename, normalize } from "node:path";
 import os from "node:os";
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import {
   IPC_CHANNELS,
@@ -427,6 +428,7 @@ function createWorkspaceWindow(): BrowserWindow {
     minHeight: 440,
     show: false,
     title: APP_METADATA.name,
+    icon: resolveAppIcon(),
     ...getGlassBrowserWindowOptions(),
     webPreferences: {
       preload: join(__dirname, "../preload/index.cjs"),
@@ -644,6 +646,7 @@ function createMenubarWindow(): BrowserWindow {
     maxWidth: 900,
     show: false,
     title: `${APP_METADATA.shortName} — Menubar`,
+    icon: resolveAppIcon(),
     ...getGlassBrowserWindowOptions(process.platform, { overlay: true }),
     webPreferences: {
       preload: join(__dirname, "../preload/index.cjs"),
@@ -1373,14 +1376,37 @@ function quitApplication(): void {
 
 // --- System Tray ---
 
-function createSystemTray(): void {
-  // 16x16 crisp native icon in base64
+function resolveAppIcon(): Electron.NativeImage {
+  const candidates = [
+    process.resourcesPath
+      ? join(process.resourcesPath, "windows", "icon.png")
+      : "",
+    join(__dirname, "../../resources/windows/icon.png"),
+    join(process.cwd(), "resources/windows/icon.png"),
+    join(process.cwd(), "apps/desktop/resources/windows/icon.png"),
+  ].filter(Boolean);
+
+  for (const p of candidates) {
+    try {
+      if (fsSync.existsSync(p)) {
+        const img = nativeImage.createFromPath(p);
+        if (!img.isEmpty()) return img;
+      }
+    } catch {
+      // ignore invalid icon candidate
+    }
+  }
+
   const iconBase64 =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAZElEQVQ4T2NkoBAwUqifYdQACj0wbvh/gOEdHkOwhg+G9/8/xOIBvIZg0w1j4zOErACfIUg+w2sIHkPQdMDZGE6QO2BuB6nHYT/2cMAwhA8jY5ghfgbjNYRSb4AczpRGkBoAAGsWJBGKx1hQAAAAAElFTkSuQmCC";
-  const icon = nativeImage.createFromDataURL(iconBase64);
+  return nativeImage.createFromDataURL(iconBase64);
+}
+
+function createSystemTray(): void {
+  const icon = resolveAppIcon().resize({ width: 16, height: 16 });
 
   tray = new Tray(icon);
-  tray.setToolTip("YourCustomWaifu — Desktop Companion");
+  tray.setToolTip("Nerune (YourCustomWaifu) — Desktop Companion");
 
   tray.on("click", () => {
     showWorkspace();

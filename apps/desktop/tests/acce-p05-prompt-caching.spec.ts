@@ -52,10 +52,16 @@ describe("ACCE P05: Provider Prompt Caching & Cache Analytics", () => {
   it("orders Stable Context before Capability and Dynamic Context with deterministic stablePrefixHash", () => {
     const agent = repo.getAgentById(userId, agentId)!;
     const p1 = composer.prepareContext(userId, agent, "Hello");
-    const p2 = composer.prepareContext(userId, agent, "Different dynamic query");
+    const p2 = composer.prepareContext(
+      userId,
+      agent,
+      "Different dynamic query",
+    );
 
     expect(p1.stabilityZones.stableContext.length).toBeGreaterThan(0);
-    expect(p1.systemPrompt.startsWith(p1.stabilityZones.stableContext)).toBe(true);
+    expect(p1.systemPrompt.startsWith(p1.stabilityZones.stableContext)).toBe(
+      true,
+    );
     expect(p1.stabilityZones.stablePrefixHash).toBe(
       p2.stabilityZones.stablePrefixHash,
     );
@@ -65,7 +71,11 @@ describe("ACCE P05: Provider Prompt Caching & Cache Analytics", () => {
     const analytics = new PromptCacheAnalyticsService();
 
     // Provider does not report cache fields -> cacheHitRate remains null
-    analytics.record({ promptTokens: 500, completionTokens: 50, totalTokens: 550 });
+    analytics.record({
+      promptTokens: 500,
+      completionTokens: 50,
+      totalTokens: 550,
+    });
     expect(analytics.getSummary().cacheHitRate).toBeNull();
     expect(analytics.getSummary().requestsWithCacheData).toBe(0);
 

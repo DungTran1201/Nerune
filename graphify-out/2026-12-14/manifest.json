@@ -342,9 +342,9 @@
     "semantic_hash": "efaf5f54b6a52e589b7017c165f3730f"
   },
   "apps/desktop/electron/server/routes/chat.routes.ts": {
-    "mtime": 1797194458.6706674,
-    "seen": 1797194632.9468708,
-    "ast_hash": "3b02fd3e8bea47cb79264bdcb94c9b22",
+    "mtime": 1797195440.786347,
+    "seen": 1797197887.2578604,
+    "ast_hash": "b5bb264b1083ce3c5f4fb71e00ee249d",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/routes/companion.routes.ts": {
@@ -378,9 +378,9 @@
     "semantic_hash": "d02e9227110af3e75e947b341084b357"
   },
   "apps/desktop/electron/server/routes/providers.routes.ts": {
-    "mtime": 1797193804.903322,
-    "seen": 1797194632.9468708,
-    "ast_hash": "f6b1e97d9877b247e4e7e6161bace572",
+    "mtime": 1797197536.2105863,
+    "seen": 1797197887.2578604,
+    "ast_hash": "d3d56fb26bd1ae71a1d16f0a5533dd6b",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/routes/runtime.routes.ts": {
@@ -444,9 +444,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/context-composer.service.ts": {
-    "mtime": 1797194458.2776382,
-    "seen": 1797194632.9468708,
-    "ast_hash": "562f98ab5f00f42e7ca601c12ad5e06f",
+    "mtime": 1797197536.2857666,
+    "seen": 1797197887.2578604,
+    "ast_hash": "d44311232daa223cd757a4eb79bd2db3",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/conversation.service.ts": {
@@ -456,16 +456,16 @@
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/hardware-evaluator.service.ts": {
-    "mtime": 1797012001.7775545,
-    "seen": 1797177143.8931723,
-    "ast_hash": "92df361f9cd4e4b256b575e60a0d6867",
+    "mtime": 1797196755.5699227,
+    "seen": 1797197887.2578604,
+    "ast_hash": "613ed5a3e5b5c489877e012d01c2ace6",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/local-model-manager.service.ts": {
-    "mtime": 1796739181.8090985,
-    "seen": 1796910068.4669993,
-    "ast_hash": "11d83b0492fb0f499c49223fccba4380",
-    "semantic_hash": "11d83b0492fb0f499c49223fccba4380"
+    "mtime": 1797197790.6934464,
+    "seen": 1797197887.2578604,
+    "ast_hash": "9c4505997e21263eef2fcb0b518c7958",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/logger.ts": {
     "mtime": 1795934285.266317,
@@ -480,9 +480,9 @@
     "semantic_hash": "ac77bece26ec1c63f5cf9a4b37348dc7"
   },
   "apps/desktop/electron/server/tool-executor.ts": {
-    "mtime": 1797194376.9307625,
-    "seen": 1797194632.9468708,
-    "ast_hash": "22e6a4582288a6e20424e27c84b5ebdf",
+    "mtime": 1797194669.6451094,
+    "seen": 1797197887.2578604,
+    "ast_hash": "285a6a1a4977f55da4849e71492b76a5",
     "semantic_hash": ""
   },
   "apps/desktop/package.json": {
@@ -684,9 +684,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/stores/store.ts": {
-    "mtime": 1797193804.9148457,
-    "seen": 1797194632.9468708,
-    "ast_hash": "2c34988e45801e23deeaf26b07b37b9d",
+    "mtime": 1797197695.311206,
+    "seen": 1797197887.2578604,
+    "ast_hash": "b1d378852b02cf83be7805221a990561",
     "semantic_hash": ""
   },
   "apps/desktop/src/vrm/index.ts": {
@@ -816,9 +816,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/ConnectionsView.vue": {
-    "mtime": 1797193804.9173124,
-    "seen": 1797194632.9468708,
-    "ast_hash": "388954d74d2b2437f729726f0cb46b58",
+    "mtime": 1797197695.3493524,
+    "seen": 1797197887.2578604,
+    "ast_hash": "5648dd6c0602e3c1e21dffb3426f5141",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/DiagnosticsView.vue": {
@@ -1080,9 +1080,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/model-manager.spec.ts": {
-    "mtime": 1797012001.7795546,
-    "seen": 1797177143.8931723,
-    "ast_hash": "aaa5690119e28eb5e85d8594709d54a9",
+    "mtime": 1797197826.1405935,
+    "seen": 1797197887.2578604,
+    "ast_hash": "a77f039008f37af61c198f8362bda924",
     "semantic_hash": ""
   },
   "apps/desktop/tests/neural-memory-e2e.spec.ts": {
@@ -1260,9 +1260,9 @@
     "semantic_hash": "b79d905a84342f5bc7bd920155ebfa88"
   },
   "packages/platform-contracts/src/index.ts": {
-    "mtime": 1797194439.0161612,
-    "seen": 1797194632.9468708,
-    "ast_hash": "fad1f5358bddc611630d662df22f8a3c",
+    "mtime": 1797197506.5414352,
+    "seen": 1797197887.2578604,
+    "ast_hash": "4c92f17ab76df06fd7bc8522d090b0fc",
     "semantic_hash": ""
   },
   "packages/platform-contracts/src/neural-memory.ts": {
@@ -1284,9 +1284,9 @@
     "semantic_hash": "aff93989d076cab9d47906087464ec9e"
   },
   "packages/shared/src/constants.ts": {
-    "mtime": 1797012001.7805543,
-    "seen": 1797177143.8931723,
-    "ast_hash": "4b6e90820206ff3c862a2f1cfd0347ff",
+    "mtime": 1797196968.8220806,
+    "seen": 1797197887.2578604,
+    "ast_hash": "ce069018692efb483d33540c995c1dcd",
     "semantic_hash": ""
   },
   "packages/shared/src/index.ts": {
@@ -1560,9 +1560,9 @@
     "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/providers/local.py": {
-    "mtime": 1797180541.4836926,
-    "seen": 1797180573.9462767,
-    "ast_hash": "1648f8493a8eedf27ff3eec85cc2e802",
+    "mtime": 1797196755.63292,
+    "seen": 1797197887.2578604,
+    "ast_hash": "614e6ffbdb5a22a3a0fbd51429172d96",
     "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/providers/openai.py": {
@@ -3672,9 +3672,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/ModelUsageDashboard.vue": {
-    "mtime": 1796739378.1697137,
-    "seen": 1796910068.4669993,
-    "ast_hash": "be7162437478a1c21b77640cc6fe20e5",
+    "mtime": 1797195462.320964,
+    "seen": 1797197887.2578604,
+    "ast_hash": "04d1a035c2647b39cc2f9fcd9b5ed672",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/ResourceSaverPanel.vue": {
@@ -4716,9 +4716,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/context/tool-execution-optimizer.service.ts": {
-    "mtime": 1797194325.0362844,
-    "seen": 1797194632.9468708,
-    "ast_hash": "330f538c5100f1ffeb97fa8d90d559ad",
+    "mtime": 1797194643.9326093,
+    "seen": 1797197887.2578604,
+    "ast_hash": "55d15812b6b4e7501e5e73cdca39d7fd",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/components/ContextManagementPanel.vue": {
@@ -4728,9 +4728,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/acce-p04-tool-optimization.spec.ts": {
-    "mtime": 1797194412.1584997,
-    "seen": 1797194632.9468708,
-    "ast_hash": "eb58518f3401b8cf9a31eb3db7074b5f",
+    "mtime": 1797194714.443946,
+    "seen": 1797197887.2578604,
+    "ast_hash": "d2e1d49b9c444d9e2a0dd14979e8f888",
     "semantic_hash": ""
   },
   "apps/desktop/tests/acce-p05-prompt-caching.spec.ts": {
@@ -4752,9 +4752,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/context-management.spec.ts": {
-    "mtime": 1797193804.918308,
-    "seen": 1797194632.9468708,
-    "ast_hash": "af2088d459610b69aee4743f16fc85ea",
+    "mtime": 1797197754.4425597,
+    "seen": 1797197887.2578604,
+    "ast_hash": "b7795c69876d75f1261818287207da5e",
     "semantic_hash": ""
   },
   "packages/platform-contracts/src/context-management.ts": {

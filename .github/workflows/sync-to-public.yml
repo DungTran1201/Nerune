@@ -1,0 +1,55 @@
+name: Sync Filtered Tree to Public Repository
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  sync-public:
+    name: Mirror Codebase (Excluding docs/diagrams/graphify-out) to Public Repo
+    runs-on: ubuntu-latest
+    # Only run on the private repository when PUBLIC_SYNC_TOKEN secret is configured
+    if: github.repository == 'DungTran1201/Nerune-Private'
+    steps:
+      - name: Checkout Private Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Check Public Sync Token
+        id: check_token
+        env:
+          PUBLIC_SYNC_TOKEN: ${{ secrets.PUBLIC_SYNC_TOKEN }}
+        run: |
+          if [ -z "$PUBLIC_SYNC_TOKEN" ]; then
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
+            echo "PUBLIC_SYNC_TOKEN secret not set; skipping automatic mirror (use scripts/sync-repos.ps1 locally)."
+          else
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push Filtered Tree to Public Repository
+        if: steps.check_token.outputs.has_token == 'true'
+        env:
+          PUBLIC_SYNC_TOKEN: ${{ secrets.PUBLIC_SYNC_TOKEN }}
+        run: |
+          git clone --depth=1 "https://x-access-token:${PUBLIC_SYNC_TOKEN}@github.com/DungTran1201/Nerune.git" public-mirror
+          cd public-mirror
+          git config user.name "nerune-sync-bot"
+          git config user.email "actions@users.noreply.github.com"
+
+          find . -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          git -C .. archive HEAD | tar -x -C .
+
+          rm -rf docs diagrams graphify-out .github/workflows/sync-to-public.yml
+          echo "public-mirror-managed-by-ci" > .public-repo
+
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Public repository is already up to date."
+          else
+            SHORT_SHA=$(git -C .. rev-parse --short HEAD)
+            git commit -m "chore(sync): mirror public release tree from ${SHORT_SHA}"
+            git push origin HEAD:main
+          fi

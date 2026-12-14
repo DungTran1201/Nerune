@@ -64,9 +64,28 @@ describe("ACCE P07: End-to-End Evaluation Pipeline, Benchmark & Ablation", () =>
     agentId = agent.id;
 
     for (const [name, cat, desc, content] of [
-      ["CodingReview", "Coding", "Review TypeScript code", "## Core Instructions\nCheck types and edge cases.\n## Examples\nLong example block ".repeat(10)],
-      ["ResearchNotes", "Research", "Summarize papers", "## Core Instructions\nExtract key findings.\n## References\nLong ref list ".repeat(10)],
-      ["Storyteller", "Creative", "Narrative writing", "## Core Instructions\nWrite vivid stories."],
+      [
+        "CodingReview",
+        "Coding",
+        "Review TypeScript code",
+        "## Core Instructions\nCheck types and edge cases.\n## Examples\nLong example block ".repeat(
+          10,
+        ),
+      ],
+      [
+        "ResearchNotes",
+        "Research",
+        "Summarize papers",
+        "## Core Instructions\nExtract key findings.\n## References\nLong ref list ".repeat(
+          10,
+        ),
+      ],
+      [
+        "Storyteller",
+        "Creative",
+        "Narrative writing",
+        "## Core Instructions\nWrite vivid stories.",
+      ],
     ] as const) {
       const sk = repo.createSkill(userId, {
         name,
@@ -101,15 +120,61 @@ describe("ACCE P07: End-to-End Evaluation Pipeline, Benchmark & Ablation", () =>
     const agent = repo.getAgentById(userId, agentId)!;
 
     const evalDataset: EvalCase[] = [
-      { group: "casual", prompt: "Chào bạn, hôm nay thế nào?", expectedIntent: "casual_conversation", historyTurns: 0 },
-      { group: "knowledge", prompt: "Giải thích SQLite WAL mode là gì?", expectedIntent: "knowledge_query", historyTurns: 2 },
-      { group: "skill_assisted", prompt: "Áp dụng skill CodingReview để kiểm tra code", expectedIntent: "skill_assisted_task", historyTurns: 2 },
-      { group: "tool_assisted", prompt: "Hãy chạy memory_recall để tìm thông tin", expectedIntent: "action_request", historyTurns: 2 },
-      { group: "memory_related", prompt: "Bạn nhớ sở thích của mình là gì không?", expectedIntent: "memory_related", historyTurns: 2 },
-      { group: "multi_intent", prompt: "Nhớ sở thích của mình là trà xanh rồi áp dụng skill CodingReview", expectedIntent: "multi_intent_task", historyTurns: 4 },
-      { group: "long_context", prompt: "Tổng hợp lại toàn bộ nội dung vừa trao đổi", expectedIntent: "knowledge_query", historyTurns: 24 },
-      { group: "ambiguous", prompt: "Mình đang nghĩ về việc này", expectedIntent: "knowledge_query", historyTurns: 0 },
-      { group: "failure_recovery", prompt: "", expectedIntent: "knowledge_query", historyTurns: 0 },
+      {
+        group: "casual",
+        prompt: "Chào bạn, hôm nay thế nào?",
+        expectedIntent: "casual_conversation",
+        historyTurns: 0,
+      },
+      {
+        group: "knowledge",
+        prompt: "Giải thích SQLite WAL mode là gì?",
+        expectedIntent: "knowledge_query",
+        historyTurns: 2,
+      },
+      {
+        group: "skill_assisted",
+        prompt: "Áp dụng skill CodingReview để kiểm tra code",
+        expectedIntent: "skill_assisted_task",
+        historyTurns: 2,
+      },
+      {
+        group: "tool_assisted",
+        prompt: "Hãy chạy memory_recall để tìm thông tin",
+        expectedIntent: "action_request",
+        historyTurns: 2,
+      },
+      {
+        group: "memory_related",
+        prompt: "Bạn nhớ sở thích của mình là gì không?",
+        expectedIntent: "memory_related",
+        historyTurns: 2,
+      },
+      {
+        group: "multi_intent",
+        prompt:
+          "Nhớ sở thích của mình là trà xanh rồi áp dụng skill CodingReview",
+        expectedIntent: "multi_intent_task",
+        historyTurns: 4,
+      },
+      {
+        group: "long_context",
+        prompt: "Tổng hợp lại toàn bộ nội dung vừa trao đổi",
+        expectedIntent: "knowledge_query",
+        historyTurns: 24,
+      },
+      {
+        group: "ambiguous",
+        prompt: "Mình đang nghĩ về việc này",
+        expectedIntent: "knowledge_query",
+        historyTurns: 0,
+      },
+      {
+        group: "failure_recovery",
+        prompt: "",
+        expectedIntent: "knowledge_query",
+        historyTurns: 0,
+      },
     ];
 
     const benchmarkRows: Array<{
@@ -131,7 +196,9 @@ describe("ACCE P07: End-to-End Evaluation Pipeline, Benchmark & Ablation", () =>
       }));
 
       // P00 Baseline (no TaskPlan, all skills, all tools, domain instructions, tool text summary)
-      const baseline = composer.prepareContext(userId, agent, tc.prompt, { history });
+      const baseline = composer.prepareContext(userId, agent, tc.prompt, {
+        history,
+      });
       const baselineTokens =
         baseline.costBreakdown.totalEstimatedTokens + estimateTokens(tc.prompt);
 
@@ -155,7 +222,10 @@ describe("ACCE P07: End-to-End Evaluation Pipeline, Benchmark & Ablation", () =>
 
       const acceTokens = budgeted.report.totalAfterTokens;
       const reductionPct = Number(
-        (((baselineTokens - acceTokens) / Math.max(1, baselineTokens)) * 100).toFixed(1),
+        (
+          ((baselineTokens - acceTokens) / Math.max(1, baselineTokens)) *
+          100
+        ).toFixed(1),
       );
       const intentMatch = taskPlan.primaryIntent === tc.expectedIntent;
       if (intentMatch) intentHits++;
@@ -184,7 +254,11 @@ describe("ACCE P07: End-to-End Evaluation Pipeline, Benchmark & Ablation", () =>
 
     // 3. Ablation Check: Without Intent Router (safe_fallback), casual prompt pays full baseline
     const noRouter = composer.prepareContext(userId, agent, "Chào bạn!");
-    const withRouterPlan = await composer.routeIntent(userId, agent, "Chào bạn!");
+    const withRouterPlan = await composer.routeIntent(
+      userId,
+      agent,
+      "Chào bạn!",
+    );
     const withRouter = composer.prepareContext(userId, agent, "Chào bạn!", {
       taskPlan: withRouterPlan,
     });

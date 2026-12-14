@@ -69,7 +69,14 @@ export function handleHealthAndAssetsRoute(ctx: HttpRequestContext): boolean {
 
   if (method === "GET" && pathname === "/api/v1/assets/default-vrm") {
     const routeDir = dirname(fileURLToPath(import.meta.url));
+    const resourcesDir =
+      typeof (process as { resourcesPath?: string }).resourcesPath === "string"
+        ? (process as { resourcesPath: string }).resourcesPath
+        : null;
     const vrmCandidates = [
+      ...(resourcesDir
+        ? [join(resourcesDir, "sample-vrm/AvatarSample_B.vrm")]
+        : []),
       join(routeDir, "../../../assets/sample-vrm/AvatarSample_B.vrm"),
       join(routeDir, "../../assets/sample-vrm/AvatarSample_B.vrm"),
       join(process.cwd(), "assets/sample-vrm/AvatarSample_B.vrm"),

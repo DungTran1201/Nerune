@@ -59,7 +59,11 @@ export class ContextBudgetManagerService {
       return 1_000_000;
     }
     if (lower.includes("claude")) return 200_000;
-    if (lower.includes("gpt-4o") || lower.includes("o3") || lower.includes("o1")) {
+    if (
+      lower.includes("gpt-4o") ||
+      lower.includes("o3") ||
+      lower.includes("o1")
+    ) {
       return 128_000;
     }
     return DEFAULT_MODEL_WINDOWS[provider] ?? 8_192;
@@ -81,7 +85,10 @@ export class ContextBudgetManagerService {
     const key = `${provider}:${model}`;
     const prev = this.calibrationRatios.get(key) ?? 1.0;
     // Exponential moving average to smooth provider variance
-    this.calibrationRatios.set(key, Number((prev * 0.7 + clamped * 0.3).toFixed(4)));
+    this.calibrationRatios.set(
+      key,
+      Number((prev * 0.7 + clamped * 0.3).toFixed(4)),
+    );
   }
 
   public enforceBudget(input: BudgetEnforcementInput): BudgetEnforcementResult {
@@ -159,7 +166,10 @@ export class ContextBudgetManagerService {
       if (target === "attachments" && attachments.length > 0) {
         attachments = attachments.map((a) =>
           a.textContent && a.textContent.length > 600
-            ? { ...a, textContent: `${a.textContent.slice(0, 500)}... [budget trimmed]` }
+            ? {
+                ...a,
+                textContent: `${a.textContent.slice(0, 500)}... [budget trimmed]`,
+              }
             : a,
         );
         trimmedComponents.push("attachments");

@@ -596,7 +596,8 @@ export class ToolExecutor {
               code: isTimeout ? "execution_timeout" : "execution_failed",
               message: isTimeout
                 ? `Tool execution timed out after ${timeoutMs}ms`
-                : err.message || "Tool execution encountered an unexpected error",
+                : err.message ||
+                  "Tool execution encountered an unexpected error",
             },
             executionTimeMs,
           };

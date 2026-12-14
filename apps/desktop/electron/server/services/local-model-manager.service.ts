@@ -102,10 +102,7 @@ interface ResolvedLocalSpec {
 }
 
 export class LocalModelManagerService {
-  private readonly activeDownloads = new Map<
-    string,
-    ActiveDownloadState
-  >();
+  private readonly activeDownloads = new Map<string, ActiveDownloadState>();
 
   constructor(
     private readonly db: DatabaseSync,
@@ -174,7 +171,9 @@ export class LocalModelManagerService {
       source: "huggingface",
       repoId: meta.repoId,
       shardFiles: Array.isArray(meta.shardFiles) ? meta.shardFiles : undefined,
-      configFiles: Array.isArray(meta.configFiles) ? meta.configFiles : undefined,
+      configFiles: Array.isArray(meta.configFiles)
+        ? meta.configFiles
+        : undefined,
     };
   }
 
@@ -217,7 +216,11 @@ export class LocalModelManagerService {
 
       for (const s of data.siblings || []) {
         const fname = String(s.rfilename || "");
-        if (fname.includes("/") || fname.includes("\\") || fname.includes("..")) {
+        if (
+          fname.includes("/") ||
+          fname.includes("\\") ||
+          fname.includes("..")
+        ) {
           continue;
         }
         const sizeBytes =
@@ -254,9 +257,7 @@ export class LocalModelManagerService {
       }
 
       if (safetensorsEntries.length > 0) {
-        safetensorsEntries.sort((a, b) =>
-          a.filename.localeCompare(b.filename),
-        );
+        safetensorsEntries.sort((a, b) => a.filename.localeCompare(b.filename));
         const shardFiles = safetensorsEntries.map((e) => e.filename);
         const allHaveSizes = safetensorsEntries.every(
           (e) => typeof e.sizeBytes === "number" && e.sizeBytes > 0,
@@ -356,9 +357,7 @@ export class LocalModelManagerService {
       format === "safetensors"
         ? repoId
         : `${repoId}--${filename.replace(/\.gguf$/i, "")}`;
-    const safeSlug = slugBase
-      .replace(/[^a-zA-Z0-9._-]/g, "--")
-      .slice(0, 96);
+    const safeSlug = slugBase.replace(/[^a-zA-Z0-9._-]/g, "--").slice(0, 96);
     const modelId = `hf--${safeSlug}`;
     const downloadUrl = `https://huggingface.co/${repoId}/resolve/main/${encodeURIComponent(filename)}`;
     const quant =
@@ -495,16 +494,16 @@ export class LocalModelManagerService {
 
     const models: LocalModelItem[] = LOCAL_QWEN3_MODELS.map((spec) => {
       const row = rows.find((r) => r.id === spec.id);
-      const eligibility: LocalModelEligibility =
-        hardwareReport.modelEligibility[spec.id] || {
-          modelId: spec.id,
-          eligible: true,
-          tier: "compatible",
-          estimatedTokensPerSec: 15,
-          checks: [],
-          blockingReasons: [],
-          warnings: [],
-        };
+      const eligibility: LocalModelEligibility = hardwareReport
+        .modelEligibility[spec.id] || {
+        modelId: spec.id,
+        eligible: true,
+        tier: "compatible",
+        estimatedTokensPerSec: 15,
+        checks: [],
+        blockingReasons: [],
+        warnings: [],
+      };
       const active = this.activeDownloads.get(spec.id);
 
       let status = (row?.status || "not_downloaded") as LocalModelStatus;
@@ -601,7 +600,8 @@ export class LocalModelManagerService {
         const missingShard =
           spec.weightFormat === "safetensors" && spec.shardFiles?.length
             ? spec.shardFiles.some(
-                (sf) => !fs.existsSync(path.join(path.dirname(expectedPath), sf)),
+                (sf) =>
+                  !fs.existsSync(path.join(path.dirname(expectedPath), sf)),
               )
             : false;
         if (!fs.existsSync(expectedPath) || missingShard) {
@@ -728,16 +728,17 @@ export class LocalModelManagerService {
       modelsDir: this.modelsDir,
       forceRefresh: true,
     });
-    const eligibility: LocalModelEligibility =
-      report.modelEligibility[modelId] || {
-        modelId: modelId as LocalModelId,
-        eligible: true,
-        tier: "compatible",
-        estimatedTokensPerSec: 15,
-        checks: [],
-        blockingReasons: [],
-        warnings: [],
-      };
+    const eligibility: LocalModelEligibility = report.modelEligibility[
+      modelId
+    ] || {
+      modelId: modelId as LocalModelId,
+      eligible: true,
+      tier: "compatible",
+      estimatedTokensPerSec: 15,
+      checks: [],
+      blockingReasons: [],
+      warnings: [],
+    };
 
     if (!eligibility.eligible) {
       throw new LocalModelGateError(

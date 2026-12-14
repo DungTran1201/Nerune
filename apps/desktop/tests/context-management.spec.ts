@@ -511,9 +511,9 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
     expect(
       viewWrapper.find("#zone-api-key #model-usage-dashboard").exists(),
     ).toBe(false);
-    expect(viewWrapper.find("#zone-api-key .resource-saver-card").exists()).toBe(
-      false,
-    );
+    expect(
+      viewWrapper.find("#zone-api-key .resource-saver-card").exists(),
+    ).toBe(false);
 
     // Usage & Telemetry zone renders Usage Dashboard without Resource Saver
     await usageTab.trigger("click");
@@ -526,7 +526,9 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
 
     // Configurations zone renders Model Parameters + ContextManagementPanel
     await configTab.trigger("click");
-    expect(viewWrapper.find("#configurations-model-params").exists()).toBe(true);
+    expect(viewWrapper.find("#configurations-model-params").exists()).toBe(
+      true,
+    );
     expect(viewWrapper.find("#context-management-panel").exists()).toBe(true);
   });
 
@@ -627,9 +629,11 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
       mockFetcher,
     );
 
-    await expect(manager.lookupHuggingFaceRepo("../bad")).rejects.toMatchObject({
-      httpStatus: 400,
-    });
+    await expect(manager.lookupHuggingFaceRepo("../bad")).rejects.toMatchObject(
+      {
+        httpStatus: 400,
+      },
+    );
 
     await expect(
       manager.lookupHuggingFaceRepo("org/empty-repo"),
@@ -638,7 +642,9 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
       code: "no_model_files_found",
     });
 
-    const stLookup = await manager.lookupHuggingFaceRepo("Qwen/Qwen3.5-0.8B-Base");
+    const stLookup = await manager.lookupHuggingFaceRepo(
+      "Qwen/Qwen3.5-0.8B-Base",
+    );
     expect(stLookup.files).toEqual([
       {
         filename: "model-00001-of-00002.safetensors",
@@ -677,8 +683,12 @@ describe("Context Management: Database, Engine, Runtime Integration & UI", () =>
     expect(stReady?.status).toBe("ready");
     expect(stReady?.weightFormat).toBe("safetensors");
     const stDir = path.join(modelsDir, stItem.id);
-    expect(fs.existsSync(path.join(stDir, "model-00001-of-00002.safetensors"))).toBe(true);
-    expect(fs.existsSync(path.join(stDir, "model-00002-of-00002.safetensors"))).toBe(true);
+    expect(
+      fs.existsSync(path.join(stDir, "model-00001-of-00002.safetensors")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(stDir, "model-00002-of-00002.safetensors")),
+    ).toBe(true);
     expect(fs.existsSync(path.join(stDir, "config.json"))).toBe(true);
     expect(fs.existsSync(path.join(stDir, "tokenizer.json"))).toBe(true);
 

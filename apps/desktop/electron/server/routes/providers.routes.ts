@@ -359,7 +359,10 @@ export async function handleProvidersRoutes(
     return true;
   }
 
-  if (method === "POST" && pathname === "/api/v1/models/local/huggingface/lookup") {
+  if (
+    method === "POST" &&
+    pathname === "/api/v1/models/local/huggingface/lookup"
+  ) {
     if (!modelServices) {
       sendError(
         503,
@@ -402,11 +405,7 @@ export async function handleProvidersRoutes(
     const repoId = String(body.repoId || "").trim();
     const filename = String(body.filename || "").trim();
     if (!repoId || !filename) {
-      sendError(
-        400,
-        "invalid_payload",
-        "repoId and filename are required",
-      );
+      sendError(400, "invalid_payload", "repoId and filename are required");
       return true;
     }
     try {

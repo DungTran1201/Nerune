@@ -1,10 +1,10 @@
 export const APP_METADATA = {
   name: "YourCustomWaifu — Desktop AI Companion",
   shortName: "YourCustomWaifu",
-  version: "0.1.0",
+  version: "1.0.0",
   description:
     "Desktop-First Personal AI Companion with Independent Transparent VRM Avatar Stage",
-  repositoryUrl: "https://github.com/DungTran1201/YourCustomWaifu",
+  repositoryUrl: "https://github.com/DungTran1201/Nerune",
   author: "Operation Dev",
   license: "MIT",
 } as const;

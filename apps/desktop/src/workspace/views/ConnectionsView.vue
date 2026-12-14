@@ -68,8 +68,7 @@ async function handleLookupHuggingFace() {
       hfSelectedFilename.value = preferred.filename;
     }
   } catch (err: any) {
-    hfError.value =
-      err?.message || "Failed to look up HuggingFace repository.";
+    hfError.value = err?.message || "Failed to look up HuggingFace repository.";
   } finally {
     hfLookupLoading.value = false;
   }
@@ -529,141 +528,137 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
         class="vault-card vault-card-full"
         aria-label="Unified API Key Vault"
       >
-            <div class="vault-header-row">
-              <div class="vault-title-block">
-                <AppIcon name="secrets" size="16" />
-                <div>
-                  <h3 class="card-subtitle">API Key Vault (AES-256-GCM)</h3>
-                  <p class="provider-desc">
-                    Keys are envelope-encrypted at rest, never logged, and never
-                    returned in full to the renderer.
-                  </p>
-                </div>
-              </div>
-              <span class="vault-count-pill font-mono">
-                {{ store.state.secrets.length }} / 3 Linked
-              </span>
+        <div class="vault-header-row">
+          <div class="vault-title-block">
+            <AppIcon name="secrets" size="16" />
+            <div>
+              <h3 class="card-subtitle">API Key Vault (AES-256-GCM)</h3>
+              <p class="provider-desc">
+                Keys are envelope-encrypted at rest, never logged, and never
+                returned in full to the renderer.
+              </p>
             </div>
+          </div>
+          <span class="vault-count-pill font-mono">
+            {{ store.state.secrets.length }} / 3 Linked
+          </span>
+        </div>
 
-            <form class="vault-quick-form" @submit.prevent="handleSaveVaultKey">
-              <select
-                id="vault-provider-select"
-                v-model="vaultProvider"
-                class="model-select"
-                aria-label="Select AI Provider for API Key"
-                :disabled="savingVaultKey"
-              >
-                <option value="gemini">Google Gemini</option>
-                <option value="openai">OpenAI GPT</option>
-                <option value="anthropic">Anthropic Claude</option>
-              </select>
+        <form class="vault-quick-form" @submit.prevent="handleSaveVaultKey">
+          <select
+            id="vault-provider-select"
+            v-model="vaultProvider"
+            class="model-select"
+            aria-label="Select AI Provider for API Key"
+            :disabled="savingVaultKey"
+          >
+            <option value="gemini">Google Gemini</option>
+            <option value="openai">OpenAI GPT</option>
+            <option value="anthropic">Anthropic Claude</option>
+          </select>
 
-              <div class="vault-input-wrap">
-                <input
-                  id="vault-key-input"
-                  v-model="vaultApiKey"
-                  :type="showVaultKey ? 'text' : 'password'"
-                  class="secret-input"
-                  placeholder="Add or rotate API key (min 8 chars)..."
-                  autocomplete="off"
-                  aria-label="API Key Input"
-                  :disabled="savingVaultKey"
-                />
-                <button
-                  id="vault-toggle-visibility-btn"
-                  type="button"
-                  class="eye-toggle-btn"
-                  :title="
-                    showVaultKey ? 'Hide input' : 'Show input while typing'
-                  "
-                  :aria-label="
-                    showVaultKey ? 'Hide API key input' : 'Show API key input'
-                  "
-                  @click="showVaultKey = !showVaultKey"
-                >
-                  <AppIcon :name="showVaultKey ? 'eye-off' : 'eye'" size="14" />
-                </button>
-              </div>
-
-              <button
-                id="vault-save-key-btn"
-                type="submit"
-                class="btn-primary"
-                :disabled="savingVaultKey || vaultApiKey.trim().length < 8"
-              >
-                {{
-                  savingVaultKey
-                    ? "Encrypting..."
-                    : getSecretHint(vaultProvider)
-                      ? "Rotate & Verify"
-                      : "Save & Verify"
-                }}
-              </button>
-            </form>
-
-            <div v-if="store.state.secrets.length > 0" class="vault-chips-row">
-              <div
-                v-for="sec in store.state.secrets"
-                :key="sec.provider"
-                :id="`vault-item-${sec.provider}`"
-                class="vault-chip"
-              >
-                <span class="vault-prov-tag">{{
-                  sec.provider.toUpperCase()
-                }}</span>
-                <code class="vault-hint">{{ sec.keyHint }}</code>
-                <span class="vault-date">
-                  {{ new Date(sec.updatedAt).toLocaleDateString() }}
-                </span>
-                <button
-                  type="button"
-                  class="chip-action-btn"
-                  title="Rotate key"
-                  @click="openRotateKeyFor(sec.provider)"
-                >
-                  Rotate
-                </button>
-                <button
-                  type="button"
-                  class="chip-action-btn danger"
-                  title="Delete key"
-                  @click="confirmRemoveProvider = sec.provider"
-                >
-                  Remove
-                </button>
-              </div>
-            </div>
-
-            <div
-              v-if="confirmRemoveProvider"
-              class="confirm-delete-strip"
-              role="alertdialog"
-              aria-label="Confirm API key removal"
+          <div class="vault-input-wrap">
+            <input
+              id="vault-key-input"
+              v-model="vaultApiKey"
+              :type="showVaultKey ? 'text' : 'password'"
+              class="secret-input"
+              placeholder="Add or rotate API key (min 8 chars)..."
+              autocomplete="off"
+              aria-label="API Key Input"
+              :disabled="savingVaultKey"
+            />
+            <button
+              id="vault-toggle-visibility-btn"
+              type="button"
+              class="eye-toggle-btn"
+              :title="showVaultKey ? 'Hide input' : 'Show input while typing'"
+              :aria-label="
+                showVaultKey ? 'Hide API key input' : 'Show API key input'
+              "
+              @click="showVaultKey = !showVaultKey"
             >
-              <span>
-                Remove stored API key for
-                <strong>{{ confirmRemoveProvider.toUpperCase() }}</strong
-                >?
-              </span>
-              <div class="confirm-actions">
-                <button
-                  :id="`confirm-remove-key-${confirmRemoveProvider}`"
-                  type="button"
-                  class="btn-danger btn-sm"
-                  @click="handleRemoveKey(confirmRemoveProvider)"
-                >
-                  Confirm Remove
-                </button>
-                <button
-                  type="button"
-                  class="btn-secondary btn-sm"
-                  @click="confirmRemoveProvider = null"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          </section>
+              <AppIcon :name="showVaultKey ? 'eye-off' : 'eye'" size="14" />
+            </button>
+          </div>
+
+          <button
+            id="vault-save-key-btn"
+            type="submit"
+            class="btn-primary"
+            :disabled="savingVaultKey || vaultApiKey.trim().length < 8"
+          >
+            {{
+              savingVaultKey
+                ? "Encrypting..."
+                : getSecretHint(vaultProvider)
+                  ? "Rotate & Verify"
+                  : "Save & Verify"
+            }}
+          </button>
+        </form>
+
+        <div v-if="store.state.secrets.length > 0" class="vault-chips-row">
+          <div
+            v-for="sec in store.state.secrets"
+            :key="sec.provider"
+            :id="`vault-item-${sec.provider}`"
+            class="vault-chip"
+          >
+            <span class="vault-prov-tag">{{ sec.provider.toUpperCase() }}</span>
+            <code class="vault-hint">{{ sec.keyHint }}</code>
+            <span class="vault-date">
+              {{ new Date(sec.updatedAt).toLocaleDateString() }}
+            </span>
+            <button
+              type="button"
+              class="chip-action-btn"
+              title="Rotate key"
+              @click="openRotateKeyFor(sec.provider)"
+            >
+              Rotate
+            </button>
+            <button
+              type="button"
+              class="chip-action-btn danger"
+              title="Delete key"
+              @click="confirmRemoveProvider = sec.provider"
+            >
+              Remove
+            </button>
+          </div>
+        </div>
+
+        <div
+          v-if="confirmRemoveProvider"
+          class="confirm-delete-strip"
+          role="alertdialog"
+          aria-label="Confirm API key removal"
+        >
+          <span>
+            Remove stored API key for
+            <strong>{{ confirmRemoveProvider.toUpperCase() }}</strong
+            >?
+          </span>
+          <div class="confirm-actions">
+            <button
+              :id="`confirm-remove-key-${confirmRemoveProvider}`"
+              type="button"
+              class="btn-danger btn-sm"
+              @click="handleRemoveKey(confirmRemoveProvider)"
+            >
+              Confirm Remove
+            </button>
+            <button
+              type="button"
+              class="btn-secondary btn-sm"
+              @click="confirmRemoveProvider = null"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </section>
 
       <!-- Cloud AI Providers -->
       <h4 class="group-heading">Cloud AI Providers</h4>
@@ -864,7 +859,9 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
     >
       <div class="mm-zone-header">
         <div class="mm-zone-title-wrap">
-          <span class="zone-kicker font-mono">ZONE 03 · USAGE &amp; TELEMETRY</span>
+          <span class="zone-kicker font-mono"
+            >ZONE 03 · USAGE &amp; TELEMETRY</span
+          >
           <h3 class="zone-heading">Real-Time Usage &amp; Token Consumption</h3>
           <p class="zone-sub">
             Monitor token usage across Cloud and Local Qwen3 models with
@@ -887,7 +884,9 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
       <div class="mm-zone-header">
         <div class="mm-zone-title-wrap">
           <span class="zone-kicker font-mono">ZONE 04 · CONFIGURATIONS</span>
-          <h3 class="zone-heading">Model Parameters &amp; Context Management</h3>
+          <h3 class="zone-heading">
+            Model Parameters &amp; Context Management
+          </h3>
           <p class="zone-sub">
             Tune per-model inference parameters and configure context
             extraction, token budgets, and compression strategies.
@@ -927,16 +926,10 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
             class="param-input"
             style="min-width: 240px"
             @change="
-              selectConfigParamModel(
-                ($event.target as HTMLSelectElement).value,
-              )
+              selectConfigParamModel(($event.target as HTMLSelectElement).value)
             "
           >
-            <option
-              v-for="m in configurableModels"
-              :key="m.key"
-              :value="m.key"
-            >
+            <option v-for="m in configurableModels" :key="m.key" :value="m.key">
               {{ m.label }}
             </option>
           </select>
@@ -1059,7 +1052,8 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
           </h3>
           <p class="zone-subtitle">
             Monitor live RAM, GPU/VRAM, and disk consumption, configure
-            automatic offline fallback, and manage local GGUF / Safetensors model weights.
+            automatic offline fallback, and manage local GGUF / Safetensors
+            model weights.
           </p>
         </div>
         <span class="vault-count-pill font-mono">
@@ -1215,12 +1209,14 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
           <div class="vault-title-block">
             <AppIcon name="download" size="16" />
             <div>
-              <h3 class="card-subtitle">Download Local Model from HuggingFace</h3>
+              <h3 class="card-subtitle">
+                Download Local Model from HuggingFace
+              </h3>
               <p class="provider-desc">
                 Enter a HuggingFace repository ID (e.g.
                 <code>unsloth/Qwen3-0.6B-GGUF</code> or
-                <code>Qwen/Qwen3-0.6B</code>) to inspect and
-                download any public <code>.gguf</code> or <code>.safetensors</code> model.
+                <code>Qwen/Qwen3-0.6B</code>) to inspect and download any public
+                <code>.gguf</code> or <code>.safetensors</code> model.
               </p>
             </div>
           </div>
@@ -1274,7 +1270,14 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
               :key="f.filename"
               :value="f.filename"
             >
-              {{ f.shardCount && f.shardCount > 1 ? `${hfResolvedRepoId} — Full Safetensors Package (${f.shardCount} parts + configs)` : f.filename }} ({{ f.quantization }}{{ f.format ? ` · ${f.format.toUpperCase()}` : "" }}{{ f.sizeBytes ? ` · ${formatBytes(f.sizeBytes)}` : "" }})
+              {{
+                f.shardCount && f.shardCount > 1
+                  ? `${hfResolvedRepoId} — Full Safetensors Package (${f.shardCount} parts + configs)`
+                  : f.filename
+              }}
+              ({{ f.quantization
+              }}{{ f.format ? ` · ${f.format.toUpperCase()}` : ""
+              }}{{ f.sizeBytes ? ` · ${formatBytes(f.sizeBytes)}` : "" }})
             </option>
           </select>
           <button

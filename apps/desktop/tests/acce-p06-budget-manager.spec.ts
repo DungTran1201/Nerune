@@ -53,7 +53,11 @@ describe("ACCE P06: Context Budget Manager & Allocation Policy", () => {
 
   it("computes dynamic AvailableInputBudget and trims trimmable components without dropping Safety Rules or Tool Schemas", () => {
     const agent = repo.getAgentById(userId, agentId)!;
-    const prepared = composer.prepareContext(userId, agent, "Summarize history");
+    const prepared = composer.prepareContext(
+      userId,
+      agent,
+      "Summarize history",
+    );
 
     const bigHistory = Array.from({ length: 20 }, (_, i) => ({
       role: (i % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
@@ -99,7 +103,9 @@ describe("ACCE P06: Context Budget Manager & Allocation Policy", () => {
 
     expect(overflowRes.allowed).toBe(false);
     expect(overflowRes.report.overflow).toBe(true);
-    expect(overflowRes.report.overflowReason).toContain("exceeds available input budget");
+    expect(overflowRes.report.overflowReason).toContain(
+      "exceeds available input budget",
+    );
 
     // Calibration adjusts multiplier smoothly
     const beforeFactor = budgetMgr.getCalibrationFactor("openai", "gpt-4o");

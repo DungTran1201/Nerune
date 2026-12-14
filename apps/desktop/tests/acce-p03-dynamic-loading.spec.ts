@@ -212,7 +212,9 @@ describe("ACCE P03: Dynamic Skill Loading & Dynamic Tool Schema Loading", () => 
     expect(supplemented.capabilityTelemetry.supplementalLoadCount).toBe(1);
 
     // Verify ToolExecutor still enforces confirmation/authorization
-    const memTool = repo.listTools(userId).find((t) => t.name === "memory_recall")!;
+    const memTool = repo
+      .listTools(userId)
+      .find((t) => t.name === "memory_recall")!;
     repo.updateAgentToolBinding(userId, agentId, memTool.id, {
       confirmationPolicy: "always",
     });
