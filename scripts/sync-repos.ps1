@@ -32,9 +32,28 @@ $ExcludedPaths = @(
 
 function Invoke-Git {
     param([string[]]$ArgsList)
-    & git @ArgsList
-    if ($LASTEXITCODE -ne 0) {
-        throw "git $($ArgsList -join ' ') failed with exit code $LASTEXITCODE"
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & git @ArgsList
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+    if ($code -ne 0) {
+        throw "git $($ArgsList -join ' ') failed with exit code $code"
+    }
+}
+
+function Invoke-GitSilent {
+    param([string[]]$ArgsList)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $out = & git @ArgsList 2>&1
+        return @{ Output = $out; ExitCode = $LASTEXITCODE }
+    } finally {
+        $ErrorActionPreference = $prev
     }
 }
 
@@ -49,16 +68,17 @@ function Ensure-RemoteExists {
 function Sync-PublicFromLocal {
     Ensure-RemoteExists $PublicRemote
     Write-Host "[sync] Fetching $PublicRemote/$Branch..."
-    & git fetch $PublicRemote $Branch 2>$null
+    $null = Invoke-GitSilent @("fetch", $PublicRemote, $Branch)
 
     $wtDir = Join-Path $RepoRoot ".git\sync-public-worktree"
     if (Test-Path $wtDir) {
-        & git worktree remove --force $wtDir 2>$null
+        $null = Invoke-GitSilent @("worktree", "remove", "--force", $wtDir)
         if (Test-Path $wtDir) { Remove-Item -Recurse -Force $wtDir }
     }
 
     $syncBranch = "sync/public-$Branch"
-    $hasRemotePublic = (& git ls-remote --heads $PublicRemote $Branch | Out-String).Trim().Length -gt 0
+    $lsRes = Invoke-GitSilent @("ls-remote", "--heads", $PublicRemote, $Branch)
+    $hasRemotePublic = (($lsRes.Output | Out-String).Trim().Length -gt 0)
 
     try {
         if ($hasRemotePublic) {
@@ -109,9 +129,9 @@ function Sync-PublicFromLocal {
             Pop-Location
         }
     } finally {
-        & git worktree remove --force $wtDir 2>$null
+        $null = Invoke-GitSilent @("worktree", "remove", "--force", $wtDir)
         if (Test-Path $wtDir) { Remove-Item -Recurse -Force $wtDir -ErrorAction SilentlyContinue }
-        & git branch -D $syncBranch 2>$null
+        $null = Invoke-GitSilent @("branch", "-D", $syncBranch)
     }
 }
 
@@ -125,7 +145,7 @@ function Sync-PrivateFromPublic {
 
     $wtDir = Join-Path $RepoRoot ".git\sync-private-worktree"
     if (Test-Path $wtDir) {
-        & git worktree remove --force $wtDir 2>$null
+        $null = Invoke-GitSilent @("worktree", "remove", "--force", $wtDir)
         if (Test-Path $wtDir) { Remove-Item -Recurse -Force $wtDir }
     }
 
@@ -143,7 +163,7 @@ function Sync-PrivateFromPublic {
                     if ($file -eq $ex -or $file.StartsWith("$ex/")) { $skip = $true; break }
                 }
                 if ($skip) { continue }
-                & git checkout "$PublicRemote/$Branch" -- $file
+                $null = Invoke-GitSilent @("checkout", "$PublicRemote/$Branch", "--", $file)
             }
 
             $status = (& git status --porcelain | Out-String).Trim()
@@ -158,9 +178,9 @@ function Sync-PrivateFromPublic {
             Pop-Location
         }
     } finally {
-        & git worktree remove --force $wtDir 2>$null
+        $null = Invoke-GitSilent @("worktree", "remove", "--force", $wtDir)
         if (Test-Path $wtDir) { Remove-Item -Recurse -Force $wtDir -ErrorAction SilentlyContinue }
-        & git branch -D $syncBranch 2>$null
+        $null = Invoke-GitSilent @("branch", "-D", $syncBranch)
     }
 }
 
@@ -169,12 +189,12 @@ try {
         "status" {
             Ensure-RemoteExists $PrivateRemote
             Ensure-RemoteExists $PublicRemote
-            & git fetch $PrivateRemote --prune 2>$null
-            & git fetch $PublicRemote --prune 2>$null
+            $null = Invoke-GitSilent @("fetch", $PrivateRemote, "--prune")
+            $null = Invoke-GitSilent @("fetch", $PublicRemote, "--prune")
             Write-Host "=== Dual Repository Sync Status ($Branch) ==="
             Write-Host ("Local HEAD   : " + (& git rev-parse --short HEAD))
-            Write-Host ("Private HEAD : " + (& git rev-parse --short "$PrivateRemote/$Branch" 2>$null))
-            Write-Host ("Public HEAD  : " + (& git rev-parse --short "$PublicRemote/$Branch" 2>$null))
+            Write-Host ("Private HEAD : " + ((Invoke-GitSilent @("rev-parse", "--short", "$PrivateRemote/$Branch")).Output | Out-String).Trim())
+            Write-Host ("Public HEAD  : " + ((Invoke-GitSilent @("rev-parse", "--short", "$PublicRemote/$Branch")).Output | Out-String).Trim())
             & git remote -v
         }
         "pull" {
