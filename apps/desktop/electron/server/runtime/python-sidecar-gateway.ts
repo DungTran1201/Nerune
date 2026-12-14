@@ -645,6 +645,9 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
                 ? { costBreakdown: input.costBreakdown }
                 : {}),
               ...(input.taskPlan ? { taskPlan: input.taskPlan } : {}),
+              ...(input.stablePromptPrefix
+                ? { stablePromptPrefix: input.stablePromptPrefix }
+                : {}),
             },
           ),
         );

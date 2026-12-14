@@ -7,6 +7,7 @@ import type {
   ChatAttachment,
   ContextCostBreakdown,
   ContextPlan,
+  ContextStabilityZones,
   MemoryCapsule,
   MemoryItem,
   PromptLayerSpec,
@@ -56,6 +57,7 @@ export interface PreparedAgentContext {
   toolManifests: ToolManifest[];
   costBreakdown: ContextCostBreakdown;
   capabilityTelemetry: CapabilityLoadTelemetry;
+  stabilityZones: ContextStabilityZones;
 }
 
 /**
@@ -82,7 +84,11 @@ export function resolveProviderAndModel(
 
   let provider: AIProviderId = agent.preferredProvider;
   if (typeof requestedModelRaw === "string" && requestedModelRaw.trim()) {
-    if (model.startsWith("qwen3") || model.startsWith("local:")) {
+    if (
+      model.startsWith("qwen3") ||
+      model.startsWith("local:") ||
+      model.startsWith("hf--")
+    ) {
       provider = "local";
     } else if (model.startsWith("gemini")) {
       provider = "gemini";
@@ -364,7 +370,7 @@ export class ContextComposerService {
       plan: contextPlan,
     });
 
-    const { systemPrompt, memoryText, toolsText } =
+    const { systemPrompt, memoryText, toolsText, stabilityZones } =
       this.composeSystemPromptWithParts({
         agent,
         rules,
@@ -405,6 +411,7 @@ export class ContextComposerService {
       toolManifests,
       costBreakdown,
       capabilityTelemetry,
+      stabilityZones,
     };
   }
 
@@ -493,26 +500,31 @@ export class ContextComposerService {
     tools: ToolDefinition[];
     layers?: PromptLayerSpec[];
     includeToolTextSummary?: boolean;
-  }): { systemPrompt: string; memoryText: string; toolsText: string } {
-    const sections: string[] = [];
+  }): {
+    systemPrompt: string;
+    memoryText: string;
+    toolsText: string;
+    stabilityZones: ContextStabilityZones;
+  } {
+    const activeLayers =
+      input.layers && input.layers.length > 0
+        ? input.layers
+        : buildPromptLayers({
+            agent: input.agent,
+            rules: input.rules,
+            plan: createContextPlan("legacy_fallback"),
+          });
 
-    if (input.layers && input.layers.length > 0) {
-      for (const layer of input.layers) {
-        if (layer.enabled && layer.content) {
-          sections.push(layer.content);
-        }
-      }
-    } else {
-      const fallbackPlan = createContextPlan("legacy_fallback");
-      const fallbackLayers = buildPromptLayers({
-        agent: input.agent,
-        rules: input.rules,
-        plan: fallbackPlan,
-      });
-      for (const layer of fallbackLayers) {
-        if (layer.enabled && layer.content) {
-          sections.push(layer.content);
-        }
+    const stableParts: string[] = [];
+    const capabilityParts: string[] = [];
+    const dynamicParts: string[] = [];
+
+    for (const layer of activeLayers) {
+      if (!layer.enabled || !layer.content) continue;
+      if (layer.kind === "agent_instructions") {
+        capabilityParts.push(layer.content);
+      } else {
+        stableParts.push(layer.content);
       }
     }
 
@@ -520,19 +532,7 @@ export class ContextComposerService {
       const skillsText = input.skills
         .map((s) => `- [${s.name}] ${s.content}`)
         .join("\n");
-      sections.push(`Active Skills:\n${skillsText}`);
-    }
-
-    let memoryText = "";
-    if (input.memoryCapsule && input.memoryCapsule.compiledText) {
-      memoryText = `Relevant Context from user's local memory vault:\n${input.memoryCapsule.compiledText}`;
-      sections.push(memoryText);
-    } else if (input.memories.length > 0) {
-      const memLines = input.memories
-        .map((m) => `- (${m.category}) ${m.content}`)
-        .join("\n");
-      memoryText = `Relevant Context from user's local memory vault:\n${memLines}`;
-      sections.push(memoryText);
+      capabilityParts.push(`Active Skills:\n${skillsText}`);
     }
 
     let toolsText = "";
@@ -549,13 +549,42 @@ export class ContextComposerService {
         .join("\n");
 
       toolsText = `Available Tools and Capabilities:\n${toolLines}\n\nInvoke tools only when clearly needed for the user's request or a meaningful desktop/avatar action; respond directly to simple greetings or everyday conversation without unnecessary tool round-trips. If the user memory vault context above already answers the user's question about their preferences/identity, answer directly without redundant memory_recall calls; if you do call memory_recall once and it returns exhausted/empty, do not repeat the call. When calling a tool, use the provided structured tool schemas rather than inventing tool output.`;
-      sections.push(toolsText);
+      capabilityParts.push(toolsText);
     }
 
+    let memoryText = "";
+    if (input.memoryCapsule && input.memoryCapsule.compiledText) {
+      memoryText = `Relevant Context from user's local memory vault:\n${input.memoryCapsule.compiledText}`;
+      dynamicParts.push(memoryText);
+    } else if (input.memories.length > 0) {
+      const memLines = input.memories
+        .map((m) => `- (${m.category}) ${m.content}`)
+        .join("\n");
+      memoryText = `Relevant Context from user's local memory vault:\n${memLines}`;
+      dynamicParts.push(memoryText);
+    }
+
+    const stableContext = stableParts.join("\n\n");
+    const capabilityContext = capabilityParts.join("\n\n");
+    const dynamicContext = dynamicParts.join("\n\n");
+    const stablePrefixHash = crypto
+      .createHash("sha256")
+      .update(stableContext)
+      .digest("hex")
+      .slice(0, 16);
+
     return {
-      systemPrompt: sections.join("\n\n"),
+      systemPrompt: [stableContext, capabilityContext, dynamicContext]
+        .filter(Boolean)
+        .join("\n\n"),
       memoryText,
       toolsText,
+      stabilityZones: {
+        stableContext,
+        capabilityContext,
+        dynamicContext,
+        stablePrefixHash,
+      },
     };
   }
 

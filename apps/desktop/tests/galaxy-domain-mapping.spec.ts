@@ -400,4 +400,34 @@ describe("Agent Galaxy — Domain Model, Resource Mapping & 10 Star System Fixtu
     expect(rule.priority).toBe(2);
     expect(rule.conflicts.length).toBeGreaterThanOrEqual(1);
   });
+
+  it("enforces realistic astronomical Star/Planet/Satellite size ratios and expanded orbital spacing", () => {
+    const galaxy = loadAgentGalaxy({ includeDemoSystems: true });
+    const sys = galaxy.systems[0]!;
+    expect(sys.star.radius).toBeGreaterThanOrEqual(5.0);
+    expect(sys.skillBelt.innerRadius).toBeGreaterThanOrEqual(
+      sys.star.radius * 2.1,
+    );
+
+    const planetRadii = sys.planets.map((p) => p.radius);
+    const maxPlanetRadius = Math.max(...planetRadii);
+    const minPlanetRadius = Math.min(...planetRadii);
+    // Central Star dominates largest planet, and planets vary meaningfully in size
+    expect(sys.star.radius).toBeGreaterThan(maxPlanetRadius * 3.5);
+    expect(maxPlanetRadius).toBeGreaterThan(minPlanetRadius * 1.4);
+
+    for (const planet of sys.planets) {
+      expect(planet.orbit.semiMajorAxis).toBeGreaterThan(
+        sys.skillBelt.outerRadius + 3.5,
+      );
+      expect(planet.orbit.semiMajorAxis).toBeLessThan(sys.ruleBelt.innerRadius);
+      for (const sat of planet.tools) {
+        expect(sat.radius).toBeLessThan(planet.radius * 0.3);
+        expect(sat.orbit.semiMajorAxis).toBeGreaterThanOrEqual(
+          planet.radius * 2.7,
+        );
+      }
+    }
+    expect(sys.orbit.boundaryRadius).toBeGreaterThan(sys.ruleBelt.outerRadius);
+  });
 });

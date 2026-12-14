@@ -4,6 +4,7 @@ import type {
   ChatAttachment,
   ContextTurnMetadata,
 } from "@vrm/platform-contracts";
+import { estimateTokens } from "@vrm/shared";
 import type { ContextManagementEngine } from "../services/context-management/index.js";
 import type { AuthService } from "../auth-service.js";
 import type { CompanionRepository } from "../companion-repository.js";
@@ -674,6 +675,9 @@ export async function handleChatRoutes(
           contextPlan: prepared.contextPlan,
           costBreakdown: prepared.costBreakdown,
           ...(prepared.taskPlan ? { taskPlan: prepared.taskPlan } : {}),
+          ...(prepared.stabilityZones?.stableContext
+            ? { stablePromptPrefix: prepared.stabilityZones.stableContext }
+            : {}),
         },
         {
           onDelta: isStream
@@ -809,14 +813,29 @@ export async function handleChatRoutes(
         result.usage?.totalTokens,
       );
 
+      const fallbackPromptTokens =
+        result.usage?.promptTokens && result.usage.promptTokens > 0
+          ? result.usage.promptTokens
+          : estimateTokens(
+              `${effectiveSystemPrompt}\n${effectiveHistory.map((h) => h.content).join("\n")}\n${rawContent}`,
+            );
+      const fallbackCompletionTokens =
+        result.usage?.completionTokens && result.usage.completionTokens > 0
+          ? result.usage.completionTokens
+          : estimateTokens(result.content);
+      const fallbackTotalTokens =
+        result.usage?.totalTokens && result.usage.totalTokens > 0
+          ? result.usage.totalTokens
+          : fallbackPromptTokens + fallbackCompletionTokens;
+
       deps.modelUsageService?.recordUsage(userId, {
         provider: activeProvider,
         modelId: activeModel,
         conversationId,
         requestId,
-        promptTokens: result.usage?.promptTokens,
-        completionTokens: result.usage?.completionTokens,
-        totalTokens: result.usage?.totalTokens,
+        promptTokens: fallbackPromptTokens,
+        completionTokens: fallbackCompletionTokens,
+        totalTokens: fallbackTotalTokens,
         latencyMs: result.latencyMs || Date.now() - turnStartedAt,
         status: fallbackInfo ? "fallback" : "success",
         fallbackFromProvider: fallbackInfo?.fromProvider,

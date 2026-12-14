@@ -90,17 +90,17 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
     it("marks both Qwen3-0.6B and Qwen3-1.7B recommended on high-spec GPU machine", () => {
       const report = evaluateHardwareAgainstCatalog(makeProbe());
       expect(report.overallTier).toBe("high");
-      expect(report.modelEligibility["qwen3-0.6b"].eligible).toBe(true);
-      expect(report.modelEligibility["qwen3-0.6b"].tier).toBe("recommended");
-      expect(report.modelEligibility["qwen3-1.7b"].eligible).toBe(true);
-      expect(report.modelEligibility["qwen3-1.7b"].tier).toBe("recommended");
-      expect(report.modelEligibility["qwen3-4b-instruct-2507"].eligible).toBe(
+      expect(report.modelEligibility["qwen3-0.6b"]!.eligible).toBe(true);
+      expect(report.modelEligibility["qwen3-0.6b"]!.tier).toBe("recommended");
+      expect(report.modelEligibility["qwen3-1.7b"]!.eligible).toBe(true);
+      expect(report.modelEligibility["qwen3-1.7b"]!.tier).toBe("recommended");
+      expect(report.modelEligibility["qwen3-4b-instruct-2507"]!.eligible).toBe(
         true,
       );
-      expect(report.modelEligibility["qwen3-4b-instruct-2507"].tier).toBe(
+      expect(report.modelEligibility["qwen3-4b-instruct-2507"]!.tier).toBe(
         "recommended",
       );
-      expect(report.modelEligibility["qwen3-0.6b"].blockingReasons).toEqual([]);
+      expect(report.modelEligibility["qwen3-0.6b"]!.blockingReasons).toEqual([]);
     });
 
     it("blocks Qwen3-4B-Instruct-2507 on 8GB machine while allowing smaller Qwen3 models", () => {
@@ -115,12 +115,12 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
           gpu: { detected: false, name: "CPU Only", vramGb: 0, backend: "cpu" },
         }),
       );
-      expect(report.modelEligibility["qwen3-0.6b"].eligible).toBe(true);
-      expect(report.modelEligibility["qwen3-1.7b"].eligible).toBe(true);
-      expect(report.modelEligibility["qwen3-4b-instruct-2507"].eligible).toBe(
+      expect(report.modelEligibility["qwen3-0.6b"]!.eligible).toBe(true);
+      expect(report.modelEligibility["qwen3-1.7b"]!.eligible).toBe(true);
+      expect(report.modelEligibility["qwen3-4b-instruct-2507"]!.eligible).toBe(
         false,
       );
-      expect(report.modelEligibility["qwen3-4b-instruct-2507"].tier).toBe(
+      expect(report.modelEligibility["qwen3-4b-instruct-2507"]!.tier).toBe(
         "incompatible",
       );
     });
@@ -138,16 +138,16 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
         }),
       );
       expect(report.overallTier).toBe("entry");
-      expect(report.modelEligibility["qwen3-0.6b"].eligible).toBe(true);
-      expect(report.modelEligibility["qwen3-0.6b"].tier).toBe("compatible");
+      expect(report.modelEligibility["qwen3-0.6b"]!.eligible).toBe(true);
+      expect(report.modelEligibility["qwen3-0.6b"]!.tier).toBe("compatible");
       expect(
-        report.modelEligibility["qwen3-0.6b"].warnings.length,
+        report.modelEligibility["qwen3-0.6b"]!.warnings.length,
       ).toBeGreaterThan(0);
 
-      expect(report.modelEligibility["qwen3-1.7b"].eligible).toBe(false);
-      expect(report.modelEligibility["qwen3-1.7b"].tier).toBe("incompatible");
+      expect(report.modelEligibility["qwen3-1.7b"]!.eligible).toBe(false);
+      expect(report.modelEligibility["qwen3-1.7b"]!.tier).toBe("incompatible");
       expect(
-        report.modelEligibility["qwen3-1.7b"].blockingReasons.length,
+        report.modelEligibility["qwen3-1.7b"]!.blockingReasons.length,
       ).toBeGreaterThanOrEqual(3);
     });
 
@@ -163,8 +163,8 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
         }),
       );
       expect(report.overallTier).toBe("insufficient");
-      expect(report.modelEligibility["qwen3-0.6b"].eligible).toBe(false);
-      expect(report.modelEligibility["qwen3-1.7b"].eligible).toBe(false);
+      expect(report.modelEligibility["qwen3-0.6b"]!.eligible).toBe(false);
+      expect(report.modelEligibility["qwen3-1.7b"]!.eligible).toBe(false);
     });
   });
 
@@ -416,7 +416,7 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
       const snapshot = await api("/api/v1/models/manager");
       expect(snapshot.status).toBe(200);
       expect(snapshot.json.modelConfigs).toHaveLength(1);
-      expect(snapshot.json.localModels).toHaveLength(3);
+      expect(snapshot.json.localModels).toHaveLength(4);
       expect(snapshot.json.hardwareReport.overallTier).toBe("high");
 
       const delRes = await api(
@@ -578,7 +578,7 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
         (m): LocalModelItem => ({
           ...m,
           status: "not_downloaded",
-          eligibility: store.state.hardwareReport!.modelEligibility[m.id],
+          eligibility: store.state.hardwareReport!.modelEligibility[m.id]!,
         }),
       );
 
@@ -593,11 +593,15 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
       expect(apiZone.exists()).toBe(true);
       expect(localZone.exists()).toBe(true);
       expect(apiZone.find("#api-key-vault-section").exists()).toBe(true);
-      expect(apiZone.find("#model-usage-dashboard").exists()).toBe(true);
       expect(apiZone.find(".providers-list").exists()).toBe(true);
       expect(localZone.find("#hardware-eval-card").exists()).toBe(true);
       expect(localZone.find("#local-resource-dashboard").exists()).toBe(true);
       expect(localZone.find(".local-models-grid").exists()).toBe(true);
+
+      await wrapper.find("#mm-zone-tab-usage").trigger("click");
+      expect(
+        wrapper.find("#zone-usage-telemetry #model-usage-dashboard").exists(),
+      ).toBe(true);
 
       await wrapper.find("#mm-zone-tab-api").trigger("click");
       expect(wrapper.find("#zone-api-key").exists()).toBe(true);
@@ -618,10 +622,10 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
       expect((dl06Btn.element as HTMLButtonElement).disabled).toBe(false);
       expect((dl17Btn.element as HTMLButtonElement).disabled).toBe(true);
 
-      // Open per-model parameter drawer for Gemini
-      await wrapper.find("#tune-params-gemini").trigger("click");
-      expect(wrapper.find("#params-drawer-gemini").exists()).toBe(true);
-      await wrapper.find("#save-params-gemini").trigger("click");
+      // Open Configurations zone and save model inference parameters
+      await wrapper.find("#mm-zone-tab-context").trigger("click");
+      expect(wrapper.find("#configurations-model-params").exists()).toBe(true);
+      await wrapper.find("#save-config-params-btn").trigger("click");
       await wrapper.vm.$nextTick();
       expect(store.state.modelConfigs.length).toBeGreaterThanOrEqual(1);
     });

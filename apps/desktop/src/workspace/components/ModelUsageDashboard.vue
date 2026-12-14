@@ -9,7 +9,6 @@ import type {
 } from "@vrm/platform-contracts";
 import { DEFAULT_RESOURCE_SAVER_CONFIG } from "@vrm/shared";
 import AppIcon from "../../components/AppIcon.vue";
-import ResourceSaverPanel from "./ResourceSaverPanel.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -351,9 +350,8 @@ function statusLabel(status: string): string {
   <section
     id="model-usage-dashboard"
     class="usage-dashboard"
-    aria-label="Real-Time Model Usage Analytics and Resource Saver"
+    aria-label="Real-Time Model Usage Analytics"
   >
-    <ResourceSaverPanel :metrics="dashboard.resourceSaver" />
 
     <!-- Dashboard Header & Controls -->
     <div class="dash-toolbar">
@@ -776,8 +774,8 @@ function statusLabel(status: string): string {
         </div>
       </div>
 
-      <!-- Per-Request Line-Item Table -->
-      <div v-else class="table-scroll">
+      <!-- Per-Request Line-Item Table (capped to ~5 rows with scroll) -->
+      <div v-else class="table-scroll table-scroll-requests">
         <table
           v-if="filteredRequests.length > 0"
           class="usage-table"
@@ -1210,6 +1208,16 @@ function statusLabel(status: string): string {
   overflow-x: auto;
 }
 
+.table-scroll-requests {
+  max-height: 255px;
+  overflow-y: auto;
+}
+.table-scroll-requests thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-card, #11161f);
+  z-index: 1;
+}
 .usage-table {
   width: 100%;
   border-collapse: collapse;

@@ -69,6 +69,7 @@ export interface ChatGatewayInput {
   contextPlan?: ContextPlan;
   costBreakdown?: ContextCostBreakdown;
   taskPlan?: TaskPlan;
+  stablePromptPrefix?: string;
 }
 
 export interface ChatGatewayCallbacks {

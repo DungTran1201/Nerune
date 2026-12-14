@@ -359,6 +359,81 @@ export async function handleProvidersRoutes(
     return true;
   }
 
+  if (method === "POST" && pathname === "/api/v1/models/local/huggingface/lookup") {
+    if (!modelServices) {
+      sendError(
+        503,
+        "local_model_manager_unavailable",
+        "Local model manager is not initialized",
+      );
+      return true;
+    }
+    const repoId = String(body.repoId || "").trim();
+    if (!repoId) {
+      sendError(400, "missing_repo_id", "repoId is required");
+      return true;
+    }
+    try {
+      const result =
+        await modelServices.localModelManager.lookupHuggingFaceRepo(repoId);
+      sendJson(200, result, rateHeaders);
+    } catch (err: any) {
+      if (err instanceof LocalModelGateError) {
+        sendError(err.httpStatus, err.code, err.message, rateHeaders);
+        return true;
+      }
+      throw err;
+    }
+    return true;
+  }
+
+  if (
+    method === "POST" &&
+    pathname === "/api/v1/models/local/huggingface/download"
+  ) {
+    if (!modelServices) {
+      sendError(
+        503,
+        "local_model_manager_unavailable",
+        "Local model manager is not initialized",
+      );
+      return true;
+    }
+    const repoId = String(body.repoId || "").trim();
+    const filename = String(body.filename || "").trim();
+    if (!repoId || !filename) {
+      sendError(
+        400,
+        "invalid_payload",
+        "repoId and filename are required",
+      );
+      return true;
+    }
+    try {
+      const model =
+        await modelServices.localModelManager.registerAndDownloadHuggingFaceModel(
+          {
+            repoId,
+            filename,
+            displayName:
+              typeof body.displayName === "string"
+                ? body.displayName
+                : undefined,
+            sizeBytes:
+              typeof body.sizeBytes === "number" ? body.sizeBytes : undefined,
+          },
+        );
+      sendJson(202, { model }, rateHeaders);
+    } catch (err: any) {
+      if (err instanceof LocalModelGateError) {
+        sendError(err.httpStatus, err.code, err.message, rateHeaders);
+        return true;
+      }
+      throw err;
+    }
+    return true;
+  }
+
   if (method === "POST" && pathname === "/api/v1/models/local/download") {
     if (!modelServices) {
       sendError(

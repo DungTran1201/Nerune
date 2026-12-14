@@ -343,8 +343,11 @@ function buildSatellitesForPlanet(
   return tools.map((tool, idx) => {
     const satSeed = hashStringToUint32(`${systemId}:${planetId}:${tool.id}`);
     const rng = createSeededRng(satSeed);
-    const orbitRadius = planetRadius * 1.95 + idx * 0.62 + rng() * 0.18;
-    const orbitalPeriod = 4.8 + idx * 1.8 + rng() * 1.1;
+    const baseOrbit = planetRadius * 2.75;
+    const stepOrbit = Math.max(0.75, planetRadius * 0.95);
+    const orbitRadius =
+      baseOrbit + idx * stepOrbit + rng() * (planetRadius * 0.28);
+    const orbitalPeriod = 5.4 + idx * 2.2 + rng() * 1.2;
     const initialMeanAnomaly =
       ((idx / Math.max(1, count)) * Math.PI * 2 + rng() * 0.35) % (Math.PI * 2);
 
@@ -353,7 +356,12 @@ function buildSatellitesForPlanet(
       toolId: tool.id,
       name: tool.name,
       tool,
-      radius: Number((0.24 + rng() * 0.11).toFixed(3)),
+      radius: Number(
+        Math.max(
+          0.09,
+          Math.min(0.24, planetRadius * (0.095 + rng() * 0.055)),
+        ).toFixed(3),
+      ),
       rotationPeriod: Number((3.2 + rng() * 4.5).toFixed(2)),
       rotationDirection: idx % 2 === 0 ? 1 : -1,
       colorHex: SATELLITE_PALETTE[satSeed % SATELLITE_PALETTE.length]!,
@@ -409,7 +417,7 @@ export function mapBundleToStarSystem(params: {
         atmosphereColor: "#7dd3fc",
         orbitColor: "#38bdf8",
         materialStyle: "cyber-titanium",
-        radius: 1.35,
+        radius: 0.78,
         eccentricity: 0.05,
         inclination: 0.08 * ((idx % 3) - 1),
         longitudeOfAscendingNode: idx * 0.9,
@@ -424,12 +432,45 @@ export function mapBundleToStarSystem(params: {
     }
   }
 
+  // Normalize legacy compact blueprints (e.g. demo fixtures) to astronomical proportions
+  const isLegacyCompact = blueprint.starRadius < 4.8;
+  const effectiveStarRadius = isLegacyCompact
+    ? Number((blueprint.starRadius * 2.15).toFixed(2))
+    : blueprint.starRadius;
+  const effectiveSkillBelt: BeltBlueprint = isLegacyCompact
+    ? {
+        ...blueprint.skillBelt,
+        innerRadius: Number(
+          Math.max(
+            blueprint.skillBelt.innerRadius * 2.75,
+            effectiveStarRadius * 2.25,
+          ).toFixed(2),
+        ),
+        outerRadius: Number(
+          Math.max(
+            blueprint.skillBelt.outerRadius * 2.75,
+            effectiveStarRadius * 2.25 + 5.5,
+          ).toFixed(2),
+        ),
+      }
+    : blueprint.skillBelt;
+
   // Compute safe non-overlapping semi-major axes outward from Skill Belt outerRadius
-  let cursorRadius = blueprint.skillBelt.outerRadius + 2.4;
+  let cursorRadius = effectiveSkillBelt.outerRadius + 4.2;
   const planets: PlanetDefinition[] = [];
 
   for (let i = 0; i < categoryOrder.length; i++) {
     const preset = categoryOrder[i]!;
+    const effectiveRadius = isLegacyCompact
+      ? Number(
+          (preset.radius < 1.35
+            ? preset.radius * 0.52
+            : preset.radius > 1.7
+              ? preset.radius * 0.78
+              : preset.radius * 0.64
+          ).toFixed(2),
+        )
+      : preset.radius;
     const planetId = `planet_${blueprint.systemId}_${preset.category
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "_")}`;
@@ -437,7 +478,7 @@ export function mapBundleToStarSystem(params: {
     const satellites = buildSatellitesForPlanet(
       blueprint.systemId,
       planetId,
-      preset.radius,
+      effectiveRadius,
       catTools,
     );
 
@@ -447,17 +488,21 @@ export function mapBundleToStarSystem(params: {
           sat.orbit.semiMajorAxis * (1 + sat.orbit.eccentricity) + sat.radius;
         return Math.max(max, reach);
       },
-      preset.radius * (preset.hasRings ? 2.15 : 1.45),
+      effectiveRadius * (preset.hasRings ? 2.45 : 1.75),
     );
 
     const ecc = Math.max(0, Math.min(0.28, preset.eccentricity));
-    // Guarantee periapsis = a * (1 - e) >= cursorRadius + maxMoonReach + margin
-    const minSemiMajor = (cursorRadius + maxMoonReach + 0.9) / (1 - ecc);
+    const orbitGap = 2.4 + i * 1.25;
+    // Guarantee periapsis = a * (1 - e) >= cursorRadius + maxMoonReach + orbitGap
+    const minSemiMajor = (cursorRadius + maxMoonReach + orbitGap) / (1 - ecc);
     const semiMajorAxis = Number(
-      Math.max(minSemiMajor, cursorRadius + maxMoonReach + 1.1).toFixed(2),
+      Math.max(
+        minSemiMajor,
+        cursorRadius + maxMoonReach + orbitGap + 0.4,
+      ).toFixed(2),
     );
     const apoapsis = semiMajorAxis * (1 + ecc);
-    cursorRadius = apoapsis + maxMoonReach + 1.4;
+    cursorRadius = apoapsis + maxMoonReach + 1.6 + i * 0.7;
 
     planets.push({
       id: planetId,
@@ -472,7 +517,7 @@ export function mapBundleToStarSystem(params: {
       hasRings: preset.hasRings,
       ringColor: preset.ringColor,
       tools: satellites,
-      radius: preset.radius,
+      radius: effectiveRadius,
       rotationPeriod: preset.rotationPeriod,
       rotationDirection: preset.rotationDirection,
       axialTilt: preset.axialTilt,
@@ -493,19 +538,23 @@ export function mapBundleToStarSystem(params: {
     blueprint.ruleBelt.outerRadius - blueprint.ruleBelt.innerRadius;
   const minRuleInner = Math.max(
     blueprint.ruleBelt.innerRadius,
-    cursorRadius + 1.6,
+    cursorRadius + 5.5,
   );
   const adjustedRuleBeltBlueprint: BeltBlueprint = {
     ...blueprint.ruleBelt,
     innerRadius: Number(minRuleInner.toFixed(2)),
-    outerRadius: Number((minRuleInner + Math.max(3.6, ruleSpan)).toFixed(2)),
+    outerRadius: Number(
+      (
+        minRuleInner + Math.max(8.5, ruleSpan * (isLegacyCompact ? 1.55 : 1))
+      ).toFixed(2),
+    ),
   };
 
   const skillBelt = mapSkillsToAsteroidBelt(
     blueprint.systemId,
     blueprint.seed,
     bundle.skills,
-    blueprint.skillBelt,
+    effectiveSkillBelt,
   );
   const ruleBelt = mapRulesToAsteroidBelt(
     blueprint.systemId,
@@ -515,7 +564,7 @@ export function mapBundleToStarSystem(params: {
   );
 
   const boundaryRadius = Number(
-    Math.max(blueprint.boundaryRadius, ruleBelt.outerRadius + 4.5).toFixed(2),
+    Math.max(blueprint.boundaryRadius, ruleBelt.outerRadius + 6.5).toFixed(2),
   );
   const galacticOrbit = computeGalacticSpiralPosition(
     blueprint.systemId,
@@ -551,7 +600,7 @@ export function mapBundleToStarSystem(params: {
       colorHex: starStyle.colorHex,
       emissiveHex: starStyle.emissiveHex,
       glowHex: starStyle.glowHex,
-      radius: blueprint.starRadius,
+      radius: effectiveStarRadius,
       rotationPeriod: blueprint.starRotationPeriod,
       rotationDirection: blueprint.starRotationDirection,
       axialTilt: blueprint.starAxialTilt,

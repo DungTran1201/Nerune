@@ -141,6 +141,7 @@ class ProviderChatRequest:
     model_path: str | None = None
     timeout_sec: float = 180.0
     base_url: str | None = None
+    stable_prompt_prefix: str | None = None
 
 
 @dataclass

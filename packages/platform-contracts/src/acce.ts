@@ -175,3 +175,49 @@ export interface CapabilityLoadTelemetry {
   supplementalLoadCount: number;
   missingCapabilities: string[];
 }
+
+export type ToolCachePolicy = "NONE" | "REQUEST" | "SESSION" | "TTL";
+
+export interface ToolOptimizationStats {
+  totalCalls: number;
+  cacheHits: number;
+  cacheMisses: number;
+  singleFlightHits: number;
+  idempotentReplays: number;
+  projectedOutputs: number;
+  totalOriginalBytes: number;
+  totalProjectedBytes: number;
+  estimatedTokensSaved: number;
+  cacheHitRate: number;
+}
+
+export interface ContextStabilityZones {
+  stableContext: string;
+  capabilityContext: string;
+  dynamicContext: string;
+  stablePrefixHash: string;
+}
+
+export interface PromptCacheAnalyticsSummary {
+  totalRequests: number;
+  requestsWithCacheData: number;
+  totalPromptTokens: number;
+  totalCachedPromptTokens: number;
+  totalCacheReadInputTokens: number;
+  totalCacheCreationInputTokens: number;
+  cacheHitRate: number | null;
+}
+
+export interface ContextBudgetAllocationReport {
+  modelContextWindow: number;
+  outputBudget: number;
+  reservedBudget: number;
+  availableInputBudget: number;
+  totalBeforeTokens: number;
+  totalAfterTokens: number;
+  overflow: boolean;
+  overflowReason?: string;
+  trimmedComponents: string[];
+  droppedComponents: string[];
+  perComponentTokens: ContextCostBreakdown;
+}

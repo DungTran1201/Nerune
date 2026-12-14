@@ -41,8 +41,8 @@ import type {
   ContextManagementSnapshotResponse,
   UpsertContextManagementConfigRequest,
   UsageTimeWindow,
-  LocalModelId,
   LocalModelItem,
+  HuggingFaceLookupResult,
   LocalResourceTelemetrySnapshot,
   HardwareEvaluationReport,
   UserMemoryProfileDTO,
@@ -3457,7 +3457,59 @@ export function useAppStore() {
     }
   }
 
-  async function downloadLocalModel(modelId: LocalModelId) {
+  async function lookupHuggingFaceModel(
+    repoId: string,
+  ): Promise<HuggingFaceLookupResult | null> {
+    state.modelManagerError = null;
+    try {
+      const res = (await apiRequest(
+        "/api/v1/models/local/huggingface/lookup",
+        {
+          method: "POST",
+          body: JSON.stringify({ repoId }),
+        },
+      )) as HuggingFaceLookupResult;
+      return res;
+    } catch (err: any) {
+      state.modelManagerError =
+        err?.message || "Failed to look up HuggingFace repository";
+      throw err;
+    }
+  }
+
+  async function downloadHuggingFaceModel(payload: {
+    repoId: string;
+    filename: string;
+    displayName?: string;
+    sizeBytes?: number | null;
+  }) {
+    state.modelManagerError = null;
+    try {
+      const res = await apiRequest(
+        "/api/v1/models/local/huggingface/download",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+      );
+      if (res?.model) {
+        const idx = state.localModels.findIndex((m) => m.id === res.model.id);
+        if (idx !== -1) {
+          state.localModels[idx] = res.model;
+        } else {
+          state.localModels.push(res.model);
+        }
+      }
+      scheduleLocalDownloadPoll();
+      return res?.model || null;
+    } catch (err: any) {
+      state.modelManagerError =
+        err?.message || "Failed to start HuggingFace model download";
+      throw err;
+    }
+  }
+
+  async function downloadLocalModel(modelId: string) {
     state.modelManagerError = null;
     try {
       const res = await apiRequest("/api/v1/models/local/download", {
@@ -3478,7 +3530,7 @@ export function useAppStore() {
     }
   }
 
-  async function cancelLocalModelDownload(modelId: LocalModelId) {
+  async function cancelLocalModelDownload(modelId: string) {
     state.modelManagerError = null;
     try {
       await apiRequest("/api/v1/models/local/cancel", {
@@ -3496,7 +3548,7 @@ export function useAppStore() {
     }
   }
 
-  async function deleteLocalModel(modelId: LocalModelId) {
+  async function deleteLocalModel(modelId: string) {
     state.modelManagerError = null;
     try {
       await apiRequest(`/api/v1/models/local/${encodeURIComponent(modelId)}`, {
@@ -4862,6 +4914,8 @@ export function useAppStore() {
     resetModelConfig,
     updateModelManagerPreferences,
     downloadLocalModel,
+    lookupHuggingFaceModel,
+    downloadHuggingFaceModel,
     cancelLocalModelDownload,
     deleteLocalModel,
     fetchMemoryOverview,

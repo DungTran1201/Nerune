@@ -446,6 +446,9 @@ export interface ToolExecutionRequest {
   conversationId?: string;
   args?: Record<string, unknown>;
   confirmed?: boolean;
+  idempotencyKey?: string;
+  forceRefresh?: boolean;
+  resourceVersion?: string;
 }
 
 export interface ToolExecutionResponse {
@@ -592,7 +595,10 @@ export interface ModelManagerPreferences {
 }
 
 export type LocalModelId =
-  "qwen3-0.6b" | "qwen3-1.7b" | "qwen3-4b-instruct-2507";
+  | "qwen3-0.6b"
+  | "qwen3-0.6b-base"
+  | "qwen3-1.7b"
+  | "qwen3-4b-instruct-2507";
 
 export type LocalModelStatus =
   | "not_downloaded"
@@ -653,18 +659,31 @@ export interface HardwareEvaluationReport {
   };
   accelerator: HardwareAccelerator;
   overallTier: HardwareTier;
-  modelEligibility: Record<LocalModelId, LocalModelEligibility>;
+  modelEligibility: Record<string, LocalModelEligibility>;
+}
+
+export interface HuggingFaceGgufFile {
+  filename: string;
+  sizeBytes: number | null;
+  quantization: string;
+}
+
+export interface HuggingFaceLookupResult {
+  repoId: string;
+  files: HuggingFaceGgufFile[];
 }
 
 export interface LocalModelItem {
-  id: LocalModelId;
+  id: LocalModelId | string;
   provider: "local";
   displayName: string;
-  family: "qwen3";
-  parameterSize: "0.6B" | "1.7B" | "4B";
+  family: "qwen3" | "huggingface" | string;
+  parameterSize: "0.6B" | "1.7B" | "4B" | string;
   quantization: string;
   fileName: string;
   downloadUrl: string;
+  source?: "builtin" | "huggingface";
+  repoId?: string;
   sizeBytes: number;
   downloadedBytes: number;
   percent: number;
@@ -1023,6 +1042,9 @@ export interface TokenUsage {
   promptTokens?: number;
   completionTokens?: number;
   totalTokens?: number;
+  cachedPromptTokens?: number;
+  cacheReadInputTokens?: number;
+  cacheCreationInputTokens?: number;
 }
 
 export interface StructuredToolCall {

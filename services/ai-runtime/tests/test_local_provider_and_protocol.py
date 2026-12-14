@@ -525,4 +525,79 @@ async def test_local_provider_resource_saver_thread_clamp_and_idle_unload(
         await manager.shutdown()
 
 
+@pytest.mark.anyio
+async def test_local_provider_retries_llama_context_failure_and_reports_clear_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gguf_file = tmp_path / "Qwen3-0.6B-Q4_K_M.gguf"
+    gguf_file.write_bytes(b"GGUF\x03\x00\x00\x00test_weights")
+
+    attempts: list[tuple[int, int | None]] = []
+
+    class FallbackLlama:
+        def __init__(self, **kwargs) -> None:
+            n_ctx = kwargs.get("n_ctx")
+            n_gpu_layers = kwargs.get("n_gpu_layers")
+            attempts.append((n_ctx, n_gpu_layers))
+            if n_ctx > 2048:
+                raise RuntimeError("Failed to create llama_context")
+
+        def create_chat_completion(self, **_kwargs):
+            return {
+                "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 2, "completion_tokens": 1, "total_tokens": 3},
+            }
+
+    monkeypatch.setitem(
+        sys.modules,
+        "llama_cpp",
+        SimpleNamespace(llama_backend_init=lambda: None, Llama=FallbackLlama),
+    )
+
+    adapter = LocalProviderAdapter()
+    async with httpx.AsyncClient() as client:
+        res = await adapter.generate_chat(
+            client,
+            "",
+            ProviderChatRequest(
+                model="qwen3-0.6b",
+                messages=[],
+                model_path=str(gguf_file),
+                context_length=4096,
+            ),
+            stream=False,
+        )
+    assert res.content == "ok"
+    assert attempts == [(4096, None), (4096, 0), (2048, 0)]
+
+    class AlwaysFailContextLlama:
+        def __init__(self, **_kwargs) -> None:
+            raise RuntimeError("Failed to create llama_context")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "llama_cpp",
+        SimpleNamespace(llama_backend_init=lambda: None, Llama=AlwaysFailContextLlama),
+    )
+
+    adapter2 = LocalProviderAdapter()
+    async with httpx.AsyncClient() as client:
+        with pytest.raises(ProviderError) as exc_info:
+            await adapter2.generate_chat(
+                client,
+                "",
+                ProviderChatRequest(
+                    model="qwen3-0.6b",
+                    messages=[],
+                    model_path=str(gguf_file),
+                    context_length=4096,
+                ),
+                stream=False,
+            )
+    assert exc_info.value.code == "model_generation_failed"
+    assert "Failed to create llama_context" in exc_info.value.message
+    assert "insufficient RAM/VRAM or context length 4096 too large" in exc_info.value.message
+
+
+
 

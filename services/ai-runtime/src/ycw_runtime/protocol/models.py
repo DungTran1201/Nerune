@@ -62,6 +62,9 @@ class TokenUsage(StrictModel):
     promptTokens: int | None = None
     completionTokens: int | None = None
     totalTokens: int | None = None
+    cachedPromptTokens: int | None = None
+    cacheReadInputTokens: int | None = None
+    cacheCreationInputTokens: int | None = None
 
 
 class StructuredToolCall(StrictModel):
@@ -246,6 +249,7 @@ class ChatRequestPayload(StrictModel):
     contextPlan: ContextPlanSpec | None = None
     costBreakdown: ContextCostBreakdownSpec | None = None
     taskPlan: TaskPlanSpec | None = None
+    stablePromptPrefix: str | None = None
 
     @model_validator(mode="after")
     def _validate_api_key_for_cloud(self) -> "ChatRequestPayload":

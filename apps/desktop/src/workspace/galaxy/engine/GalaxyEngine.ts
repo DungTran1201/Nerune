@@ -676,7 +676,13 @@ export class GalaxyEngine {
     this.galaxyScene?.update(this.galacticTime, this.localSimulationTime);
     const worldPos = sys.getSatelliteWorldPosition(satelliteId, this.tempVec);
     if (worldPos) {
-      this.cameraController?.focusResource(worldPos, 0.55);
+      const sat = sys.planets
+        .get(planetId)
+        ?.satellites.find((s) => s.definition.id === satelliteId);
+      this.cameraController?.focusResource(
+        worldPos,
+        sat?.definition.radius ?? 0.25,
+      );
     }
     this.lastTransitionMs = Number((performance.now() - start).toFixed(2));
     this.emitState();
