@@ -313,7 +313,7 @@ export class LocalModelManagerService {
   /**
    * Resolves a model filename strictly inside `this.modelsDir` to prevent path traversal.
    */
-  public resolveSafeModelPath(fileName: string): string {
+  public resolveSafeModelPath(fileName: string, subDir?: string): string {
     const cleanName = path.basename(fileName);
     if (!cleanName || cleanName !== fileName || cleanName.includes("..")) {
       throw new LocalModelGateError(
@@ -323,7 +323,19 @@ export class LocalModelManagerService {
       );
     }
     const root = path.resolve(this.modelsDir);
-    const resolved = path.resolve(root, cleanName);
+    let baseDir = root;
+    if (subDir) {
+      const cleanSub = path.basename(subDir);
+      if (!cleanSub || cleanSub !== subDir || cleanSub.includes("..")) {
+        throw new LocalModelGateError(
+          "invalid_model_path",
+          400,
+          "Invalid local model subdirectory",
+        );
+      }
+      baseDir = path.resolve(root, cleanSub);
+    }
+    const resolved = path.resolve(baseDir, cleanName);
     if (!resolved.startsWith(root + path.sep) && resolved !== root) {
       throw new LocalModelGateError(
         "invalid_model_path",
@@ -481,7 +493,12 @@ export class LocalModelManagerService {
 
       if (status === "downloading" && !active) status = "cancelled";
       if (status === "ready") {
-        const expectedPath = localPath || this.resolveSafeModelPath(spec.fileName);
+        const expectedPath =
+          localPath ||
+          this.resolveSafeModelPath(
+            spec.fileName,
+            spec.weightFormat === "safetensors" ? spec.id : undefined,
+          );
         if (!fs.existsSync(expectedPath)) {
           status = "not_downloaded";
           localPath = null;
@@ -632,8 +649,13 @@ export class LocalModelManagerService {
       return models.find((m) => m.id === modelId)!;
     }
 
-    const targetPath = this.resolveSafeModelPath(spec.fileName);
-    await fsp.mkdir(this.modelsDir, { recursive: true });
+    const targetPath = this.resolveSafeModelPath(
+      spec.fileName,
+      spec.source === "huggingface" && spec.weightFormat === "safetensors"
+        ? spec.id
+        : undefined,
+    );
+    await fsp.mkdir(path.dirname(targetPath), { recursive: true });
 
     const controller = new AbortController();
     const state: ActiveDownloadState = {
@@ -649,7 +671,12 @@ export class LocalModelManagerService {
     const now = new Date().toISOString();
     const reportPayload =
       spec.source === "huggingface"
-        ? { ...eligibility, downloadUrl: spec.downloadUrl, repoId: spec.repoId }
+        ? {
+            ...eligibility,
+            downloadUrl: spec.downloadUrl,
+            repoId: spec.repoId,
+            format: spec.weightFormat,
+          }
         : eligibility;
     this.db
       .prepare(
@@ -671,6 +698,74 @@ export class LocalModelManagerService {
 
     const { models } = await this.listModels();
     return models.find((m) => m.id === modelId)!;
+  }
+
+  private async fetchSafetensorsCompanionFiles(
+    repoId: string,
+    targetDir: string,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const companionNames = [
+      "config.json",
+      "tokenizer.json",
+      "tokenizer_config.json",
+      "generation_config.json",
+      "vocab.json",
+      "merges.txt",
+      "special_tokens_map.json",
+      "model.safetensors.index.json",
+    ];
+    const downloadedShards = new Set<string>();
+    const tryFetchToFile = async (filename: string): Promise<string | null> => {
+      const clean = path.basename(filename);
+      if (!clean || clean !== filename || clean.includes("..")) return null;
+      const dest = path.join(targetDir, clean);
+      if (fs.existsSync(dest)) return null;
+      const url = `https://huggingface.co/${repoId}/resolve/main/${encodeURIComponent(clean)}`;
+      try {
+        const res = await this.fetcher(url, { signal });
+        if (!res.ok) return null;
+        const buf = Buffer.from(await res.arrayBuffer());
+        await fsp.writeFile(dest, buf);
+        return clean === "model.safetensors.index.json"
+          ? buf.toString("utf-8")
+          : null;
+      } catch {
+        return null;
+      }
+    };
+
+    let indexText: string | null = null;
+    for (const name of companionNames) {
+      if (signal.aborted) return;
+      const maybeIndex = await tryFetchToFile(name);
+      if (maybeIndex) indexText = maybeIndex;
+    }
+
+    if (indexText) {
+      try {
+        const parsed = JSON.parse(indexText) as {
+          weight_map?: Record<string, string>;
+        };
+        const shardNames = new Set(
+          Object.values(parsed.weight_map || {}).filter(
+            (v): v is string =>
+              typeof v === "string" &&
+              v.toLowerCase().endsWith(".safetensors") &&
+              !v.includes("/") &&
+              !v.includes("\\") &&
+              !v.includes(".."),
+          ),
+        );
+        for (const shard of shardNames) {
+          if (signal.aborted || downloadedShards.has(shard)) continue;
+          downloadedShards.add(shard);
+          await tryFetchToFile(shard);
+        }
+      } catch {
+        // Ignore malformed index json
+      }
+    }
   }
 
   private async runDownloadTask(
@@ -764,6 +859,17 @@ export class LocalModelManagerService {
       }
 
       await fsp.rename(partPath, targetPath);
+      if (
+        spec.source === "huggingface" &&
+        spec.weightFormat === "safetensors" &&
+        spec.repoId
+      ) {
+        await this.fetchSafetensorsCompanionFiles(
+          spec.repoId,
+          path.dirname(targetPath),
+          state.controller.signal,
+        );
+      }
       const finishedAt = new Date().toISOString();
       this.db
         .prepare(
@@ -849,6 +955,14 @@ export class LocalModelManagerService {
     await fsp.unlink(`${targetPath}.part`).catch(() => {});
 
     if (spec.source === "huggingface") {
+      if (spec.weightFormat === "safetensors") {
+        await fsp
+          .rm(path.join(this.modelsDir, spec.id), {
+            recursive: true,
+            force: true,
+          })
+          .catch(() => {});
+      }
       this.db.prepare("DELETE FROM local_models WHERE id = ?").run(modelId);
       return;
     }

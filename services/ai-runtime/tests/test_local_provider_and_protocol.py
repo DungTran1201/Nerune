@@ -643,6 +643,7 @@ async def test_local_provider_loads_and_streams_safetensors_with_mocked_transfor
     header_bytes = json.dumps({"__metadata__": {"format": "pt"}}).encode("utf-8")
     st_file = tmp_path / "model.safetensors"
     st_file.write_bytes(struct.pack("<Q", len(header_bytes)) + header_bytes)
+    (tmp_path / "config.json").write_text('{"model_type": "qwen3"}', encoding="utf-8")
 
     class FakeTensor:
         def __init__(self, shape: tuple[int, ...]) -> None:

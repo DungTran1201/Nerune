@@ -700,15 +700,32 @@ class LocalProviderAdapter(ProviderAdapter):
         if self._loaded_models:
             self.unload_all()
 
-        model_dir = str(model_path.parent)
+        model_dir_path = model_path.parent
+        if not (model_dir_path / "config.json").is_file():
+            raise ProviderError(
+                "local_model_config_missing",
+                f"Missing config.json beside {model_path.name}. Please re-download this safetensors model from Model Manager so its config & tokenizer files are fetched.",
+                http_status=400,
+                retryable=False,
+            )
+
+        model_dir = str(model_dir_path)
         tokenizer = AutoTokenizer.from_pretrained(model_dir, local_files_only=True)
-        model = AutoModelForCausalLM.from_pretrained(
-            model_dir,
-            local_files_only=True,
-            use_safetensors=True,
-            torch_dtype="auto",
-            device_map="auto" if torch.cuda.is_available() else None,
-        )
+        load_kwargs: dict[str, Any] = {
+            "local_files_only": True,
+            "use_safetensors": True,
+            "torch_dtype": "auto",
+        }
+        has_cuda = bool(getattr(torch, "cuda", None) and torch.cuda.is_available())
+        if has_cuda:
+            try:
+                __import__("accelerate")
+                load_kwargs["device_map"] = "auto"
+            except Exception:
+                pass
+        model = AutoModelForCausalLM.from_pretrained(model_dir, **load_kwargs)
+        if has_cuda and "device_map" not in load_kwargs and hasattr(model, "to"):
+            model = model.to("cuda")
         bundle = (tokenizer, model)
         self._loaded_models[key] = bundle
         self._last_used_at[key] = time.monotonic()
