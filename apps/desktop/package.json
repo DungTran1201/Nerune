@@ -50,6 +50,12 @@
       "app": "build-resources/app-stage",
       "output": "release"
     },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "node_modules/**/*",
+      "package.json"
+    ],
     "asar": true,
     "extraResources": [
       {
