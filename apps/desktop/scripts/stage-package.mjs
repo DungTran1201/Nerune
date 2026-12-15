@@ -91,6 +91,11 @@ const stagedPkg = {
   type: "module",
   author: "DungTran1201",
   license: "MIT",
+  dependencies: {
+    "@vrm/platform-contracts": desktopPkg.version,
+    "@vrm/shared": desktopPkg.version,
+    three: desktopPkg.dependencies?.three || "^0.186.1",
+  },
 };
 fs.writeFileSync(
   path.join(STAGE_DIR, "package.json"),
