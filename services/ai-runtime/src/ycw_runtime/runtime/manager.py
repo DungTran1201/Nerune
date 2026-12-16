@@ -37,6 +37,10 @@ from ..protocol.ndjson import NdjsonTransport
 from ..providers.base import ProviderError
 from ..providers.router import ProviderRouter
 from ..vision.yolo_engine import VisionEngine, VisionEngineError
+from .capabilities import (
+    build_advertised_capabilities,
+    get_dependency_matrix,
+)
 from .tool_bridge import ToolBridge
 
 try:
@@ -76,7 +80,8 @@ class RuntimeManager:
         )
 
         self._started_at = time.monotonic()
-        self._semaphore = asyncio.Semaphore(self.config.max_concurrent_requests)
+        self._effective_max_concurrent = self.config.max_concurrent_requests
+        self._semaphore = asyncio.Semaphore(self._effective_max_concurrent)
         self._active_tasks: dict[str, asyncio.Task[None]] = {}
         self._queued_count = 0
         self._total_requests = 0
@@ -99,17 +104,21 @@ class RuntimeManager:
         active = len(self._active_tasks)
         rss_mb = 0.0
         cpu_pct = 0.0
+        telemetry_available = False
         if psutil is not None:
             try:
                 proc = psutil.Process(os.getpid())
                 rss_mb = round(proc.memory_info().rss / (1024 * 1024), 2)
                 cpu_pct = round(proc.cpu_percent(interval=None), 2)
+                telemetry_available = True
             except Exception:
                 pass
 
         local_adapter = self._get_local_adapter()
         info_fn = getattr(local_adapter, "get_loaded_models_info", None)
         loaded_local = info_fn() if callable(info_fn) else []
+        dep_matrix = get_dependency_matrix()
+        vision_status = self.vision_engine.get_status()
 
         return {
             "status": (
@@ -117,20 +126,43 @@ class RuntimeManager:
                 if self._draining
                 else (
                     "degraded"
-                    if active >= self.config.max_concurrent_requests
+                    if active >= self._effective_max_concurrent
                     else "healthy"
                 )
             ),
             "uptimeSeconds": round(time.monotonic() - self._started_at, 3),
             "activeRequests": active,
             "queuedRequests": self._queued_count,
-            "maxConcurrentRequests": self.config.max_concurrent_requests,
+            "maxConcurrentRequests": self._effective_max_concurrent,
             "totalRequests": self._total_requests,
             "failedRequests": self._failed_requests,
             "rssMb": rss_mb,
             "cpuPercent": cpu_pct,
+            "telemetryAvailable": telemetry_available,
+            "pythonVersion": sys.version.split()[0],
+            "pid": os.getpid(),
+            "computeBackend": dep_matrix["computeBackend"],
+            "capabilities": build_advertised_capabilities(),
+            "dependencies": dep_matrix,
+            "degradedReasons": dep_matrix["degradedReasons"],
             "loadedLocalModels": loaded_local,
+            "visionStatus": vision_status,
         }
+
+    async def _idle_reaper_loop(self) -> None:
+        while not self._shutdown_event.is_set() and not self._draining:
+            try:
+                await asyncio.sleep(30.0)
+            except asyncio.CancelledError:
+                return
+            try:
+                local_adapter = self._get_local_adapter()
+                sweep = getattr(local_adapter, "unload_idle_models", None)
+                if callable(sweep):
+                    sweep()
+                self.vision_engine.maybe_unload_idle()
+            except Exception:
+                pass
 
     async def serve(self) -> None:
         log_stderr(
@@ -143,12 +175,18 @@ class RuntimeManager:
                 "maxConcurrent": self.config.max_concurrent_requests,
             },
         )
+        reaper_task = asyncio.create_task(self._idle_reaper_loop())
         try:
             async for raw_line in self.transport.iter_lines():
                 await self._dispatch_raw_line(raw_line)
                 if self._shutdown_event.is_set():
                     break
         finally:
+            reaper_task.cancel()
+            try:
+                await reaper_task
+            except asyncio.CancelledError:
+                pass
             await self.shutdown()
 
     async def _dispatch_raw_line(self, raw_line: str) -> None:
@@ -180,6 +218,7 @@ class RuntimeManager:
         if env.type == "handshake":
             hs = HandshakePayload.model_validate(env.payload)
             limit = min(hs.maxConcurrentRequests, self.config.max_concurrent_requests)
+            self._effective_max_concurrent = limit
             self._semaphore = asyncio.Semaphore(limit)
             await self.transport.emit(
                 "handshake_ack",
@@ -190,20 +229,7 @@ class RuntimeManager:
                     "runtimeVersion": __version__,
                     "pythonVersion": sys.version.split()[0],
                     "pid": os.getpid(),
-                    "capabilities": [
-                        "chat_streaming",
-                        "structured_tools",
-                        "concurrent_requests",
-                        "hybrid_memory_rank",
-                        "neural_memory_extract",
-                        "autonomous_memory_router",
-                        "document_ingestion_v1",
-                        "provider_test",
-                        "langchain_models",
-                        "langgraph_orchestration",
-                        "agent_vision_yolo_onnx",
-                        "resource_saver_local_unload",
-                    ],
+                    "capabilities": build_advertised_capabilities(),
                 },
             )
             return
@@ -213,6 +239,7 @@ class RuntimeManager:
             sweep = getattr(local_adapter, "unload_idle_models", None)
             if callable(sweep):
                 sweep()
+            self.vision_engine.maybe_unload_idle()
             await self.transport.emit(
                 "health_status", req_id, corr_id, self.get_health_payload()
             )

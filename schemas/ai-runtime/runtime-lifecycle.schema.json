@@ -60,6 +60,24 @@
         "failedRequests": { "type": "integer", "minimum": 0 },
         "rssMb": { "type": "number", "minimum": 0 },
         "cpuPercent": { "type": "number", "minimum": 0 },
+        "telemetryAvailable": { "type": "boolean" },
+        "pythonVersion": { "type": "string" },
+        "pid": { "type": "integer", "minimum": 0 },
+        "computeBackend": { "type": "string" },
+        "interpreterSource": {
+          "type": "string",
+          "enum": ["env", "bundled", "venv", "system"]
+        },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "dependencies": { "type": "object" },
+        "degradedReasons": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "visionStatus": { "type": "object" },
         "loadedLocalModels": {
           "type": "array",
           "items": {
@@ -83,7 +101,7 @@
       "properties": {
         "provider": {
           "type": "string",
-          "enum": ["gemini", "openai", "anthropic"]
+          "enum": ["gemini", "openai", "anthropic", "local"]
         },
         "apiKey": { "type": "string" },
         "baseUrl": { "type": "string" },

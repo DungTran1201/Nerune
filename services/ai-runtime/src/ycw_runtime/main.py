@@ -9,7 +9,10 @@ import sys
 from . import __version__
 from .compute.backend import get_compute_backend
 from .protocol.ndjson import NdjsonTransport
-from .runtime.manager import RuntimeManager
+from .runtime.capabilities import (
+    build_advertised_capabilities,
+    get_dependency_matrix,
+)
 
 
 def cli_main(argv: list[str] | None = None) -> int:
@@ -25,16 +28,21 @@ def cli_main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.health_check:
+        matrix = get_dependency_matrix()
         info = {
-            "status": "ready",
+            "status": "ready" if matrix["coreReady"] else "degraded",
             "runtimeName": "ycw-ai-runtime",
             "runtimeVersion": __version__,
             "pythonVersion": sys.version.split()[0],
             "computeBackend": get_compute_backend().backend_name,
+            "capabilities": build_advertised_capabilities(),
+            "dependencies": matrix,
         }
         sys.stdout.write(json.dumps(info) + "\n")
         sys.stdout.flush()
-        return 0
+        return 0 if matrix["coreReady"] else 2
+
+    from .runtime.manager import RuntimeManager
 
     # Isolate raw fd 1 so C/C++ libraries (e.g. llama.cpp / ggml) cannot corrupt NDJSON stdout frames.
     transport: NdjsonTransport | None = None

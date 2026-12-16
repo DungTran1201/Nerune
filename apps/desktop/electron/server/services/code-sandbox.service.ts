@@ -867,6 +867,17 @@ export class CodeSandboxService {
     if (override) {
       candidates.push({ command: override, prefixArgs: [] });
     }
+    const resourcesDir =
+      typeof (process as { resourcesPath?: string }).resourcesPath === "string"
+        ? (process as { resourcesPath: string }).resourcesPath
+        : null;
+    if (resourcesDir) {
+      const bundledPy =
+        process.platform === "win32"
+          ? path.join(resourcesDir, "ai-runtime", "python", "python.exe")
+          : path.join(resourcesDir, "ai-runtime", "python", "bin", "python3");
+      candidates.push({ command: bundledPy, prefixArgs: [] });
+    }
     if (process.platform === "win32") {
       candidates.push({ command: "py", prefixArgs: ["-3.12"] });
       candidates.push({ command: "py", prefixArgs: ["-3.11"] });

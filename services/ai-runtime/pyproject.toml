@@ -14,6 +14,7 @@ dependencies = [
   "langchain-core>=0.3.0,<2.0.0",
   "langchain>=0.3.0,<2.0.0",
   "langchain-google-genai>=2.1.0,<5.0.0",
+  "google-genai>=1.0.0,<2.0.0",
   "langgraph>=0.3.0,<2.0.0",
   "tenacity>=8.2.0,<10.0.0",
   "orjson>=3.10.0,<4.0.0",
@@ -46,11 +47,11 @@ safetensors = [
   "accelerate>=0.34.0",
 ]
 perf = [
-  "orjson>=3.10.0",
   "psutil>=6.0.0",
 ]
 dev = [
   "pytest>=8.0.0",
+  "anyio>=4.0.0",
 ]
 # Note on future Rust acceleration (not compiled in Phase 01/02):
 # Build with `maturin develop` once a Rust `ycw_native` crate using PyO3 is added under `native/`.

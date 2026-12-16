@@ -1114,6 +1114,15 @@ export interface AIRuntimeHealthStatus {
   failedRequests?: number;
   rssMb?: number;
   cpuPercent?: number;
+  telemetryAvailable?: boolean;
+  pythonVersion?: string;
+  pid?: number;
+  computeBackend?: string;
+  interpreterSource?: "env" | "bundled" | "venv" | "system";
+  capabilities?: string[];
+  dependencies?: Record<string, unknown>;
+  degradedReasons?: string[];
+  visionStatus?: Record<string, unknown>;
   loadedLocalModels?: LoadedLocalModelInfo[];
   memoryMetrics?: import("./neural-memory.js").MemoryRuntimeMetrics;
 }

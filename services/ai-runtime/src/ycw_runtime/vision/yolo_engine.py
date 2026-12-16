@@ -13,7 +13,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import numpy as np
+try:
+    import numpy as np  # type: ignore
+except Exception:  # pragma: no cover - optional runtime dependency
+    np = None  # type: ignore
 
 try:
     import onnxruntime as ort  # type: ignore
@@ -206,6 +209,12 @@ class VisionEngine:
         self._idle_ttl_sec = idle_ttl_sec
 
     def _require_deps(self) -> None:
+        if np is None:
+            raise VisionEngineError(
+                "vision_runtime_unavailable",
+                "numpy is not installed in Python AI runtime",
+                503,
+            )
         if ort is None:
             raise VisionEngineError(
                 "vision_runtime_unavailable",

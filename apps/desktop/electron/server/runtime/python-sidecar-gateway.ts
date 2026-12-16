@@ -34,6 +34,7 @@ import type {
   MemoryRankResult,
 } from "./ai-runtime-gateway.js";
 import {
+  buildIsolatedPythonEnv,
   resolvePythonRuntimeSpec,
   type PythonCommandSpec,
 } from "./python-interpreter.js";
@@ -156,16 +157,9 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
     }
     this.lastRestartAt = Date.now();
 
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      PYTHONPATH:
-        spec.runtimeSrcDir +
-        (process.env["PYTHONPATH"]
-          ? `${path.delimiter}${process.env["PYTHONPATH"]}`
-          : ""),
-      PYTHONUTF8: "1",
+    const env = buildIsolatedPythonEnv(spec.runtimeSrcDir, {
       YCW_MAX_CONCURRENT: String(this.maxConcurrentRequests),
-    };
+    });
 
     const proc = spawn(
       spec.command,
@@ -485,7 +479,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
   public async getHealth(): Promise<AIRuntimeHealthStatus> {
     await this.ensureStarted();
     const id = `hc_${crypto.randomUUID()}`;
-    return this.rpcCall<AIRuntimeHealthStatus>(
+    const health = await this.rpcCall<AIRuntimeHealthStatus>(
       "health_check",
       "health_status",
       id,
@@ -493,6 +487,18 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
       {},
       10000,
     );
+    return {
+      ...health,
+      ...(this.resolvedSpec
+        ? {
+            interpreterSource: this.resolvedSpec.source,
+            pythonVersion: health.pythonVersion || this.resolvedSpec.version,
+          }
+        : {}),
+      ...(this.negotiatedCapabilities.size > 0 && !health.capabilities
+        ? { capabilities: Array.from(this.negotiatedCapabilities) }
+        : {}),
+    };
   }
 
   public async testProviderConnection(params: {

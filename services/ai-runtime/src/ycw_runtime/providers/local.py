@@ -44,8 +44,8 @@ def _illegal_instruction_message() -> str:
     return (
         "Local GGUF inference failed with Windows Illegal Instruction (0xc000001d): "
         "the installed llama-cpp-python binary uses CPU instructions (such as AVX-512 or AVX2) "
-        "unsupported by this processor. Reinstall the compatible CPU wheel (llama-cpp-python==0.3.36) "
-        "via setup.bat or configure an external YCW_LOCAL_LLM_URL server."
+        "unsupported by this processor. Use a cloud provider, configure an external "
+        "YCW_LOCAL_LLM_URL server, or reinstall a compatible llama-cpp-python==0.3.36 CPU wheel."
     )
 
 
@@ -316,11 +316,19 @@ class LocalProviderAdapter(ProviderAdapter):
                 }
 
         ok, err_code, err_msg = _probe_llama_cpp()
-        if not ok and err_code == "local_runtime_incompatible" and err_msg:
-            return {
-                "success": False,
-                "errorMessage": err_msg,
-            }
+        if not ok:
+            st_ok, _, _ = _probe_safetensors_runtime()
+            if err_code == "local_runtime_incompatible" and err_msg:
+                return {
+                    "success": False,
+                    "errorMessage": err_msg,
+                }
+            if not st_ok:
+                return {
+                    "success": False,
+                    "errorMessage": err_msg
+                    or "No local inference backend (llama-cpp-python or safetensors/torch) is installed, and YCW_LOCAL_LLM_URL is not configured.",
+                }
 
         return {
             "success": True,

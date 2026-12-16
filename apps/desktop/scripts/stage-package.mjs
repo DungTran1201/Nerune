@@ -49,7 +49,7 @@ if (!fs.existsSync(sampleVrm)) {
   );
 }
 
-// 2. Ensure standalone Python AI runtime bundle exists
+// 2. Ensure standalone Python AI runtime bundle exists and always sync latest ycw_runtime source
 const bundledPy = path.join(AI_RUNTIME_DIR, "python", "python.exe");
 if (!fs.existsSync(bundledPy)) {
   console.log("[stage-package] Standalone Python AI runtime not found; building it now...");
@@ -63,6 +63,40 @@ if (!fs.existsSync(bundledPy)) {
 if (!fs.existsSync(bundledPy)) {
   throw new Error(`Standalone Python AI runtime missing at ${bundledPy}`);
 }
+
+const runtimeSrcOrigin = path.join(REPO_ROOT, "services", "ai-runtime", "src", "ycw_runtime");
+const runtimeSrcDst = path.join(AI_RUNTIME_DIR, "src", "ycw_runtime");
+rmDir(runtimeSrcDst);
+copyFiltered(runtimeSrcOrigin, runtimeSrcDst, (_p, entry) => entry.name !== "__pycache__" && !entry.name.endsWith(".pyc"));
+
+const isolatedEnv = { ...process.env };
+delete isolatedEnv["PYTHONHOME"];
+delete isolatedEnv["PYTHONSTARTUP"];
+delete isolatedEnv["PYTHONUSERBASE"];
+delete isolatedEnv["VIRTUAL_ENV"];
+delete isolatedEnv["CONDA_PREFIX"];
+isolatedEnv["PYTHONPATH"] = path.join(AI_RUNTIME_DIR, "src");
+isolatedEnv["PYTHONUTF8"] = "1";
+isolatedEnv["PYTHONNOUSERSITE"] = "1";
+isolatedEnv["PYTHONDONTWRITEBYTECODE"] = "1";
+
+const healthStdout = execFileSync(
+  bundledPy,
+  ["-u", "-m", "ycw_runtime.main", "--health-check"],
+  { cwd: REPO_ROOT, env: isolatedEnv, encoding: "utf8" },
+).trim();
+const healthReport = JSON.parse(healthStdout);
+if (healthReport.status !== "ready") {
+  throw new Error(`Bundled Python sidecar failed core readiness check: ${healthStdout}`);
+}
+fs.writeFileSync(
+  path.join(AI_RUNTIME_DIR, "runtime-capabilities.json"),
+  JSON.stringify(healthReport, null, 2) + "\n",
+  "utf8",
+);
+console.log(
+  `[stage-package] Verified bundled Python ${healthReport.pythonVersion} (${(healthReport.capabilities || []).length} capabilities)`,
+);
 
 // 3. Ensure build artifacts exist
 const distDir = path.join(DESKTOP_DIR, "dist");
@@ -111,12 +145,26 @@ copyFiltered(distElectronDir, path.join(STAGE_DIR, "dist-electron"), (srcPath, e
   return true;
 });
 
-// 5. Materialize workspace packages (@vrm/platform-contracts, @vrm/shared) without pnpm symlinks
+// 5. Materialize workspace packages (@vrm/platform-contracts, @vrm/shared) without pnpm symlinks or workspace:* protocol
 for (const pkgName of ["platform-contracts", "shared"]) {
   const pkgRoot = path.join(REPO_ROOT, "packages", pkgName);
   const pkgDst = path.join(STAGE_DIR, "node_modules", "@vrm", pkgName);
   fs.mkdirSync(pkgDst, { recursive: true });
-  fs.copyFileSync(path.join(pkgRoot, "package.json"), path.join(pkgDst, "package.json"));
+  const rawPkg = JSON.parse(
+    fs.readFileSync(path.join(pkgRoot, "package.json"), "utf8"),
+  );
+  if (rawPkg.dependencies && typeof rawPkg.dependencies === "object") {
+    for (const [dep, ver] of Object.entries(rawPkg.dependencies)) {
+      if (typeof ver === "string" && ver.startsWith("workspace:")) {
+        rawPkg.dependencies[dep] = desktopPkg.version;
+      }
+    }
+  }
+  fs.writeFileSync(
+    path.join(pkgDst, "package.json"),
+    JSON.stringify(rawPkg, null, 2) + "\n",
+    "utf8",
+  );
   copyFiltered(path.join(pkgRoot, "dist"), path.join(pkgDst, "dist"), (p) => !p.endsWith(".map") && !p.endsWith(".d.ts"));
 }
 

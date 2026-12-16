@@ -44,7 +44,7 @@ if (-not (Test-Path (Join-Path $UvPyRoot "python.exe"))) {
 if (-not (Test-Path (Join-Path $PythonOut "python.exe"))) {
     Write-Host "[ai-runtime] Copying standalone CPython 3.12 from $UvPyRoot -> $PythonOut..."
     New-Item -ItemType Directory -Force -Path $PythonOut | Out-Null
-    $ExcludeDirs = @("tcl", "tk", "tkinter", "idlelib", "test", "ensurepip", "Doc", "__pycache__")
+    $ExcludeDirs = @("tcl", "tk", "tkinter", "idlelib", "test", "ensurepip", "Doc", "include", "libs", "__pycache__")
     $null = robocopy $UvPyRoot $PythonOut /E /NFL /NDL /NJH /NJS /NC /NS /XD $ExcludeDirs /XF "*.pdb"
     if ($LASTEXITCODE -ge 8) {
         throw "robocopy failed copying standalone Python (exit code $LASTEXITCODE)."
@@ -75,12 +75,15 @@ if ($LASTEXITCODE -ne 0) {
     throw "Failed to install core Python runtime dependencies."
 }
 
-Write-Host "[ai-runtime] Installing prebuilt CPU wheel llama-cpp-python==0.3.36..."
+$LlamaInstalled = $false
+Write-Host "[ai-runtime] Installing optional prebuilt CPU wheel llama-cpp-python==0.3.36..."
 & uv pip install --python $BundledPython --target $SitePackages --only-binary=:all: `
     --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu `
     "llama-cpp-python==0.3.36"
-if ($LASTEXITCODE -ne 0) {
-    Write-Warning "Failed to install llama-cpp-python==0.3.36 CPU wheel; offline GGUF inference will require YCW_LOCAL_LLM_URL."
+if ($LASTEXITCODE -eq 0) {
+    $LlamaInstalled = $true
+} else {
+    Write-Warning "Optional llama-cpp-python==0.3.36 CPU wheel unavailable; offline GGUF inference will require YCW_LOCAL_LLM_URL while core runtime remains operational."
 }
 
 Write-Host "[ai-runtime] Copying ycw_runtime source into $SrcOut..."
@@ -97,18 +100,28 @@ if ($LASTEXITCODE -ge 8) {
 Get-ChildItem -Path $PythonOut -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue |
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
-Write-Host "[ai-runtime] Verifying bundled sidecar health check..."
+Write-Host "[ai-runtime] Verifying bundled sidecar health check & core imports..."
 $env:PYTHONPATH = $SrcOut
 $env:PYTHONUTF8 = "1"
+$env:PYTHONNOUSERSITE = "1"
+$env:PYTHONDONTWRITEBYTECODE = "1"
 $HealthJson = & $BundledPython -u -m ycw_runtime.main --health-check
 if ($LASTEXITCODE -ne 0) {
     throw "Bundled Python AI sidecar health check failed."
 }
 Write-Host "[ai-runtime] Health check output: $HealthJson"
+Set-Content -Path (Join-Path $OutRoot "runtime-capabilities.json") -Value $HealthJson -Encoding UTF8
 
-& $BundledPython -c "import pydantic, httpx, langchain, langgraph, langchain_google_genai, orjson, psutil, numpy, PIL; import llama_cpp; llama_cpp.llama_backend_init(); print('RUNTIME_IMPORTS_OK')"
+& $BundledPython -c "import pydantic, httpx, langchain, langgraph, langchain_google_genai, orjson, psutil; print('CORE_RUNTIME_IMPORTS_OK')"
 if ($LASTEXITCODE -ne 0) {
-    throw "Bundled Python AI sidecar import verification failed."
+    throw "Bundled Python AI sidecar core import verification failed."
+}
+
+if ($LlamaInstalled) {
+    & $BundledPython -c "import llama_cpp; llama_cpp.llama_backend_init(); print('OPTIONAL_LLAMA_CPP_OK')"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "Optional llama_cpp backend probe failed on this CPU; core sidecar remains ready."
+    }
 }
 
 Write-Host "[ai-runtime] Standalone Python AI sidecar bundle ready at: $OutRoot"

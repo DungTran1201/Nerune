@@ -169,3 +169,44 @@ def test_runtime_concurrency_cancellation_and_isolation():
         await mgr.shutdown()
 
     asyncio.run(run())
+
+
+def test_capability_matrix_health_payload_and_negotiated_concurrency():
+    async def run():
+        transport = MemoryRecorderTransport()
+        router = ProviderRouter(adapters=[SlowOrErrorAdapter()])
+        mgr = RuntimeManager(
+            transport=transport,
+            router=router,
+            config=RuntimeConfig(max_concurrent_requests=16),
+        )
+        # Handshake negotiates lower concurrency limit and reflects it in health_status
+        hs_line = json.dumps(
+            {
+                "protocolVersion": PROTOCOL_VERSION,
+                "type": "handshake",
+                "requestId": "hs_cap_1",
+                "correlationId": "corr-cap",
+                "timestamp": "2026-12-16T00:00:00Z",
+                "payload": {
+                    "clientName": "test-client",
+                    "clientVersion": "1.0.0",
+                    "maxConcurrentRequests": 4,
+                },
+            }
+        )
+        await mgr._dispatch_raw_line(hs_line)
+        ack = next(f for f in transport.frames if f["type"] == "handshake_ack")
+        assert "chat_streaming" in ack["payload"]["capabilities"]
+        assert "local_http_endpoint" in ack["payload"]["capabilities"]
+
+        health = mgr.get_health_payload()
+        assert health["maxConcurrentRequests"] == 4
+        assert health["dependencies"]["coreReady"] is True
+        assert isinstance(health["capabilities"], list)
+        assert "visionStatus" in health
+        assert isinstance(health["degradedReasons"], list)
+
+        await mgr.shutdown()
+
+    asyncio.run(run())

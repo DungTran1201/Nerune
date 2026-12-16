@@ -110,6 +110,7 @@ export async function startEmbeddedAuthServer(options?: {
             db,
             corsOrigins: desktopCorsOrigins,
             ingestGrantReader: options?.ingestGrantReader,
+            toolLibraryGrantReader: options?.toolLibraryGrantReader,
             onIngestionProgress: options?.onIngestionProgress,
             modelsDir,
           });
@@ -124,6 +125,9 @@ export async function startEmbeddedAuthServer(options?: {
             console.log(
               `[Desktop Auth Server] Relocated to dynamic port http://127.0.0.1:${fallbackPort}`,
             );
+            void fallbackManaged.runtimeLifecycle.gateway
+              .getHealth()
+              .catch(() => {});
             resolve();
           });
           fallbackServer.on("error", (fallbackErr) => {
@@ -148,20 +152,37 @@ export async function startEmbeddedAuthServer(options?: {
 }
 
 export function disposeEmbeddedAuthServer(): void {
-  if (embeddedServerDispose) {
-    void embeddedServerDispose();
-    embeddedServerDispose = null;
-    embeddedAuthServer = null;
-  } else if (embeddedAuthServer) {
+  const disposeFn = embeddedServerDispose;
+  const serverRef = embeddedAuthServer;
+  const dbCloseFn = embeddedDatabaseClose;
+  embeddedServerDispose = null;
+  embeddedAuthServer = null;
+  embeddedDatabaseClose = null;
+
+  const closeDbSafely = () => {
+    if (!dbCloseFn) return;
     try {
-      embeddedAuthServer.close();
-    } catch {}
-    embeddedAuthServer = null;
+      dbCloseFn();
+    } catch {
+      // Ignore already-closed SQLite handle
+    }
+  };
+
+  if (disposeFn) {
+    // Wait for orderly sidecar + scheduler shutdown before closing SQLite
+    void Promise.race([
+      disposeFn().catch(() => {}),
+      new Promise<void>((resolve) => setTimeout(resolve, 4000)),
+    ]).finally(closeDbSafely);
+    return;
   }
-  if (embeddedDatabaseClose) {
+
+  if (serverRef) {
     try {
-      embeddedDatabaseClose();
-    } catch {}
-    embeddedDatabaseClose = null;
+      serverRef.close();
+    } catch {
+      // Ignore close error
+    }
   }
+  closeDbSafely();
 }

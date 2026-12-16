@@ -7,9 +7,11 @@ import struct
 from pathlib import Path
 from typing import Iterable
 
-import numpy as np
 import pytest
-from PIL import Image
+
+np = pytest.importorskip("numpy")
+pytest.importorskip("onnxruntime")
+from PIL import Image  # noqa: E402
 
 from ycw_runtime.protocol.models import ProtocolEnvelope
 from ycw_runtime.protocol.ndjson import NdjsonTransport

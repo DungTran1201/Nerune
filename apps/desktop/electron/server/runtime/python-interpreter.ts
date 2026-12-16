@@ -8,6 +8,27 @@ export interface PythonCommandSpec {
   prefixArgs: string[];
   version: string;
   runtimeSrcDir: string;
+  source: "env" | "bundled" | "venv" | "system";
+}
+
+export function buildIsolatedPythonEnv(
+  runtimeSrcDir: string,
+  extraEnv?: Record<string, string>,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env["PYTHONHOME"];
+  delete env["PYTHONSTARTUP"];
+  delete env["PYTHONUSERBASE"];
+  delete env["VIRTUAL_ENV"];
+  delete env["CONDA_PREFIX"];
+  env["PYTHONPATH"] = runtimeSrcDir;
+  env["PYTHONUTF8"] = "1";
+  env["PYTHONNOUSERSITE"] = "1";
+  env["PYTHONDONTWRITEBYTECODE"] = "1";
+  if (extraEnv) {
+    Object.assign(env, extraEnv);
+  }
+  return env;
 }
 
 const __filename = fileURLToPath(import.meta.url);
@@ -43,6 +64,7 @@ export function locateAiRuntimeSrcDir(): string | null {
 function probePythonVersion(
   command: string,
   prefixArgs: string[],
+  runtimeSrcDir: string,
 ): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(
@@ -50,9 +72,13 @@ function probePythonVersion(
       [
         ...prefixArgs,
         "-c",
-        "import sys, pydantic, httpx; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')",
+        "import sys, pydantic, httpx, langchain_core, langgraph; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')",
       ],
-      { timeout: 5000, windowsHide: true },
+      {
+        timeout: 6000,
+        windowsHide: true,
+        env: buildIsolatedPythonEnv(runtimeSrcDir),
+      },
       (err, stdout) => {
         if (err) {
           resolve(null);
@@ -78,6 +104,10 @@ function probePythonVersion(
 let cachedResolution: { key: string; spec: PythonCommandSpec | null } | null =
   null;
 
+export function clearPythonRuntimeCache(): void {
+  cachedResolution = null;
+}
+
 /**
  * Resolves a Python >=3.11 interpreter capable of running `ycw_runtime`.
  */
@@ -100,34 +130,56 @@ export async function resolvePythonRuntimeSpec(): Promise<PythonCommandSpec | nu
       ? path.join(runtimeRoot, ".venv/Scripts/python.exe")
       : path.join(runtimeRoot, ".venv/bin/python");
 
-  const candidates: Array<{ command: string; prefixArgs: string[] }> = [];
+  const candidates: Array<{
+    command: string;
+    prefixArgs: string[];
+    source: PythonCommandSpec["source"];
+  }> = [];
   if (process.env["YCW_PYTHON_BIN"]) {
     candidates.push({
       command: process.env["YCW_PYTHON_BIN"],
       prefixArgs: [],
+      source: "env",
     });
   }
   if (fs.existsSync(bundledPythonBin)) {
-    candidates.push({ command: bundledPythonBin, prefixArgs: [] });
+    candidates.push({
+      command: bundledPythonBin,
+      prefixArgs: [],
+      source: "bundled",
+    });
   }
   if (fs.existsSync(venvBin)) {
-    candidates.push({ command: venvBin, prefixArgs: [] });
+    candidates.push({ command: venvBin, prefixArgs: [], source: "venv" });
   }
   if (process.platform === "win32") {
-    candidates.push({ command: "py", prefixArgs: ["-3.12"] });
-    candidates.push({ command: "py", prefixArgs: ["-3.11"] });
+    candidates.push({
+      command: "py",
+      prefixArgs: ["-3.12"],
+      source: "system",
+    });
+    candidates.push({
+      command: "py",
+      prefixArgs: ["-3.11"],
+      source: "system",
+    });
   }
-  candidates.push({ command: "python3", prefixArgs: [] });
-  candidates.push({ command: "python", prefixArgs: [] });
+  candidates.push({ command: "python3", prefixArgs: [], source: "system" });
+  candidates.push({ command: "python", prefixArgs: [], source: "system" });
 
   for (const cand of candidates) {
-    const version = await probePythonVersion(cand.command, cand.prefixArgs);
+    const version = await probePythonVersion(
+      cand.command,
+      cand.prefixArgs,
+      runtimeSrcDir,
+    );
     if (version) {
       const spec: PythonCommandSpec = {
         command: cand.command,
         prefixArgs: cand.prefixArgs,
         version,
         runtimeSrcDir,
+        source: cand.source,
       };
       cachedResolution = { key: cacheKey, spec };
       return spec;
