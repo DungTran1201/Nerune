@@ -4,6 +4,7 @@ title: "SOLARIS Andromeda Agent Galaxy — Spiral Arm & Density Architecture"
 domain: features
 status: verified
 last_updated: 2026-12-10
+owner: system-architect
 ---
 
 # Spiral Arm, Core, Cluster, Dust & Halo Generation

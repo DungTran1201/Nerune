@@ -9,6 +9,7 @@ import type {
 } from "@vrm/platform-contracts";
 import { DEFAULT_RESOURCE_SAVER_CONFIG } from "@vrm/shared";
 import AppIcon from "../../components/AppIcon.vue";
+import ResourceSaverPanel from "./ResourceSaverPanel.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -352,6 +353,8 @@ function statusLabel(status: string): string {
     class="usage-dashboard"
     aria-label="Real-Time Model Usage Analytics"
   >
+    <ResourceSaverPanel :metrics="dashboard.resourceSaver" />
+
     <!-- Dashboard Header & Controls -->
     <div class="dash-toolbar">
       <div class="dash-title-group">

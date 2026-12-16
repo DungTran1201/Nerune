@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   governance:
     name: Repository & Agent Governance
@@ -17,7 +21,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: ".node-version"
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -40,16 +44,16 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 12
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: ".node-version"
           cache: "pnpm"
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Check formatting
         run: pnpm lint
@@ -67,12 +71,12 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 12
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: ".node-version"
           cache: "pnpm"
 
       - name: Setup Python for sidecar integration tests
@@ -81,10 +85,13 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python sidecar dependencies
-        run: python -m pip install -e "./services/ai-runtime[vision]"
+        run: python -m pip install -e "./services/ai-runtime[vision,perf]"
 
       - name: Install Node dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace packages and Electron main runtime
+        run: pnpm --filter @vrm/desktop build:main
 
       - name: Run automated TypeScript test suites
         run: pnpm test
@@ -102,7 +109,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python sidecar & test dependencies
-        run: python -m pip install -e "./services/ai-runtime[dev,vision]"
+        run: python -m pip install -e "./services/ai-runtime[dev,vision,perf]"
 
       - name: Run pytest suite
         run: python -m pytest services/ai-runtime/tests -v
@@ -118,16 +125,16 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 12
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: ".node-version"
           cache: "pnpm"
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Build desktop application
         run: pnpm build:desktop

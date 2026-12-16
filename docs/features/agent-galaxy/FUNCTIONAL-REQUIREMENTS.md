@@ -4,6 +4,7 @@ title: "SOLARIS Agent Galaxy — Functional Requirements (Production)"
 domain: features
 status: implemented
 last_updated: 2026-12-11
+owner: system-architect
 ---
 
 # Functional Requirements — Agent Galaxy Production Platform

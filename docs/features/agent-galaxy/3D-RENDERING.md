@@ -4,6 +4,7 @@ title: "SOLARIS Agent Galaxy — 3D Rendering, Orbits & Performance"
 domain: features
 status: verified
 last_updated: 2026-12-10
+owner: system-architect
 ---
 
 # 3D Rendering, Orbital Mechanics & Performance Optimization

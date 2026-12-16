@@ -126,10 +126,10 @@ set "EXIT_CODE=1"
 goto :cleanup
 
 rem ----------------------------------------------------------------------------
-rem [1/7] Locate and verify Node.js (>= 22.0.0 required for node:sqlite)
+rem [1/7] Locate and verify Node.js (>= 22.13.0 required for unflagged node:sqlite)
 rem ----------------------------------------------------------------------------
 :step_node
-echo [1/7] Checking Node.js (^>= 22.0.0)...
+echo [1/7] Checking Node.js (^>= 22.13.0)...
 call :find_node
 if errorlevel 1 (
     set "EXIT_CODE=1"
@@ -137,10 +137,10 @@ if errorlevel 1 (
 )
 
 for /f "delims=" %%v in ('node -e "console.log(process.versions.node)"') do set "NODE_VERSION=%%v"
-node -e "const major = parseInt(process.versions.node.split('.')[0], 10); process.exit(major >= 22 ? 0 : 1);"
+node -e "const [maj, min] = process.versions.node.split('.').map(Number); process.exit(maj > 22 || (maj === 22 && min >= 13) ? 0 : 1);"
 if errorlevel 1 (
     echo [ERROR] Node.js v%NODE_VERSION% is too old.
-    echo         YourCustomWaifu requires Node.js ^>= 22.0.0 for built-in node:sqlite ^(DatabaseSync^).
+    echo         Nerune requires Node.js ^>= 22.13.0 for unflagged built-in node:sqlite ^(DatabaseSync^).
     echo         Recommended version ^(.node-version^): 22.14.0+ or 24 LTS.
     set "EXIT_CODE=1"
     goto :cleanup
@@ -388,7 +388,9 @@ if "%OPT_SKIP_PYTHON%"=="0" (
     call pnpm validate:governance
 )
 if errorlevel 1 (
-    echo [WARN] Governance check reported issues ^(see output above^).
+    echo [ERROR] Governance check reported issues ^(see output above^).
+    set "EXIT_CODE=1"
+    goto :cleanup
 )
 echo.
 
@@ -549,7 +551,7 @@ exit /b 0
 :check_pnpm_major
 for /f "tokens=1 delims=." %%p in ('call pnpm --version 2^>nul') do set "_PNPM_MAJOR=%%p"
 if not defined _PNPM_MAJOR exit /b 1
-if %_PNPM_MAJOR% GEQ 10 exit /b 0
+if %_PNPM_MAJOR% GEQ 12 exit /b 0
 echo [WARN] Found pnpm v%_PNPM_MAJOR%.x; upgrading to pnpm 12.x to match pnpm-workspace.yaml...
 exit /b 1
 

@@ -4,6 +4,7 @@ title: "SOLARIS Agent Galaxy — Database Schema & Migration Plan"
 domain: features
 status: implemented
 last_updated: 2026-12-11
+owner: system-architect
 ---
 
 # Database Schema & Migration `014_agent_galaxy_production`

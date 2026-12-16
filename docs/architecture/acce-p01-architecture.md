@@ -1,3 +1,12 @@
+---
+id: ARC-ACCE-P01
+title: "ACCE P01 — Adaptive Context & Capability Architecture"
+domain: architecture
+owner: ai-engineer
+status: verified
+last_verified: 2026-12-16
+---
+
 # ACCE P01 — Context Architecture Refactoring
 
 **Giai đoạn:** P01 (Context Architecture Refactoring)  

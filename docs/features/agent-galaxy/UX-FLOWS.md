@@ -4,6 +4,7 @@ title: "SOLARIS Agent Galaxy — Production UX Flows"
 domain: features
 status: implemented
 last_updated: 2026-12-11
+owner: system-architect
 ---
 
 # Production UX Flows

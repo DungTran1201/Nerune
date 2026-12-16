@@ -247,6 +247,6 @@ describe("Account & Personal Profile Dual-Role UI", () => {
     );
     expect(notch.find("#nav-tab-connections").exists()).toBe(true);
     expect(notch.find("#nav-tab-settings").exists()).toBe(true);
-    expect(notch.find("#nav-tab-capabilities").exists()).toBe(true);
+    expect(notch.find("#nav-tab-galaxy").exists()).toBe(true);
   });
 });

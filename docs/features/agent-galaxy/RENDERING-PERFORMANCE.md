@@ -4,6 +4,7 @@ title: "SOLARIS Andromeda Agent Galaxy — Rendering Performance & Telemetry"
 domain: features
 status: verified
 last_updated: 2026-12-10
+owner: system-architect
 ---
 
 # Rendering Performance & Honest Telemetry

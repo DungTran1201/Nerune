@@ -1,3 +1,12 @@
+---
+id: ARC-CTX-MGT
+title: "Context Management Engine Architecture Report"
+domain: architecture
+owner: ai-engineer
+status: verified
+last_verified: 2026-12-16
+---
+
 # Báo Cáo Kiến Trúc & Triển Khai: Context Management trong Nerune
 
 **Phiên bản:** 1.0  

@@ -143,10 +143,8 @@ describe("Workspace Desktop Authentication UI & Navigation Flow", () => {
     expect(wrapper.find(".workspace-sidebar").exists()).toBe(true);
     expect(wrapper.find("#nav-tab-chat").exists()).toBe(true);
     expect(wrapper.find("#nav-tab-avatar").exists()).toBe(true);
-    expect(wrapper.find("#nav-tab-agents").exists()).toBe(true);
-    expect(wrapper.find("#nav-tab-skills").exists()).toBe(true);
-    expect(wrapper.find("#nav-tab-rules").exists()).toBe(true);
-    expect(wrapper.find("#nav-tab-tools").exists()).toBe(true);
+    expect(wrapper.find("#nav-tab-galaxy").exists()).toBe(true);
+    expect(wrapper.find("#nav-tab-vision").exists()).toBe(true);
     expect(wrapper.find("#nav-tab-connections").exists()).toBe(true);
     expect(wrapper.find("#nav-tab-memory").exists()).toBe(true);
     // User account pill and sign out reside in the bottom footer of Menubar

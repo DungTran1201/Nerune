@@ -4,6 +4,7 @@ title: "SOLARIS Andromeda Agent Galaxy — Differential Galactic Rotation"
 domain: features
 status: approved
 last_updated: 2026-12-10
+owner: system-architect
 ---
 
 # Differential Galactic Rotation & Motion Decoupling

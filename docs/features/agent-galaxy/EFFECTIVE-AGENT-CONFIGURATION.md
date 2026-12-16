@@ -4,6 +4,7 @@ title: "SOLARIS Agent Galaxy — Effective Agent Configuration Resolution"
 domain: features
 status: implemented
 last_updated: 2026-12-11
+owner: system-architect
 ---
 
 # Effective Agent Configuration Resolution

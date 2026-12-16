@@ -1,6 +1,8 @@
 ---
 id: ADR-0021
 title: Authorized Agent-F13 Solaris Bridge and Memory & Knowledge Toolset
+domain: architecture
+owner: system-architect
 status: Accepted
 date: 2026-12-12
 supersedes: null

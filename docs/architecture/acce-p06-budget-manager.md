@@ -1,3 +1,12 @@
+---
+id: ARC-ACCE-P06
+title: "ACCE P06 — Context & Token Budget Manager"
+domain: architecture
+owner: ai-engineer
+status: verified
+last_verified: 2026-12-16
+---
+
 # ACCE P06 — Context Budget Manager
 
 **Giai đoạn:** P06 (Context Budget Manager)  
@@ -14,4 +23,4 @@ flowchart TD
     CHK2 -->|Yes| OVF["Trả về allowed=false, overflow=true\n(Xử lý lỗi có kiểm soát)"]
 ```
 
-- **Module:** [context-budget-manager.service.ts](file:///c:/Users/PC/Project/Nerune/apps/desktop/electron/server/services/context/context-budget-manager.service.ts).
+- **Module:** [context-budget-manager.service.ts](../../apps/desktop/electron/server/services/context/context-budget-manager.service.ts).

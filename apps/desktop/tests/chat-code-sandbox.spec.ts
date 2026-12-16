@@ -336,6 +336,11 @@ describe("F06 Chat Code Artifact Side Pane, Direct Compilation & Memory Budget",
       await flushPromises();
 
       expect(wrapper.find("#chat-code-sandbox-pane").exists()).toBe(true);
+      for (let i = 0; i < 50; i += 1) {
+        if (wrapper.find("#code-pane-html-iframe").exists()) break;
+        await new Promise((r) => setTimeout(r, 40));
+        await nextTick();
+      }
       const iframe = wrapper.find("#code-pane-html-iframe");
       expect(iframe.exists()).toBe(true);
       expect(iframe.attributes("sandbox")).toBe("allow-scripts");

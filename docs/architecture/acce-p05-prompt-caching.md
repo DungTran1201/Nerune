@@ -1,3 +1,12 @@
+---
+id: ARC-ACCE-P05
+title: "ACCE P05 — Prompt Prefix Stability & Cache Analytics"
+domain: architecture
+owner: ai-engineer
+status: verified
+last_verified: 2026-12-16
+---
+
 # ACCE P05 — Provider Prompt Caching & Cache Analytics
 
 **Giai đoạn:** P05 (Provider Prompt Caching)  

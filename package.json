@@ -2,21 +2,29 @@
   "name": "your-custom-waifu-desktop",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@12.14.0",
+  "engines": {
+    "node": ">=22.13.0",
+    "pnpm": ">=12.0.0"
+  },
   "description": "Desktop-First Personal AI Companion powered by Electron",
   "scripts": {
     "dev": "pnpm --filter @vrm/desktop dev",
     "dev:guest": "pnpm --filter @vrm/desktop dev:guest",
     "download:sample-vrm": "pnpm --filter @vrm/desktop download:sample-vrm",
+    "build:packages": "pnpm --filter @vrm/desktop build:packages",
     "build": "pnpm --filter @vrm/desktop build",
     "build:desktop": "pnpm --filter @vrm/desktop build",
     "typecheck": "pnpm --filter @vrm/desktop typecheck",
     "lint": "prettier --check \"apps/**/*.{ts,vue,json}\" \"packages/**/*.{ts,vue,json}\" \"schemas/**/*.json\"",
     "lint:fix": "prettier --write \"apps/**/*.{ts,vue,json}\" \"packages/**/*.{ts,vue,json}\" \"schemas/**/*.json\"",
-    "test": "vitest run",
+    "test": "pnpm build:packages && vitest run",
+    "test:raw": "vitest run",
     "test:watch": "vitest",
     "test:smoke": "pnpm --filter @vrm/desktop test:smoke",
     "test:guest": "pnpm --filter @vrm/desktop test:guest",
     "package": "pnpm --filter @vrm/desktop package",
+    "package:dir": "pnpm --filter @vrm/desktop package:dir",
     "validate:governance": "node scripts/governance/run.mjs"
   },
   "devDependencies": {

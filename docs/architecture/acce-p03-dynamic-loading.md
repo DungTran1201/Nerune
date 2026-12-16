@@ -1,3 +1,12 @@
+---
+id: ARC-ACCE-P03
+title: "ACCE P03 — Dynamic Skill & Tool Schema Loading"
+domain: architecture
+owner: ai-engineer
+status: verified
+last_verified: 2026-12-16
+---
+
 # ACCE P03 — Dynamic Capability Loading Architecture
 
 **Giai đoạn:** P03 (Dynamic Capability Loading)  

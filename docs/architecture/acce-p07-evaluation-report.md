@@ -1,3 +1,12 @@
+---
+id: ARC-ACCE-P07
+title: "ACCE P07 — End-to-End Evaluation Report"
+domain: architecture
+owner: ai-engineer
+status: verified
+last_verified: 2026-12-16
+---
+
 # ACCE P07 — Evaluation & Optimization Report (P00–P07)
 
 **Nhánh:** `feat/context-management`  
@@ -25,7 +34,7 @@ flowchart TB
 
 ## 2. Kết quả Benchmark (P00 Baseline vs Full ACCE sau P06)
 
-Đo trực tiếp từ [acce-p07-evaluation.spec.ts](file:///c:/Users/PC/Project/Nerune/apps/desktop/tests/acce-p07-evaluation.spec.ts) trên cùng SQLite schema, Agent, 3 Skills và Tool catalog:
+Đo trực tiếp từ [acce-p07-evaluation.spec.ts](../../apps/desktop/tests/acce-p07-evaluation.spec.ts) trên cùng SQLite schema, Agent, 3 Skills và Tool catalog:
 
 | Nhóm tình huống | Intent khớp | P00 Baseline (Est. Tokens) | Full ACCE (Est. Tokens) | Giảm (%) | Skills Loaded | Tools Loaded |
 |---|---|---:|---:|---:|---:|---:|

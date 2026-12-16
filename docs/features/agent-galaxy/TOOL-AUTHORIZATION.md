@@ -4,6 +4,7 @@ title: "SOLARIS Agent Galaxy — Tool Execution Security & Governance"
 domain: features
 status: implemented
 last_updated: 2026-12-11
+owner: system-architect
 ---
 
 # Tool Execution Security & Governance

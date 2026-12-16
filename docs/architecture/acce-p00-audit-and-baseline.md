@@ -1,3 +1,12 @@
+---
+id: ARC-ACCE-P00
+title: "ACCE P00 — Context Audit & Baseline"
+domain: architecture
+owner: ai-engineer
+status: verified
+last_verified: 2026-12-16
+---
+
 # ACCE P00 — Audit & Token Baseline Report
 
 **Giai đoạn:** P00 (Audit & Token Baseline)  
@@ -67,7 +76,7 @@ sequenceDiagram
 ## 4. Token Baseline Report (Số liệu đo được vs Ước lượng)
 
 > **Phân biệt phương pháp đo:**
-> - **Đo được trực tiếp (Measured):** `promptChars`, `skillCount`, `toolCount`, `historyTurns` từ thực thi `ContextComposerService.prepareContext()` và `ConversationService.getHistoryWindow()` trên SQLite thật trong [acce-p00-baseline.spec.ts](file:///c:/Users/PC/Project/Nerune/apps/desktop/tests/acce-p00-baseline.spec.ts).
+> - **Đo được trực tiếp (Measured):** `promptChars`, `skillCount`, `toolCount`, `historyTurns` từ thực thi `ContextComposerService.prepareContext()` và `ConversationService.getHistoryWindow()` trên SQLite thật trong [acce-p00-baseline.spec.ts](../../apps/desktop/tests/acce-p00-baseline.spec.ts).
 > - **Ước lượng (Estimated):** Số token quy đổi bằng hàm `estimateContextTokens()` (~4 ký tự/token ASCII, ~1.8 ký tự/token non-ASCII).
 
 | Scenario | Prompt Chars (Measured) | System Prompt Est. Tokens | Tools Schema Est. Tokens | History Est. Tokens | Total Input Est. Tokens | Skills Loaded | Tools Loaded | History Turns |

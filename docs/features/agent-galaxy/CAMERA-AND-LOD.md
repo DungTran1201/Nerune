@@ -4,6 +4,7 @@ title: "SOLARIS Andromeda Galaxy — Dual Environments, Hyperspace & 4-Tier LOD"
 domain: features
 status: verified
 last_updated: 2026-12-10
+owner: system-architect
 ---
 
 # Dual Spatial Environments, Hyperspace Navigation, Camera & 4-Tier LOD

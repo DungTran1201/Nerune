@@ -575,8 +575,9 @@ describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Reso
         const wrapper = mount(ConnectionsView);
         await flushPromises();
 
-        // Desktop horizontal split layout & Unified API Key Vault inside Model Manager
-        expect(wrapper.find(".mm-top-grid").exists()).toBe(true);
+        // Desktop zoned layout & Unified API Key Vault inside Model Manager
+        expect(wrapper.find("#mm-zone-nav").exists()).toBe(true);
+        expect(wrapper.find("#zone-api-key").exists()).toBe(true);
         expect(wrapper.find(".local-models-grid").exists()).toBe(true);
         expect(wrapper.find("#api-key-vault-section").exists()).toBe(true);
         expect(wrapper.find("#vault-provider-select").exists()).toBe(true);
@@ -584,6 +585,10 @@ describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Reso
         expect(wrapper.find("#vault-save-key-btn").exists()).toBe(true);
         expect(wrapper.find("#vault-item-gemini").text()).toContain("...AB12");
         expect(wrapper.find("#rotate-key-gemini").exists()).toBe(true);
+
+        // Switch to Zone 3 (Usage & Telemetry) to inspect Resource Saver & Real-Time Dashboard
+        await wrapper.find("#mm-zone-tab-usage").trigger("click");
+        await flushPromises();
 
         // Legacy Quota Banner & Drawer must NOT exist
         expect(wrapper.find("#quota-alerts-banner").exists()).toBe(false);

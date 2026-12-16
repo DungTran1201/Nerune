@@ -1,26 +1,37 @@
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, "../..");
 const validator = resolve(here, "validate_repo.py");
 
-const candidates =
+const venvPython =
   process.platform === "win32"
-    ? [
-        ["py", ["-3.12", validator]],
-        ["py", ["-3.11", validator]],
-        ["python", [validator]],
-      ]
-    : [
-        ["python3", [validator]],
-        ["python", [validator]],
-      ];
+    ? resolve(repoRoot, "services/ai-runtime/.venv/Scripts/python.exe")
+    : resolve(repoRoot, "services/ai-runtime/.venv/bin/python");
 
-for (const [cmd, args] of candidates) {
-  const probe = spawnSync(cmd, ["--version"], { stdio: "ignore" });
+const candidates = [];
+if (fs.existsSync(venvPython)) {
+  candidates.push([venvPython, [], [validator]]);
+}
+if (process.platform === "win32") {
+  candidates.push(
+    ["py", ["-3.12"], ["-3.12", validator]],
+    ["py", ["-3.11"], ["-3.11", validator]],
+    ["python", [], [validator]],
+  );
+} else {
+  candidates.push(["python3", [], [validator]], ["python", [], [validator]]);
+}
+
+for (const [cmd, probePrefix, runArgs] of candidates) {
+  const probe = spawnSync(cmd, [...probePrefix, "--version"], {
+    stdio: "ignore",
+  });
   if (probe.status === 0) {
-    const res = spawnSync(cmd, args, { stdio: "inherit" });
+    const res = spawnSync(cmd, runArgs, { stdio: "inherit" });
     process.exit(res.status ?? 1);
   }
 }

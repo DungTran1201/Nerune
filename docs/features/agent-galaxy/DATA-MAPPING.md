@@ -4,6 +4,7 @@ title: "SOLARIS Agent Galaxy — Domain Model & Resource Mapping"
 domain: features
 status: verified
 last_updated: 2026-12-10
+owner: system-architect
 ---
 
 # Domain Model & Resource Mapping

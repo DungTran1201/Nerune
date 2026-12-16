@@ -4,6 +4,7 @@ title: "SOLARIS Agent Galaxy — Repository Discovery & Baseline Analysis"
 domain: features
 status: approved
 last_updated: 2026-12-10
+owner: system-architect
 ---
 
 # P00 – Repository Discovery & Baseline Analysis

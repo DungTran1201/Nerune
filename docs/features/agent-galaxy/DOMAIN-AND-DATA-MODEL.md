@@ -4,6 +4,7 @@ title: "SOLARIS Agent Galaxy — Unified Domain & Binding Model"
 domain: features
 status: implemented
 last_updated: 2026-12-11
+owner: system-architect
 ---
 
 # Unified Domain & Binding Model

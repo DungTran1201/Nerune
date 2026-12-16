@@ -4,6 +4,7 @@ title: "SOLARIS Andromeda Galaxy & Hyperspace Navigation — Architecture Audit"
 domain: features
 status: verified
 last_updated: 2026-12-10
+owner: system-architect
 ---
 
 # P00 — Codebase Audit & Interstellar Experience Analysis

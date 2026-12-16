@@ -4,6 +4,7 @@ title: "SOLARIS Agent Galaxy — System Architecture"
 domain: features
 status: verified
 last_updated: 2026-12-10
+owner: system-architect
 ---
 
 # Agent Galaxy Architecture

@@ -4,6 +4,7 @@ title: "SOLARIS — Andromeda Agent Galaxy Upgrade Analysis (P00)"
 domain: features
 status: approved
 last_updated: 2026-12-10
+owner: system-architect
 ---
 
 # P00 – Repository Discovery & Andromeda Galaxy Upgrade Audit

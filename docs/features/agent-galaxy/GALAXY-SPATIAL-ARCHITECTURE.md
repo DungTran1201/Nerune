@@ -4,6 +4,7 @@ title: "SOLARIS Andromeda Agent Galaxy — Spatial Architecture"
 domain: features
 status: approved
 last_updated: 2026-12-10
+owner: system-architect
 ---
 
 # Andromeda Spatial Architecture

@@ -129,7 +129,7 @@ describe("F12: Deterministic Offline AI Evaluation Suite & Integration", () => {
         confidence: 0.98,
       });
 
-      // 2. Send chat message
+      // 2. Send pure memory query — ACCE composes persona, rules, instructions, and memory without bloating unrelated skills
       const res = await fetch(
         `http://127.0.0.1:${port}/api/v1/chat/completions`,
         {
@@ -150,16 +150,39 @@ describe("F12: Deterministic Offline AI Evaluation Suite & Integration", () => {
       expect(data.message.content).toContain("coffee");
       expect(data.usage.totalTokens).toBeGreaterThan(0);
 
-      // Verify captured system prompt composition
+      // Verify captured system prompt composition for memory query
       expect(adapter.capturedRequests.length).toBe(1);
       const captured = adapter.capturedRequests[0]!;
       expect(captured.systemPrompt).toContain("You are Aiko");
       expect(captured.systemPrompt).toContain("Operational Rules to obey");
-      expect(captured.systemPrompt).toContain("Active Skills");
-      expect(captured.systemPrompt).toContain(
-        "Available Tools and Capabilities",
-      );
       expect(captured.systemPrompt).toContain("User loves dark roast coffee");
+
+      // 3. Send multi-intent task requiring skill + tool + memory — ACCE dynamically loads Active Skills & structured tools
+      const multiRes = await fetch(
+        `http://127.0.0.1:${port}/api/v1/chat/completions`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${sessionToken}`,
+          },
+          body: JSON.stringify({
+            message:
+              "Use Context Distillation to recall my coffee preference and set avatar expression to happy",
+          }),
+        },
+      );
+      expect(multiRes.status).toBe(200);
+      expect(adapter.capturedRequests.length).toBe(2);
+      const multiCaptured = adapter.capturedRequests[1]!;
+      expect(multiCaptured.systemPrompt).toContain("You are Aiko");
+      expect(multiCaptured.systemPrompt).toContain("Operational Rules to obey");
+      expect(multiCaptured.systemPrompt).toContain("Active Skills");
+      expect(multiCaptured.systemPrompt).toContain("Context Distillation");
+      expect(multiCaptured.systemPrompt).toContain(
+        "User loves dark roast coffee",
+      );
+      expect((multiCaptured.tools || []).length).toBeGreaterThanOrEqual(1);
     });
   });
 

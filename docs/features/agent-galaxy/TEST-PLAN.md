@@ -4,6 +4,7 @@ title: "SOLARIS Agent Galaxy Production — Test Plan & Acceptance Matrix"
 domain: features
 status: verified
 last_updated: 2026-12-11
+owner: system-architect
 ---
 
 # Agent Galaxy Production Test Plan & Acceptance Matrix

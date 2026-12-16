@@ -146,6 +146,7 @@ describe("Compilation Sessions, Ephemeral Package Resolution & Auto-Cleanup", ()
           "import pandas as pd",
           "from PIL import Image",
           "from sklearn.linear_model import LinearRegression",
+          "import ycw_definitely_uninstalled_pkg",
           'note = "import not_a_real_module"',
         ].join("\n");
 
@@ -159,12 +160,25 @@ describe("Compilation Sessions, Ephemeral Package Resolution & Auto-Cleanup", ()
         expect(info.detectedModules).toContain("pandas");
         expect(info.detectedModules).toContain("PIL");
         expect(info.detectedModules).toContain("sklearn");
+        expect(info.detectedModules).toContain(
+          "ycw_definitely_uninstalled_pkg",
+        );
         expect(info.detectedModules).not.toContain("json");
         expect(info.detectedModules).not.toContain("fake_comment_pkg");
         expect(info.detectedModules).not.toContain("not_a_real_module");
-        expect(info.missingPipPackages).toEqual(
-          expect.arrayContaining(["pandas", "pillow", "scikit-learn"]),
+        // Every detected 3rd-party module must either already be installed in host Python or mapped to PyPI missing list
+        expect(info.missingPipPackages).toContain(
+          "ycw-definitely-uninstalled-pkg",
         );
+        for (const [mod, pipName] of [
+          ["pandas", "pandas"],
+          ["PIL", "pillow"],
+          ["sklearn", "scikit-learn"],
+        ] as const) {
+          if (!info.installedModules.includes(mod)) {
+            expect(info.missingPipPackages).toContain(pipName);
+          }
+        }
       } finally {
         await sandbox.dispose();
       }

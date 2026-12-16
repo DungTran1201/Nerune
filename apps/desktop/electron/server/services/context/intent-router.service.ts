@@ -63,12 +63,21 @@ function matchSkillsByMetadata(
 ): string[] {
   const lower = clause.toLowerCase();
   const words = new Set(tokenizeWords(clause));
+  const hasSkillSignal = SKILL_RE.test(clause) || CODE_DOMAIN_RE.test(clause);
   const matched: string[] = [];
 
   for (const sk of skills) {
     const nameLower = sk.name.toLowerCase();
     const catLower = sk.category.toLowerCase();
-    if (lower.includes(nameLower) || lower.includes(catLower)) {
+    if (
+      lower.includes(nameLower) ||
+      (catLower.length >= 4 && words.has(catLower))
+    ) {
+      matched.push(sk.id);
+      continue;
+    }
+    const nameWords = tokenizeWords(sk.name);
+    if (hasSkillSignal && nameWords.some((w) => words.has(w))) {
       matched.push(sk.id);
       continue;
     }

@@ -39,8 +39,9 @@ def check_structure() -> None:
 
 
 def check_links_and_hygiene() -> None:
+    root_docs = [p for p in (ROOT / "README.md", ROOT / "AGENTS.md") if p.is_file()]
     md_files = (
-        [ROOT / "README.md", ROOT / "AGENTS.md"]
+        root_docs
         + list((ROOT / "docs").glob("**/*.md"))
         + list((ROOT / "diagrams").glob("**/*.md"))
         + list((ROOT / ".agents").glob("**/*.md"))
@@ -54,9 +55,9 @@ def check_links_and_hygiene() -> None:
         stripped_no_inline = re.sub(r"`[^`\n]+`", "", stripped)
         if "file:///" in stripped_no_inline:
             errors.append(f"[links] Forbidden file:/// URI outside code block in {p.relative_to(ROOT)}")
-        for m in link_re.finditer(stripped):
+        for m in link_re.finditer(stripped_no_inline):
             raw = m.group(1).strip().split("#")[0].split(" ")[0]
-            if not raw or raw.startswith(("http://", "https://", "mailto:", "#")):
+            if not raw or raw.startswith(("http://", "https://", "mailto:", "#", "file:///")):
                 continue
             target = (p.parent / raw).resolve()
             if not target.exists():
@@ -91,9 +92,9 @@ def check_docs_frontmatter() -> None:
 
         if p.name.lower() == "readme.md":
             continue
-        for key in ("title:", "domain:", "owner:", "status:"):
-            if key not in fm:
-                errors.append(f"[docs] Frontmatter missing '{key}' in {p.relative_to(ROOT)}")
+        for key in ("title", "domain", "owner", "status"):
+            if not re.search(rf"(?m)^{key}:\s*\S+", fm):
+                errors.append(f"[docs] Frontmatter missing '{key}:' in {p.relative_to(ROOT)}")
 
     for p in sorted((ROOT / "diagrams").glob("**/*.md")):
         text = p.read_text(encoding="utf-8", errors="replace")
@@ -147,10 +148,16 @@ def check_diagrams() -> None:
     except ImportError:
         # Fallback lightweight regex check if PyYAML is unavailable in minimal Python environment
         cat_txt = catalog_path.read_text(encoding="utf-8")
-        cat_paths = set(re.findall(r"(?m)^\s*path:\s*(.+)$", cat_txt))
-        for rel in cat_paths:
-            if not (ROOT / rel.strip()).is_file():
+        cat_paths = {
+            rel.strip().strip('"').strip("'").replace("\\", "/")
+            for rel in re.findall(r"(?m)^\s*path:\s*(.+)$", cat_txt)
+        }
+        for rel in sorted(cat_paths):
+            if not (ROOT / rel).is_file():
                 errors.append(f"[diagrams] catalog.yaml points to missing file: {rel}")
+        actual_paths = {str(p.relative_to(ROOT)).replace("\\", "/") for p in diag_files}
+        for missing_in_cat in sorted(actual_paths - cat_paths):
+            errors.append(f"[diagrams] Diagram file missing from catalog.yaml: {missing_in_cat}")
 
 
 def check_schemas() -> None:
@@ -166,13 +173,17 @@ def check_schemas() -> None:
         except Exception as exc:
             errors.append(f"[schemas] Invalid JSON in {p.relative_to(ROOT)}: {exc}")
 
-    openapi_file = schemas_dir / "openapi" / "auth-api.yaml"
-    if not openapi_file.is_file():
-        errors.append("[schemas] Missing schemas/openapi/auth-api.yaml")
-    else:
-        txt = openapi_file.read_text(encoding="utf-8")
-        if "openapi:" not in txt:
-            errors.append("[schemas] Missing 'openapi:' header in schemas/openapi/auth-api.yaml")
+    openapi_files = [
+        schemas_dir / "openapi" / "auth-api.yaml",
+        schemas_dir / "openapi" / "memory-observatory-api.yaml",
+    ]
+    for openapi_file in openapi_files:
+        if not openapi_file.is_file():
+            errors.append(f"[schemas] Missing {openapi_file.relative_to(ROOT)}")
+        else:
+            txt = openapi_file.read_text(encoding="utf-8")
+            if not re.search(r"(?m)^openapi:\s*\S+", txt):
+                errors.append(f"[schemas] Missing 'openapi:' header in {openapi_file.relative_to(ROOT)}")
 
 
 def check_agent_pack() -> None:

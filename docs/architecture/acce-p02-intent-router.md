@@ -1,3 +1,12 @@
+---
+id: ARC-ACCE-P02
+title: "ACCE P02 — Intent & Task Router"
+domain: architecture
+owner: ai-engineer
+status: verified
+last_verified: 2026-12-16
+---
+
 # ACCE P02 — Intent & Task Router Architecture
 
 **Giai đoạn:** P02 (Intent & Task Router)  
