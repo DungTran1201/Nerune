@@ -183,6 +183,14 @@ export class LearningJobScheduler {
       clearInterval(this.timer);
       this.timer = null;
     }
+    for (const active of this.activeJobControllers.values()) {
+      try {
+        active.controller.abort();
+      } catch {
+        // Ignore abort errors during shutdown
+      }
+    }
+    this.activeJobControllers.clear();
     if (this.activeDrainPromise) {
       await Promise.race([
         this.activeDrainPromise,
@@ -191,11 +199,30 @@ export class LearningJobScheduler {
     }
   }
 
+  private lastLeaseReclaimAtMs = 0;
+
   public async drainOnce(maxJobs: number = 25): Promise<number> {
     if (this.stopping) return 0;
     if (this.activeDrainPromise) {
       await this.activeDrainPromise;
       return 0;
+    }
+
+    const nowMs = Date.now();
+    if (nowMs - this.lastLeaseReclaimAtMs >= 30_000) {
+      this.lastLeaseReclaimAtMs = nowMs;
+      this.jobRepo.reclaimExpiredLeases();
+      // Bound cooldown/event maps against long-session drift
+      if (this.llmCooldownUntilMs.size > 128) {
+        for (const [uid, until] of this.llmCooldownUntilMs.entries()) {
+          if (until <= nowMs) this.llmCooldownUntilMs.delete(uid);
+        }
+      }
+      if (this.lastQuotaEventAtMs.size > 128) {
+        for (const [uid, ts] of this.lastQuotaEventAtMs.entries()) {
+          if (nowMs - ts > 600_000) this.lastQuotaEventAtMs.delete(uid);
+        }
+      }
     }
 
     let processed = 0;
@@ -239,6 +266,11 @@ export class LearningJobScheduler {
       this.activeDrainPromise = null;
     });
     await this.activeDrainPromise;
+    if (processed >= maxJobs && !this.stopping && this.timer) {
+      setImmediate(() => {
+        void this.drainOnce(maxJobs);
+      });
+    }
     return processed;
   }
 
@@ -316,7 +348,10 @@ export class LearningJobScheduler {
         routed = localDet;
       }
 
-      if (this.stopping) return;
+      if (this.stopping) {
+        this.jobRepo.releaseJobToPending(job.id);
+        return;
+      }
 
       if (routed.decision === "discard") {
         this.jobRepo.recordEvent({
@@ -623,8 +658,8 @@ export class LearningJobScheduler {
           this.docRepo.updateChunkStatus(job.userId, job.chunkId, "failed");
         }
         if (result.status === "unsupported_capability") {
-          this.jobRepo.markJobRetryOrDeadLetter(job.id, errText, 0);
-          // Mark dead_letter immediately for unsupported capability
+          // Mark dead_letter immediately so redacted payload is never retried
+          this.jobRepo.markJobDeadLetter(job.id, errText);
           this.jobRepo.redactJobPayload(job.id, "[REDACTED_UNSUPPORTED]");
         } else {
           this.jobRepo.markJobRetryOrDeadLetter(

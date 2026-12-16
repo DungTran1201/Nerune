@@ -316,6 +316,28 @@ export class LearningJobRepository {
     return nextStatus;
   }
 
+  public markJobDeadLetter(jobId: string, errorMessage: string): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE memory_learning_jobs
+         SET status = 'dead_letter', locked_until = NULL, next_retry_at = NULL, last_error = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(errorMessage.slice(0, 500), now, jobId);
+  }
+
+  public releaseJobToPending(jobId: string): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE memory_learning_jobs
+         SET status = 'pending', locked_until = NULL, updated_at = ?
+         WHERE id = ? AND status = 'processing'`,
+      )
+      .run(now, jobId);
+  }
+
   public recordEvent(input: {
     userId: string;
     jobId?: string | null;
@@ -399,22 +421,33 @@ export class LearningJobRepository {
   public listUnresolvedIndexOutbox(
     userId?: string,
     limit: number = 200,
+    maxAttempts: number = 5,
   ): MemoryIndexOutboxItemDTO[] {
     const rows = userId
       ? (this.db
           .prepare(
             `SELECT * FROM memory_claim_index_outbox
-             WHERE user_id = ? AND status IN ('pending', 'failed')
+             WHERE user_id = ? AND status IN ('pending', 'failed') AND attempts < ?
              ORDER BY created_at ASC LIMIT ?`,
           )
-          .all(userId, limit) as any[])
+          .all(userId, maxAttempts, limit) as any[])
       : (this.db
           .prepare(
             `SELECT * FROM memory_claim_index_outbox
-             WHERE status IN ('pending', 'failed')
+             WHERE status IN ('pending', 'failed') AND attempts < ?
              ORDER BY created_at ASC LIMIT ?`,
           )
-          .all(limit) as any[]);
+          .all(maxAttempts, limit) as any[]);
     return rows.map(mapOutboxRow);
+  }
+
+  public purgeCompletedIndexOutbox(olderThanIso: string): number {
+    const info = this.db
+      .prepare(
+        `DELETE FROM memory_claim_index_outbox
+         WHERE status = 'completed' AND updated_at < ?`,
+      )
+      .run(olderThanIso);
+    return Number(info.changes || 0);
   }
 }

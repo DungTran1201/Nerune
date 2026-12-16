@@ -713,6 +713,77 @@ export function initSchema(
   if (!appliedVersions.has(17)) {
     runMigration017(db);
   }
+
+  // Migration 018: Operational Performance Indexes for Neural Memory & Context Management
+  if (!appliedVersions.has(18)) {
+    runMigration018(db);
+  }
+}
+
+function runMigration018(db: DatabaseSync): void {
+  const tableExists = (name: string): boolean =>
+    Boolean(
+      db
+        .prepare(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        )
+        .get(name),
+    );
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (tableExists("memory_claims")) {
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_memory_claims_user_state_updated
+          ON memory_claims(user_id, lifecycle_state, updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_memory_claims_user_state_importance
+          ON memory_claims(user_id, lifecycle_state, importance DESC);
+      `);
+    }
+    if (tableExists("working_memory_entries")) {
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_working_memory_ttl_global
+          ON working_memory_entries(ttl_expires_at);
+        CREATE INDEX IF NOT EXISTS idx_working_memory_user_hash
+          ON working_memory_entries(user_id, normalized_hash);
+      `);
+    }
+    if (tableExists("memory_learning_jobs")) {
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_learning_jobs_status_lock
+          ON memory_learning_jobs(status, locked_until);
+        CREATE INDEX IF NOT EXISTS idx_learning_jobs_user_doc
+          ON memory_learning_jobs(user_id, document_id);
+      `);
+    }
+    if (tableExists("memory_claim_index_outbox")) {
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_claim_outbox_user_status
+          ON memory_claim_index_outbox(user_id, status, created_at);
+      `);
+    }
+    if (tableExists("memory_claim_synapses")) {
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_claim_synapses_user_weight
+          ON memory_claim_synapses(user_id, weight DESC);
+      `);
+    }
+    if (tableExists("conversation_context_snapshots")) {
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_ctx_snapshots_user_conv_ver
+          ON conversation_context_snapshots(user_id, conversation_id, version DESC);
+      `);
+    }
+
+    db.prepare(
+      "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(18, "018_memory_and_context_indexes", new Date().toISOString());
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 function runMigration014(db: DatabaseSync): void {

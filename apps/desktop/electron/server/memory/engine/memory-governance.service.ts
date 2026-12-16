@@ -354,6 +354,7 @@ export class MemoryGovernanceService {
       confirmIrreversible: boolean;
       reasonKind?:
         "hard_forget" | "soft_forget_expired" | "conversational_forget";
+      skipVacuum?: boolean;
     },
   ): { purged: boolean; tombstoneId: string } {
     if (!input.confirmIrreversible) {
@@ -376,7 +377,7 @@ export class MemoryGovernanceService {
       throw err;
     }
 
-    if (this.shouldVacuumAndTruncateWal()) {
+    if (!input.skipVacuum && this.shouldVacuumAndTruncateWal()) {
       try {
         this.db.exec("VACUUM;");
         this.db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
@@ -843,8 +844,17 @@ export class MemoryGovernanceService {
       this.hardForget(r.user_id, r.id, {
         confirmIrreversible: true,
         reasonKind: "soft_forget_expired",
+        skipVacuum: true,
       });
       purged += 1;
+    }
+    if (purged > 0 && this.shouldVacuumAndTruncateWal()) {
+      try {
+        this.db.exec("VACUUM;");
+        this.db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+      } catch {
+        // Ignore checkpoint contention in concurrent tests
+      }
     }
     return purged;
   }
@@ -923,13 +933,29 @@ export class MemoryGovernanceService {
 
   public exportVerifiedBundle(userId: string): VerifiedMemoryBundle {
     const topics = this.topicClaimRepo.listTopics(userId, 5000);
-    const allClaims = this.topicClaimRepo
-      .listClaims(userId, { lifecycleState: "all_non_purged", limit: 10000 })
-      .filter(
-        (c) =>
+    // Paginate through all non-purged claims so backups never silently truncate above 2000 claims
+    const pagedClaims: MemoryClaimDTO[] = [];
+    const PAGE = 500;
+    let offset = 0;
+    while (true) {
+      const batch = this.topicClaimRepo.listClaimsPage(userId, {
+        lifecycleState: "all_non_purged",
+        limit: PAGE,
+        offset,
+      });
+      if (batch.length === 0) break;
+      for (const c of batch) {
+        if (
           c.lifecycleState !== "soft_forgotten" &&
-          c.privacyClassification !== "restricted",
-      );
+          c.privacyClassification !== "restricted"
+        ) {
+          pagedClaims.push(c);
+        }
+      }
+      if (batch.length < PAGE) break;
+      offset += PAGE;
+    }
+    const allClaims = pagedClaims;
 
     const claimIdSet = new Set(allClaims.map((c) => c.id));
     const evidence: MemoryEvidenceDTO[] = [];

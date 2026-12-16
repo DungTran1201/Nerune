@@ -11,10 +11,7 @@ import type {
 import type { DatabaseSync } from "node:sqlite";
 import { createLogger } from "../../services/logger.js";
 import { normalizeMemoryContent, sanitizeForMemoryCapsule } from "../domain.js";
-import {
-  computeDeterministicEmbedding,
-  cosineSimilarity,
-} from "../indexers.js";
+import { computeDeterministicEmbedding } from "../indexers.js";
 import type { ClaimSynapseRepository } from "../repos/claim-synapse.repo.js";
 import type { TopicClaimRepository } from "../repos/topic-claim.repo.js";
 import { redactSensitiveText } from "./changeset-validator.service.js";
@@ -256,11 +253,19 @@ function computeRecencyScore(updatedAtIso: string, nowMs: number): number {
  * for Migration 005 Local-First Autonomous Memory (`AMEM-08`).
  * Used identically by `ContextComposerService` and `ToolExecutor.memory_recall`.
  */
+const VECTOR_CACHE_MAX_ENTRIES = 15_000;
+const TOPIC_CACHE_TTL_MS = 5_000;
+const TOPIC_CACHE_MAX_USERS = 64;
+
 export class AutonomousRetrievalService {
   private graphFaultInjector: (() => void) | null = null;
   private readonly vectorCache = new Map<
     string,
     { hash: string; vec: Float64Array }
+  >();
+  private readonly topicCache = new Map<
+    string,
+    { expiresAt: number; map: Map<string, MemoryTopicDTO> }
   >();
 
   constructor(
@@ -270,6 +275,48 @@ export class AutonomousRetrievalService {
     private readonly policyService: MemoryPolicyService,
     private readonly workingMemoryService: WorkingMemoryService,
   ) {}
+
+  public invalidateClaim(claimId: string): void {
+    this.vectorCache.delete(claimId);
+  }
+
+  public invalidateTopicCache(userId?: string): void {
+    if (userId) {
+      this.topicCache.delete(userId);
+    } else {
+      this.topicCache.clear();
+    }
+  }
+
+  private getTopicMapCached(userId: string): Map<string, MemoryTopicDTO> {
+    const now = Date.now();
+    const cached = this.topicCache.get(userId);
+    if (cached && cached.expiresAt > now) {
+      return cached.map;
+    }
+    const topics = this.topicClaimRepo.listTopics(userId, 1000);
+    const map = new Map<string, MemoryTopicDTO>(topics.map((t) => [t.id, t]));
+    if (this.topicCache.size >= TOPIC_CACHE_MAX_USERS) {
+      const oldest = this.topicCache.keys().next().value;
+      if (oldest) this.topicCache.delete(oldest);
+    }
+    this.topicCache.set(userId, { expiresAt: now + TOPIC_CACHE_TTL_MS, map });
+    return map;
+  }
+
+  private setVectorCached(
+    claimId: string,
+    hash: string,
+    vec: Float64Array,
+  ): void {
+    if (this.vectorCache.has(claimId)) {
+      this.vectorCache.delete(claimId);
+    } else if (this.vectorCache.size >= VECTOR_CACHE_MAX_ENTRIES) {
+      const oldest = this.vectorCache.keys().next().value;
+      if (oldest) this.vectorCache.delete(oldest);
+    }
+    this.vectorCache.set(claimId, { hash, vec });
+  }
 
   public setGraphFaultInjectorForTesting(fn: (() => void) | null): void {
     this.graphFaultInjector = fn;
@@ -310,12 +357,49 @@ export class AutonomousRetrievalService {
 
     const nowIso = new Date().toISOString();
 
-    // 2. Scoped active candidate fetch enforcing privacy, visibility, trust & expiry invariants
-    const rawClaims = this.topicClaimRepo.listClaims(userId, {
+    // 2. FTS5-first prefiltering merged with bounded recency candidates so older exact matches are never silently truncated
+    const ftsScores = new Map<string, number>();
+    const trimmedQuery = query.trim();
+    const intent = expandQueryWithDomainIntents(trimmedQuery);
+    const ftsInput = intent.expandedFtsQuery || trimmedQuery;
+    if (ftsInput) {
+      try {
+        const ftsRows = this.topicClaimRepo.searchFts(userId, ftsInput, 80);
+        for (const row of ftsRows) {
+          const normRank =
+            1 / (1 + Math.max(0, Math.abs(row.rank || 0) * 0.25));
+          ftsScores.set(
+            row.claimId,
+            Math.max(ftsScores.get(row.claimId) ?? 0, normRank),
+          );
+        }
+      } catch (err: any) {
+        degradedModes.push("fts_fallback");
+        logger.warn("fts_retrieval_degraded", {
+          meta: { error: err?.message || "FTS5 query failed" },
+        });
+      }
+    }
+
+    const recentClaims = this.topicClaimRepo.listClaims(userId, {
       lifecycleState: "active",
       includeUserPrivate: false,
       limit: 500,
     });
+    const seenIds = new Set(recentClaims.map((c) => c.id));
+    const missingFtsIds = [...ftsScores.keys()].filter(
+      (id) => !seenIds.has(id),
+    );
+    const ftsExtraClaims =
+      missingFtsIds.length > 0
+        ? this.topicClaimRepo
+            .getClaimsByIds(userId, missingFtsIds)
+            .filter((c) => c.lifecycleState === "active")
+        : [];
+    const rawClaims =
+      ftsExtraClaims.length > 0
+        ? [...ftsExtraClaims, ...recentClaims]
+        : recentClaims;
 
     const candidates = rawClaims.filter((c) => {
       if (c.visibilityScope === "user_private") return false;
@@ -364,39 +448,12 @@ export class AutonomousRetrievalService {
       };
     }
 
-    const topics = this.topicClaimRepo.listTopics(userId, 1000);
-    const topicMap = new Map<string, MemoryTopicDTO>(
-      topics.map((t) => [t.id, t]),
-    );
+    const topicMap = this.getTopicMapCached(userId);
     const candidateMap = new Map<string, MemoryClaimDTO>(
       candidates.map((c) => [c.id, c]),
     );
 
-    // 3. FTS5 BM25 + token-overlap lexical scoring (with bilingual VI/EN intent expansion)
-    const ftsScores = new Map<string, number>();
-    const trimmedQuery = query.trim();
-    const intent = expandQueryWithDomainIntents(trimmedQuery);
-    const ftsInput = intent.expandedFtsQuery || trimmedQuery;
-    if (ftsInput) {
-      try {
-        const ftsRows = this.topicClaimRepo.searchFts(userId, ftsInput, 60);
-        for (const row of ftsRows) {
-          // SQLite FTS5 bm25() returns negative scores for stronger matches
-          const normRank =
-            1 / (1 + Math.max(0, Math.abs(row.rank || 0) * 0.25));
-          ftsScores.set(
-            row.claimId,
-            Math.max(ftsScores.get(row.claimId) ?? 0, normRank),
-          );
-        }
-      } catch (err: any) {
-        degradedModes.push("fts_fallback");
-        logger.warn("fts_retrieval_degraded", {
-          meta: { error: err?.message || "FTS5 query failed" },
-        });
-      }
-    }
-
+    // 3. Token-overlap lexical scoring combined with FTS5 BM25 scores
     const rawQueryTokens = intent.rawTokens;
     const expandedQueryTokens = intent.expandedTokens;
     const lexicalScores = new Map<string, number>();
@@ -420,7 +477,7 @@ export class AutonomousRetrievalService {
       lexicalScores.set(c.id, Math.round(combinedLex * 10000) / 10000);
     }
 
-    // 4. Semantic 128-d Vector Cosine Similarity with partial corruption tolerance
+    // 4. Semantic 128-d Vector Cosine Similarity with unified LRU cache across all candidate sizes
     const semanticScores = new Map<string, number>();
     let semanticAvailable = Boolean(trimmedQuery);
     if (trimmedQuery && candidates.length > 0) {
@@ -428,20 +485,31 @@ export class AutonomousRetrievalService {
         const queryVec = computeDeterministicEmbedding(
           intent.expandedSemanticQuery || trimmedQuery,
         );
-        const ids = candidates.map((c) => c.id);
-        if (ids.length <= 250) {
-          const rows = this.db
-            .prepare(
-              `SELECT claim_id, embedding_json FROM memory_claim_embeddings
-               WHERE user_id = ? AND claim_id IN (${ids.map(() => "?").join(",")})`,
-            )
-            .all(userId, ...ids) as Array<{
-            claim_id: string;
-            embedding_json: string;
-          }>;
-          if (rows.length === 0) {
-            semanticAvailable = false;
+        const missingIds: string[] = [];
+        for (const c of candidates) {
+          const cached = this.vectorCache.get(c.id);
+          if (cached && cached.hash === c.normalizedHash) {
+            const sim = Math.max(0, fastCosineFloat64(queryVec, cached.vec));
+            semanticScores.set(c.id, Math.round(sim * 10000) / 10000);
           } else {
+            missingIds.push(c.id);
+          }
+        }
+
+        if (missingIds.length > 0) {
+          const CHUNK = 200;
+          for (let i = 0; i < missingIds.length; i += CHUNK) {
+            const slice = missingIds.slice(i, i + CHUNK);
+            const rows = this.db
+              .prepare(
+                `SELECT claim_id, content_hash, embedding_json FROM memory_claim_embeddings
+                 WHERE user_id = ? AND claim_id IN (${slice.map(() => "?").join(",")})`,
+              )
+              .all(userId, ...slice) as Array<{
+              claim_id: string;
+              content_hash: string;
+              embedding_json: string;
+            }>;
             for (const row of rows) {
               try {
                 const parsed = JSON.parse(row.embedding_json);
@@ -451,7 +519,9 @@ export class AutonomousRetrievalService {
                   }
                   continue;
                 }
-                const sim = Math.max(0, cosineSimilarity(queryVec, parsed));
+                const vec = Float64Array.from(parsed);
+                this.setVectorCached(row.claim_id, row.content_hash, vec);
+                const sim = Math.max(0, fastCosineFloat64(queryVec, vec));
                 semanticScores.set(
                   row.claim_id,
                   Math.round(sim * 10000) / 10000,
@@ -462,78 +532,11 @@ export class AutonomousRetrievalService {
                 }
               }
             }
-            if (semanticScores.size === 0) {
-              semanticAvailable = false;
-            }
           }
-        } else {
-          const metaRows = this.db
-            .prepare(
-              `SELECT claim_id, content_hash FROM memory_claim_embeddings WHERE user_id = ?`,
-            )
-            .all(userId) as Array<{ claim_id: string; content_hash: string }>;
-          if (metaRows.length === 0) {
-            semanticAvailable = false;
-          } else {
-            const missingIds: string[] = [];
-            for (const m of metaRows) {
-              if (!candidateMap.has(m.claim_id)) continue;
-              const cached = this.vectorCache.get(m.claim_id);
-              if (cached && cached.hash === m.content_hash) {
-                const sim = Math.max(
-                  0,
-                  fastCosineFloat64(queryVec, cached.vec),
-                );
-                semanticScores.set(m.claim_id, Math.round(sim * 10000) / 10000);
-              } else {
-                missingIds.push(m.claim_id);
-              }
-            }
-            if (missingIds.length > 0) {
-              const allRows = this.db
-                .prepare(
-                  `SELECT claim_id, content_hash, embedding_json FROM memory_claim_embeddings WHERE user_id = ?`,
-                )
-                .all(userId) as Array<{
-                claim_id: string;
-                content_hash: string;
-                embedding_json: string;
-              }>;
-              const missingSet = new Set(missingIds);
-              for (const row of allRows) {
-                if (!missingSet.has(row.claim_id)) continue;
-                try {
-                  const parsed = JSON.parse(row.embedding_json);
-                  if (!Array.isArray(parsed) || parsed.length === 0) {
-                    if (!degradedModes.includes("semantic_partial_fallback")) {
-                      degradedModes.push("semantic_partial_fallback");
-                    }
-                    continue;
-                  }
-                  const vec = Float64Array.from(parsed);
-                  if (this.vectorCache.size >= 15000) {
-                    this.vectorCache.clear();
-                  }
-                  this.vectorCache.set(row.claim_id, {
-                    hash: row.content_hash,
-                    vec,
-                  });
-                  const sim = Math.max(0, fastCosineFloat64(queryVec, vec));
-                  semanticScores.set(
-                    row.claim_id,
-                    Math.round(sim * 10000) / 10000,
-                  );
-                } catch {
-                  if (!degradedModes.includes("semantic_partial_fallback")) {
-                    degradedModes.push("semantic_partial_fallback");
-                  }
-                }
-              }
-            }
-            if (semanticScores.size === 0) {
-              semanticAvailable = false;
-            }
-          }
+        }
+
+        if (semanticScores.size === 0) {
+          semanticAvailable = false;
         }
       } catch (err: any) {
         semanticAvailable = false;
@@ -569,22 +572,8 @@ export class AutonomousRetrievalService {
           10,
           Math.min(100, options.maxGraphVisited ?? 40),
         );
-        const allUserSynapses = this.synRepo.listByUser(userId, 600);
-        const adj = new Map<string, MemorySynapseDTO[]>();
-        for (const s of allUserSynapses) {
-          if (
-            !candidateMap.has(s.sourceClaimId) ||
-            !candidateMap.has(s.targetClaimId)
-          ) {
-            continue;
-          }
-          if (!adj.has(s.sourceClaimId)) adj.set(s.sourceClaimId, []);
-          if (!adj.has(s.targetClaimId)) adj.set(s.targetClaimId, []);
-          adj.get(s.sourceClaimId)!.push(s);
-          adj.get(s.targetClaimId)!.push(s);
-        }
-
-        const queue: Array<{ id: string; depth: number; carryScore: number }> =
+        // Hop-scoped indexed BFS via listConnectedToAny (avoids scanning/sorting all user synapses per query)
+        let frontier: Array<{ id: string; depth: number; carryScore: number }> =
           seedRanking.map((s) => ({
             id: s.id,
             depth: 0,
@@ -593,46 +582,74 @@ export class AutonomousRetrievalService {
         const visitedNodes = new Set<string>(seedRanking.map((s) => s.id));
         const seenSynIds = new Set<string>();
 
-        while (queue.length > 0 && visitedNodes.size < maxVisited) {
-          const cur = queue.shift()!;
-          if (cur.depth >= maxDepth) continue;
-
-          for (const syn of adj.get(cur.id) ?? []) {
-            if (!seenSynIds.has(syn.id)) {
-              visitedSynapses.push(syn);
-              seenSynIds.add(syn.id);
+        for (
+          let depth = 0;
+          depth < maxDepth &&
+          frontier.length > 0 &&
+          visitedNodes.size < maxVisited;
+          depth++
+        ) {
+          const frontierIds = frontier.map((f) => f.id);
+          const hopEdges = this.synRepo.listConnectedToAny(userId, frontierIds);
+          const adj = new Map<string, MemorySynapseDTO[]>();
+          for (const s of hopEdges) {
+            if (
+              !candidateMap.has(s.sourceClaimId) ||
+              !candidateMap.has(s.targetClaimId)
+            ) {
+              continue;
             }
-            const nextId =
-              syn.sourceClaimId === cur.id
-                ? syn.targetClaimId
-                : syn.sourceClaimId;
-            if (!candidateMap.has(nextId)) continue;
+            if (!adj.has(s.sourceClaimId)) adj.set(s.sourceClaimId, []);
+            if (!adj.has(s.targetClaimId)) adj.set(s.targetClaimId, []);
+            adj.get(s.sourceClaimId)!.push(s);
+            adj.get(s.targetClaimId)!.push(s);
+          }
 
-            const relMul = SYNAPSE_DECAY_WEIGHTS[syn.relType] ?? 0.7;
-            const hopDecay = cur.depth === 0 ? 0.72 : 0.42;
-            const candidateGraphScore =
-              Math.round(
-                cur.carryScore * syn.weight * relMul * hopDecay * 10000,
-              ) / 10000;
+          const nextFrontier: Array<{
+            id: string;
+            depth: number;
+            carryScore: number;
+          }> = [];
+          for (const cur of frontier) {
+            if (visitedNodes.size >= maxVisited) break;
+            for (const syn of adj.get(cur.id) ?? []) {
+              if (!seenSynIds.has(syn.id)) {
+                visitedSynapses.push(syn);
+                seenSynIds.add(syn.id);
+              }
+              const nextId =
+                syn.sourceClaimId === cur.id
+                  ? syn.targetClaimId
+                  : syn.sourceClaimId;
+              if (!candidateMap.has(nextId)) continue;
 
-            const prev = graphScores.get(nextId);
-            if (!prev || candidateGraphScore > prev.score) {
-              graphScores.set(nextId, {
-                score: candidateGraphScore,
-                hopDistance: cur.depth + 1,
-                viaType: syn.relType,
-              });
-            }
+              const relMul = SYNAPSE_DECAY_WEIGHTS[syn.relType] ?? 0.7;
+              const hopDecay = cur.depth === 0 ? 0.72 : 0.42;
+              const candidateGraphScore =
+                Math.round(
+                  cur.carryScore * syn.weight * relMul * hopDecay * 10000,
+                ) / 10000;
 
-            if (!visitedNodes.has(nextId) && visitedNodes.size < maxVisited) {
-              visitedNodes.add(nextId);
-              queue.push({
-                id: nextId,
-                depth: cur.depth + 1,
-                carryScore: candidateGraphScore,
-              });
+              const prev = graphScores.get(nextId);
+              if (!prev || candidateGraphScore > prev.score) {
+                graphScores.set(nextId, {
+                  score: candidateGraphScore,
+                  hopDistance: cur.depth + 1,
+                  viaType: syn.relType,
+                });
+              }
+
+              if (!visitedNodes.has(nextId) && visitedNodes.size < maxVisited) {
+                visitedNodes.add(nextId);
+                nextFrontier.push({
+                  id: nextId,
+                  depth: cur.depth + 1,
+                  carryScore: candidateGraphScore,
+                });
+              }
             }
           }
+          frontier = nextFrontier;
         }
       } catch (err: any) {
         degradedModes.push("graph_fallback");

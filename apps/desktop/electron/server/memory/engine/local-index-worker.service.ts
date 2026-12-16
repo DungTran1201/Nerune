@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { MemoryClaimDTO } from "@vrm/platform-contracts";
+import { withImmediateTx } from "../../db-tx.js";
 import {
   computeDeterministicEmbedding,
   DEFAULT_EMBEDDING_MODEL,
@@ -7,9 +8,12 @@ import {
 import type { LearningJobRepository } from "../repos/learning-job.repo.js";
 import type { TopicClaimRepository } from "../repos/topic-claim.repo.js";
 
+const RECONCILE_BATCH_SIZE = 250;
+
 export class LocalIndexWorker {
   public reconcileCount = 0;
   private failureInjector: ((claimId: string) => void) | null = null;
+  private onClaimIndexChanged: ((claimId: string) => void) | null = null;
 
   constructor(
     private readonly db: DatabaseSync,
@@ -23,17 +27,17 @@ export class LocalIndexWorker {
     this.failureInjector = fn;
   }
 
-  private getClaimEmbeddingHash(
-    userId: string,
-    claimId: string,
-  ): string | null {
-    const row = this.db
+  public setIndexChangeListener(fn: ((claimId: string) => void) | null): void {
+    this.onClaimIndexChanged = fn;
+  }
+
+  private getClaimEmbeddingHashMap(userId: string): Map<string, string> {
+    const rows = this.db
       .prepare(
-        `SELECT content_hash FROM memory_claim_embeddings
-         WHERE user_id = ? AND claim_id = ?`,
+        `SELECT claim_id, content_hash FROM memory_claim_embeddings WHERE user_id = ?`,
       )
-      .get(userId, claimId) as { content_hash?: string } | undefined;
-    return row?.content_hash ?? null;
+      .all(userId) as Array<{ claim_id: string; content_hash: string }>;
+    return new Map(rows.map((r) => [r.claim_id, r.content_hash]));
   }
 
   public upsertClaimEmbedding(claim: MemoryClaimDTO, topicLabel: string): void {
@@ -58,6 +62,7 @@ export class LocalIndexWorker {
         claim.normalizedHash,
         new Date().toISOString(),
       );
+    this.onClaimIndexChanged?.(claim.id);
   }
 
   public removeClaimIndexes(userId: string, claimId: string): void {
@@ -67,6 +72,7 @@ export class LocalIndexWorker {
         "DELETE FROM memory_claim_embeddings WHERE user_id = ? AND claim_id = ?",
       )
       .run(userId, claimId);
+    this.onClaimIndexChanged?.(claimId);
   }
 
   public processPendingOutbox(
@@ -91,40 +97,45 @@ export class LocalIndexWorker {
        WHERE id = ?`,
     );
     const topicLabelCache = new Map<string, string>();
+    const rebuildUsers = new Set<string>();
 
     this.db.exec("BEGIN IMMEDIATE");
     try {
       for (const item of items) {
         this.db.exec("SAVEPOINT idx_item");
         try {
-          const claim = this.topicClaimRepo.getClaimById(
-            item.userId,
-            item.claimId,
-          );
-          if (
-            item.action === "delete_index" ||
-            !claim ||
-            claim.lifecycleState !== "active"
-          ) {
-            this.removeClaimIndexes(item.userId, item.claimId);
+          if (item.action === "rebuild_all") {
+            rebuildUsers.add(item.userId);
           } else {
-            let topicLabel = topicLabelCache.get(claim.topicId);
-            if (topicLabel === undefined) {
-              const topic = this.topicClaimRepo.getTopicById(
-                claim.userId,
-                claim.topicId,
-              );
-              topicLabel = topic?.label || "Memory";
-              topicLabelCache.set(claim.topicId, topicLabel);
+            const claim = this.topicClaimRepo.getClaimById(
+              item.userId,
+              item.claimId,
+            );
+            if (
+              item.action === "delete_index" ||
+              !claim ||
+              claim.lifecycleState !== "active"
+            ) {
+              this.removeClaimIndexes(item.userId, item.claimId);
+            } else {
+              let topicLabel = topicLabelCache.get(claim.topicId);
+              if (topicLabel === undefined) {
+                const topic = this.topicClaimRepo.getTopicById(
+                  claim.userId,
+                  claim.topicId,
+                );
+                topicLabel = topic?.label || "Memory";
+                topicLabelCache.set(claim.topicId, topicLabel);
+              }
+              this.topicClaimRepo.upsertFtsEntry({
+                claimId: claim.id,
+                userId: claim.userId,
+                topicLabel,
+                statement: claim.statement,
+                subjectSlot: claim.subjectSlot,
+              });
+              this.upsertClaimEmbedding(claim, topicLabel);
             }
-            this.topicClaimRepo.upsertFtsEntry({
-              claimId: claim.id,
-              userId: claim.userId,
-              topicLabel,
-              statement: claim.statement,
-              subjectSlot: claim.subjectSlot,
-            });
-            this.upsertClaimEmbedding(claim, topicLabel);
           }
 
           this.db.exec("RELEASE SAVEPOINT idx_item");
@@ -147,12 +158,74 @@ export class LocalIndexWorker {
       throw outerErr;
     }
 
+    for (const targetUid of rebuildUsers) {
+      this.reconcileUserBatched(targetUid);
+    }
+
     return { completed, failed };
+  }
+
+  private reconcileUserBatched(targetUserId: string): {
+    rebuiltIndexes: number;
+    failedCount: number;
+  } {
+    let rebuiltIndexes = 0;
+    let failedCount = 0;
+    const embeddingHashes = this.getClaimEmbeddingHashMap(targetUserId);
+    const ftsClaimIds =
+      this.topicClaimRepo.listIndexedFtsClaimIds(targetUserId);
+    const topicLabelCache = new Map<string, string>(
+      this.topicClaimRepo
+        .listTopics(targetUserId, 2000)
+        .map((t) => [t.id, t.label]),
+    );
+
+    let offset = 0;
+    while (true) {
+      const page = this.topicClaimRepo.listClaimsPage(targetUserId, {
+        lifecycleState: "active",
+        limit: RECONCILE_BATCH_SIZE,
+        offset,
+      });
+      if (page.length === 0) break;
+
+      const staleBatch = page.filter(
+        (claim) =>
+          embeddingHashes.get(claim.id) !== claim.normalizedHash ||
+          !ftsClaimIds.has(claim.id),
+      );
+
+      if (staleBatch.length > 0) {
+        withImmediateTx(this.db, () => {
+          for (const claim of staleBatch) {
+            try {
+              const topicLabel = topicLabelCache.get(claim.topicId) || "Memory";
+              this.topicClaimRepo.upsertFtsEntry({
+                claimId: claim.id,
+                userId: claim.userId,
+                topicLabel,
+                statement: claim.statement,
+                subjectSlot: claim.subjectSlot,
+              });
+              this.upsertClaimEmbedding(claim, topicLabel);
+              rebuiltIndexes += 1;
+            } catch {
+              failedCount += 1;
+            }
+          }
+        });
+      }
+
+      if (page.length < RECONCILE_BATCH_SIZE) break;
+      offset += RECONCILE_BATCH_SIZE;
+    }
+
+    return { rebuiltIndexes, failedCount };
   }
 
   /**
    * Replays unresolved outbox entries AND repairs missing/stale FTS5 + embedding records
-   * directly from authoritative `memory_claims` + `memory_topics`.
+   * directly from authoritative `memory_claims` + `memory_topics` in paginated batches.
    */
   public reconcile(userId?: string): {
     processedOutbox: number;
@@ -164,35 +237,19 @@ export class LocalIndexWorker {
     let rebuiltIndexes = 0;
     let failedCount = outboxRes.failed;
 
-    const activeClaims = userId
-      ? this.topicClaimRepo.listClaims(userId, {
-          lifecycleState: "active",
-          limit: 5000,
-        })
-      : this.listAllActiveClaimsGlobal();
+    const userIds = userId ? [userId] : this.listActiveUserIds();
+    for (const uid of userIds) {
+      const res = this.reconcileUserBatched(uid);
+      rebuiltIndexes += res.rebuiltIndexes;
+      failedCount += res.failedCount;
+    }
 
-    for (const claim of activeClaims) {
-      const existingHash = this.getClaimEmbeddingHash(claim.userId, claim.id);
-      if (existingHash !== claim.normalizedHash) {
-        try {
-          const topic = this.topicClaimRepo.getTopicById(
-            claim.userId,
-            claim.topicId,
-          );
-          const topicLabel = topic?.label || "Memory";
-          this.topicClaimRepo.upsertFtsEntry({
-            claimId: claim.id,
-            userId: claim.userId,
-            topicLabel,
-            statement: claim.statement,
-            subjectSlot: claim.subjectSlot,
-          });
-          this.upsertClaimEmbedding(claim, topicLabel);
-          rebuiltIndexes += 1;
-        } catch {
-          failedCount += 1;
-        }
-      }
+    // Prune completed outbox rows older than 7 days to keep outbox table compact
+    const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    try {
+      this.jobRepo.purgeCompletedIndexOutbox(cutoff);
+    } catch {
+      // Non-fatal housekeeping
     }
 
     return {
@@ -202,21 +259,41 @@ export class LocalIndexWorker {
     };
   }
 
-  private listAllActiveClaimsGlobal(): MemoryClaimDTO[] {
+  /**
+   * Asynchronous event-loop-friendly reconciliation that yields via `setImmediate`
+   * between user/claim batches so Electron UI & HTTP requests stay responsive.
+   */
+  public async reconcileAsync(userId?: string): Promise<{
+    processedOutbox: number;
+    rebuiltIndexes: number;
+    failedCount: number;
+  }> {
+    this.reconcileCount += 1;
+    const outboxRes = this.processPendingOutbox(userId, 500);
+    let rebuiltIndexes = 0;
+    let failedCount = outboxRes.failed;
+
+    const userIds = userId ? [userId] : this.listActiveUserIds();
+    for (const uid of userIds) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const res = this.reconcileUserBatched(uid);
+      rebuiltIndexes += res.rebuiltIndexes;
+      failedCount += res.failedCount;
+    }
+
+    return {
+      processedOutbox: outboxRes.completed,
+      rebuiltIndexes,
+      failedCount,
+    };
+  }
+
+  private listActiveUserIds(): string[] {
     const users = this.db
       .prepare(
         "SELECT DISTINCT user_id FROM memory_claims WHERE lifecycle_state = 'active'",
       )
       .all() as Array<{ user_id: string }>;
-    const all: MemoryClaimDTO[] = [];
-    for (const u of users) {
-      all.push(
-        ...this.topicClaimRepo.listClaims(u.user_id, {
-          lifecycleState: "active",
-          limit: 5000,
-        }),
-      );
-    }
-    return all;
+    return users.map((u) => u.user_id);
   }
 }

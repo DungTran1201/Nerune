@@ -116,6 +116,9 @@ export class AutonomousMemoryEngine {
       this.topicClaimRepo,
       this.jobRepo,
     );
+    this.indexWorker.setIndexChangeListener((claimId) => {
+      this.retrieval.invalidateClaim(claimId);
+    });
     this.integration = new MemoryIntegrationService(
       db,
       this.topicClaimRepo,

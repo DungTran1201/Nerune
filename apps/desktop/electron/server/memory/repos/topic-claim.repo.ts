@@ -280,6 +280,66 @@ export class TopicClaimRepository {
     return rows.map(mapClaimRow);
   }
 
+  /**
+   * Fetches specific claims by IDs in bounded SQLite IN-clause chunks (used for FTS5-first hydration).
+   */
+  public getClaimsByIds(userId: string, claimIds: string[]): MemoryClaimDTO[] {
+    if (claimIds.length === 0) return [];
+    const uniqueIds = [...new Set(claimIds)];
+    const out: MemoryClaimDTO[] = [];
+    const CHUNK = 200;
+    for (let i = 0; i < uniqueIds.length; i += CHUNK) {
+      const slice = uniqueIds.slice(i, i + CHUNK);
+      const rows = this.db
+        .prepare(
+          `SELECT * FROM memory_claims
+           WHERE user_id = ? AND id IN (${slice.map(() => "?").join(",")})`,
+        )
+        .all(userId, ...slice) as any[];
+      for (const r of rows) out.push(mapClaimRow(r));
+    }
+    return out;
+  }
+
+  /**
+   * Paginated cursor/offset scan across claims without silent truncation.
+   */
+  public listClaimsPage(
+    userId: string,
+    opts: {
+      lifecycleState?: ClaimLifecycleState | "all_non_purged";
+      limit?: number;
+      offset?: number;
+    } = {},
+  ): MemoryClaimDTO[] {
+    const limit = Math.max(1, Math.min(2000, opts.limit ?? 250));
+    const offset = Math.max(0, Math.floor(opts.offset ?? 0));
+    const whereState =
+      opts.lifecycleState && opts.lifecycleState !== "all_non_purged"
+        ? "lifecycle_state = ?"
+        : "lifecycle_state <> 'purged'";
+    const params: any[] = [userId];
+    if (opts.lifecycleState && opts.lifecycleState !== "all_non_purged") {
+      params.push(opts.lifecycleState);
+    }
+    params.push(limit, offset);
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM memory_claims
+         WHERE user_id = ? AND ${whereState}
+         ORDER BY id ASC LIMIT ? OFFSET ?`,
+      )
+      .all(...params) as any[];
+    return rows.map(mapClaimRow);
+  }
+
+  public listIndexedFtsClaimIds(userId: string): Set<string> {
+    const rows = this.db
+      .prepare("SELECT claim_id FROM memory_claims_fts WHERE user_id = ?")
+      .all(userId) as Array<{ claim_id: string }>;
+    return new Set(rows.map((r) => r.claim_id));
+  }
+
   public upsertFtsEntry(input: {
     claimId: string;
     userId: string;
