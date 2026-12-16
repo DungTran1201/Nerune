@@ -81,14 +81,43 @@ export function extractReadableTextFromHtml(
   return { title, excerpt };
 }
 
+const URL_CACHE_TTL_MS = 5 * 60 * 1000;
+const URL_CACHE_MAX_ENTRIES = 64;
+const urlAttachmentCache = new Map<
+  string,
+  { expiresAt: number; attachment: ChatAttachment }
+>();
+
+export function clearUrlContextCache(): void {
+  urlAttachmentCache.clear();
+}
+
 /**
- * Safely fetches public webpage text/metadata for chat URL attachments with SSRF protections.
+ * Safely fetches public webpage text/metadata for chat URL attachments with SSRF protections
+ * and a bounded in-memory TTL cache to avoid repeated fetches on consecutive turns.
  */
 export async function fetchWebsiteAttachment(
   rawUrl: string,
-  options?: { timeoutMs?: number },
+  options?: { timeoutMs?: number; bypassCache?: boolean },
 ): Promise<ChatAttachment> {
   const parsed = validatePublicHttpUrl(rawUrl);
+  const cacheKey = parsed.toString();
+
+  if (!options?.bypassCache) {
+    const cached = urlAttachmentCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      // Refresh LRU position and return cloned attachment with unique ID
+      urlAttachmentCache.delete(cacheKey);
+      urlAttachmentCache.set(cacheKey, cached);
+      return {
+        ...cached.attachment,
+        id: `att_url_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      };
+    }
+    if (cached) {
+      urlAttachmentCache.delete(cacheKey);
+    }
+  }
 
   // Resolve DNS hostname to reject private/loopback DNS rebinding targets
   if (!net.isIP(parsed.hostname)) {
@@ -115,7 +144,7 @@ export async function fetchWebsiteAttachment(
       redirect: "follow",
       headers: {
         Accept: "text/html, text/plain, application/json, */*;q=0.5",
-        "User-Agent": "YourCustomWaifu-Desktop/1.0",
+        "User-Agent": "Nerune-Desktop/1.0",
       },
       signal: controller.signal,
     });
@@ -138,7 +167,7 @@ export async function fetchWebsiteAttachment(
       excerpt = extracted.excerpt;
     }
 
-    return {
+    const attachment: ChatAttachment = {
       id: `att_url_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       kind: "url",
       name: title || parsed.toString(),
@@ -147,6 +176,17 @@ export async function fetchWebsiteAttachment(
       sizeBytes: Buffer.byteLength(excerpt, "utf8"),
       excerpt,
     };
+
+    if (urlAttachmentCache.size >= URL_CACHE_MAX_ENTRIES) {
+      const oldest = urlAttachmentCache.keys().next().value;
+      if (oldest) urlAttachmentCache.delete(oldest);
+    }
+    urlAttachmentCache.set(cacheKey, {
+      expiresAt: Date.now() + URL_CACHE_TTL_MS,
+      attachment,
+    });
+
+    return attachment;
   } finally {
     clearTimeout(timer);
   }

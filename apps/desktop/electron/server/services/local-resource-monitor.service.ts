@@ -25,41 +25,87 @@ function round2(n: number): number {
 
 export type GpuLiveProbeFn = () => Promise<LocalGpuLiveStats | null>;
 
+const GPU_PROBE_CACHE_TTL_MS = 1_500;
+let cachedNvidiaProbe: {
+  expiresAt: number;
+  value: LocalGpuLiveStats | null;
+} | null = null;
+let inFlightNvidiaProbe: Promise<LocalGpuLiveStats | null> | null = null;
+
 async function probeNvidiaLiveGpu(): Promise<LocalGpuLiveStats | null> {
   if (process.env.YCW_SKIP_GPU_PROBE === "1" || process.env.VITEST === "true") {
     return null;
   }
-  const out = await runCommandWithTimeout(
-    "nvidia-smi",
-    [
-      "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
-      "--format=csv,noheader,nounits",
-    ],
-    1200,
-  );
-  if (!out) return null;
-  const firstLine = out.split(/\r?\n/)[0] || "";
-  const parts = firstLine.split(",").map((p) => p.trim());
-  if (parts.length < 4) return null;
+  const now = Date.now();
+  if (cachedNvidiaProbe && cachedNvidiaProbe.expiresAt > now) {
+    return cachedNvidiaProbe.value;
+  }
+  if (inFlightNvidiaProbe) {
+    return inFlightNvidiaProbe;
+  }
 
-  const util = Number(parts[1]);
-  const vramUsed = Number(parts[2]);
-  const vramTotal = Number(parts[3]);
-  const temp = parts[4] !== undefined ? Number(parts[4]) : Number.NaN;
+  inFlightNvidiaProbe = (async () => {
+    try {
+      const out = await runCommandWithTimeout(
+        "nvidia-smi",
+        [
+          "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+          "--format=csv,noheader,nounits",
+        ],
+        1200,
+      );
+      if (!out) {
+        cachedNvidiaProbe = {
+          expiresAt: Date.now() + GPU_PROBE_CACHE_TTL_MS,
+          value: null,
+        };
+        return null;
+      }
+      const firstLine = out.split(/\r?\n/)[0] || "";
+      const parts = firstLine.split(",").map((p) => p.trim());
+      if (parts.length < 4) {
+        cachedNvidiaProbe = {
+          expiresAt: Date.now() + GPU_PROBE_CACHE_TTL_MS,
+          value: null,
+        };
+        return null;
+      }
 
-  if (!Number.isFinite(vramTotal) || vramTotal <= 0) return null;
+      const util = Number(parts[1]);
+      const vramUsed = Number(parts[2]);
+      const vramTotal = Number(parts[3]);
+      const temp = parts[4] !== undefined ? Number(parts[4]) : Number.NaN;
 
-  return {
-    detected: true,
-    name: parts[0] || "NVIDIA GPU",
-    backend: "cuda",
-    vramTotalMb: Math.round(vramTotal),
-    vramUsedMb: Number.isFinite(vramUsed) ? Math.round(vramUsed) : null,
-    utilizationPct: Number.isFinite(util)
-      ? Math.max(0, Math.min(100, Math.round(util)))
-      : null,
-    temperatureC: Number.isFinite(temp) ? Math.round(temp) : null,
-  };
+      if (!Number.isFinite(vramTotal) || vramTotal <= 0) {
+        cachedNvidiaProbe = {
+          expiresAt: Date.now() + GPU_PROBE_CACHE_TTL_MS,
+          value: null,
+        };
+        return null;
+      }
+
+      const value: LocalGpuLiveStats = {
+        detected: true,
+        name: parts[0] || "NVIDIA GPU",
+        backend: "cuda",
+        vramTotalMb: Math.round(vramTotal),
+        vramUsedMb: Number.isFinite(vramUsed) ? Math.round(vramUsed) : null,
+        utilizationPct: Number.isFinite(util)
+          ? Math.max(0, Math.min(100, Math.round(util)))
+          : null,
+        temperatureC: Number.isFinite(temp) ? Math.round(temp) : null,
+      };
+      cachedNvidiaProbe = {
+        expiresAt: Date.now() + GPU_PROBE_CACHE_TTL_MS,
+        value,
+      };
+      return value;
+    } finally {
+      inFlightNvidiaProbe = null;
+    }
+  })();
+
+  return inFlightNvidiaProbe;
 }
 
 /**

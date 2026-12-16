@@ -1,6 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import crypto from "node:crypto";
-import path from "node:path";
 import {
   AI_RUNTIME_PROTOCOL_VERSION,
   type AIProviderId,

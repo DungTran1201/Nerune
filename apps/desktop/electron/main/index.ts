@@ -9,6 +9,7 @@ import {
   nativeImage,
   nativeTheme,
   screen,
+  session,
 } from "electron";
 import { fileURLToPath } from "node:url";
 import { dirname, join, basename, normalize } from "node:path";
@@ -25,7 +26,6 @@ import {
   type MenubarBounds,
   type WorkspaceWindowState,
   type WindowBounds,
-  type GazeData,
   type BlinkDiagnostic,
   type MenubarDockPosition,
   type MenubarDragInput,
@@ -72,6 +72,7 @@ import {
   startEmbeddedAuthServer,
   disposeEmbeddedAuthServer,
 } from "./embedded-server.js";
+import { StageGazeTracker } from "./gaze-tracker.js";
 import { IngestGrantRegistry } from "./ingest-grant-registry.js";
 import { SolarisDirectoryGrantRegistry } from "../server/tool-library/security/directory-grant-service.js";
 import { SOLARIS_READABLE_TEXT_EXTENSIONS } from "@vrm/shared";
@@ -88,7 +89,6 @@ let menubarWindow: BrowserWindow | null = null;
 let stageWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
-let cursorTrackingTimer: NodeJS.Timeout | null = null;
 
 // Per-avatar presentation settings overrides
 export interface AvatarModelOverride {
@@ -303,63 +303,17 @@ function broadcastIngestionProgress(batch: IngestionBatchDTO): void {
 
 // --- Global Cursor & Gaze Tracking Loop (30Hz) ---
 
+const gazeTracker = new StageGazeTracker(
+  () => stageWindow,
+  () => avatarConfig.lookAtEnabled !== false,
+);
+
 function startCursorTracking(): void {
-  if (cursorTrackingTimer) return;
-
-  cursorTrackingTimer = setInterval(() => {
-    if (!stageWindow || stageWindow.isDestroyed() || !stageWindow.isVisible()) {
-      return;
-    }
-    if (avatarConfig.lookAtEnabled === false) {
-      return;
-    }
-
-    try {
-      const cursor = screen.getCursorScreenPoint();
-      const bounds = stageWindow.getBounds();
-
-      const halfW = Math.max(bounds.width / 2, 1);
-      const halfH = Math.max(bounds.height / 2, 1);
-      const centerX = bounds.x + halfW;
-      const centerY = bounds.y + halfH;
-
-      // Normalized coordinates relative to stage center (-1 to 1 at stage borders)
-      const relX = (cursor.x - centerX) / halfW;
-      const relY = (cursor.y - centerY) / halfH;
-
-      const isInsideStage =
-        cursor.x >= bounds.x &&
-        cursor.x <= bounds.x + bounds.width &&
-        cursor.y >= bounds.y &&
-        cursor.y <= bounds.y + bounds.height;
-
-      const gazeData: GazeData = {
-        screenX: cursor.x,
-        screenY: cursor.y,
-        relX,
-        relY,
-        stageX: cursor.x - bounds.x,
-        stageY: cursor.y - bounds.y,
-        stageWidth: bounds.width,
-        stageHeight: bounds.height,
-        normalizedX: Math.max(-4, Math.min(4, relX)),
-        normalizedY: Math.max(-4, Math.min(4, relY)),
-        isInsideStage,
-        timestamp: Date.now(),
-      };
-
-      stageWindow.webContents.send(IPC_CHANNELS.STAGE_CURSOR_MOVE, gazeData);
-    } catch {
-      // Ignored if window is in the middle of closing
-    }
-  }, 33);
+  gazeTracker.start();
 }
 
 function stopCursorTracking(): void {
-  if (cursorTrackingTimer) {
-    clearInterval(cursorTrackingTimer);
-    cursorTrackingTimer = null;
-  }
+  gazeTracker.stop();
 }
 
 // --- Window Factories ---
@@ -1539,31 +1493,50 @@ function registerIpcHandlers(): void {
     );
   });
 
-  ipcMain.handle(IPC_CHANNELS.GET_DIAGNOSTICS, (event): DiagnosticsInfo => {
-    if (!validateIpcSender(event.sender, allowedWindows())) {
-      throw new Error("Unauthorized IPC sender");
-    }
-    return {
-      platform: "electron",
-      appVersion: APP_METADATA.version,
-      environment: app.isPackaged ? "production" : "development",
-      timestamp: new Date().toISOString(),
-      capabilities: {
-        desktopIntegration: true,
-        fileSystemAccess: true,
-        nativeMenus: true,
-      },
-      os: {
-        platform: os.platform(),
-        arch: os.arch(),
-        release: os.release(),
-      },
-      guestPreviewEnabled: isGuestPreviewAllowed(
-        app.isPackaged,
-        process.env["YCW_ENABLE_GUEST_PREVIEW"],
-      ),
-    };
-  });
+  ipcMain.handle(
+    IPC_CHANNELS.GET_DIAGNOSTICS,
+    async (event): Promise<DiagnosticsInfo> => {
+      if (!validateIpcSender(event.sender, allowedWindows())) {
+        throw new Error("Unauthorized IPC sender");
+      }
+      const metrics = app.getAppMetrics().map((m) => ({
+        type: m.type,
+        pid: m.pid,
+        workingSetMb: Math.round((m.memory.workingSetSize / 1024) * 10) / 10,
+        cpuPercent: Math.round(m.cpu.percentCPUUsage * 10) / 10,
+      }));
+      const totalWorkingSetMb =
+        Math.round(metrics.reduce((sum, m) => sum + m.workingSetMb, 0) * 10) /
+        10;
+      const chromiumCacheBytes = await session.defaultSession
+        .getCacheSize()
+        .catch(() => 0);
+
+      return {
+        platform: "electron",
+        appVersion: APP_METADATA.version,
+        environment: app.isPackaged ? "production" : "development",
+        timestamp: new Date().toISOString(),
+        capabilities: {
+          desktopIntegration: true,
+          fileSystemAccess: true,
+          nativeMenus: true,
+        },
+        os: {
+          platform: os.platform(),
+          arch: os.arch(),
+          release: os.release(),
+        },
+        guestPreviewEnabled: isGuestPreviewAllowed(
+          app.isPackaged,
+          process.env["YCW_ENABLE_GUEST_PREVIEW"],
+        ),
+        chromiumCacheBytes,
+        processMetrics: metrics,
+        totalWorkingSetMb,
+      };
+    },
+  );
 
   ipcMain.handle(IPC_CHANNELS.PING, (event) => {
     if (!validateIpcSender(event.sender, allowedWindows())) {

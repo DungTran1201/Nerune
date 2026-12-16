@@ -31,11 +31,10 @@ export function handleHealthAndAssetsRoute(ctx: HttpRequestContext): boolean {
 </head>
 <body>
   <div class="card">
-    <div class="status">● Backend API Server Running</div>
-    <h1>VRM Identity & Auth Service</h1>
-    <p>The backend REST API and SQLite relational database are active on port 3000.</p>
+    <div class="status">● Desktop Control Plane Running</div>
+    <h1>Nerune Local Control Plane</h1>
+    <p>The embedded REST API and SQLite relational database are active for the Nerune desktop companion.</p>
     <div>
-      <a class="btn" href="http://localhost:5173" target="_blank">Open Web Client (Port 5173) &rarr;</a>
       <a class="btn btn-secondary" href="/api/v1/health">Check /api/v1/health</a>
     </div>
   </div>
@@ -45,12 +44,11 @@ export function handleHealthAndAssetsRoute(ctx: HttpRequestContext): boolean {
     }
 
     sendJson(200, {
-      service: "VRM Identity & Auth Platform",
+      service: "Nerune Desktop Control Plane",
       status: "online",
       version: APP_METADATA.version,
       timestamp,
       healthCheck: "/api/v1/health",
-      webClientUrl: "http://localhost:5173",
     });
     return true;
   }

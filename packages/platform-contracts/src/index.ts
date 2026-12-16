@@ -14,6 +14,13 @@ export interface OperatingSystemInfo {
   release: string;
 }
 
+export interface ElectronProcessMemoryMetric {
+  type: string;
+  pid: number;
+  workingSetMb: number;
+  cpuPercent: number;
+}
+
 export interface DiagnosticsInfo {
   platform: PlatformType;
   appVersion: string;
@@ -22,6 +29,9 @@ export interface DiagnosticsInfo {
   capabilities: PlatformCapabilities;
   os?: OperatingSystemInfo;
   guestPreviewEnabled?: boolean;
+  chromiumCacheBytes?: number;
+  processMetrics?: ElectronProcessMemoryMetric[];
+  totalWorkingSetMb?: number;
 }
 
 export interface AppSettings {

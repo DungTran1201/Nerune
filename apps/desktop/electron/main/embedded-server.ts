@@ -3,34 +3,11 @@ import type { IngestionBatchDTO } from "@vrm/platform-contracts";
 import { app } from "electron";
 import type { IngestGrantReader } from "./ingest-grant-registry.js";
 import type { DirectoryGrantReader } from "../server/tool-library/security/directory-grant-service.js";
+import { verifyRunningAuthServer } from "../server/health-check.js";
 
 let embeddedAuthServer: import("node:http").Server | null = null;
 let embeddedServerDispose: (() => Promise<void>) | null = null;
 let embeddedDatabaseClose: (() => void) | null = null;
-
-async function verifyRunningAuthServer(port: number): Promise<boolean> {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2000);
-    const res = await fetch(`http://127.0.0.1:${port}/api/v1/health`, {
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-    if (!res.ok) return false;
-    const data = (await res.json().catch(() => ({}))) as {
-      status?: string;
-      version?: string;
-    };
-    return (
-      Boolean(data) &&
-      data.status === "healthy" &&
-      typeof data.version === "string" &&
-      data.version.length > 0
-    );
-  } catch {
-    return false;
-  }
-}
 
 export async function startEmbeddedAuthServer(options?: {
   ingestGrantReader?: IngestGrantReader;

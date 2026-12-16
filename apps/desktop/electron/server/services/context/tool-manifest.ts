@@ -12,7 +12,7 @@ import type { AgentSolarisBridgeService } from "../../tool-library/application/a
 
 export interface RawToolCatalogItem {
   catalog: ToolCatalogEntry;
-  parameters: Record<string, unknown>;
+  parameters: ToolDefinition["parameters"];
   legacyDef?: ToolDefinition;
 }
 
