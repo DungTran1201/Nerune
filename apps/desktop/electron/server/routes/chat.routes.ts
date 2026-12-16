@@ -373,13 +373,22 @@ export async function handleChatRoutes(
       })
       .catch(() => undefined);
 
+    const plannedHistoryWindow = Math.max(
+      1,
+      Math.min(12, taskPlan?.historyPolicy?.windowSize ?? 12),
+    );
+    const scopedChatHistory =
+      chatHistory.length > plannedHistoryWindow
+        ? chatHistory.slice(-plannedHistoryWindow)
+        : chatHistory;
+
     const prepared = contextComposer.prepareContext(userId, agent, rawContent, {
       conversationId,
       incognito: Boolean(body.incognito),
       requestedModel: body.model,
       requestedProvider: body.provider,
       taskPlan,
-      history: chatHistory,
+      history: scopedChatHistory,
       attachments,
     });
 
@@ -488,7 +497,7 @@ export async function handleChatRoutes(
       Object.keys(requestOverrides).length > 0 ? requestOverrides : undefined,
     );
 
-    let turnHistory = chatHistory;
+    let turnHistory = scopedChatHistory;
     let effectiveSystemPrompt = prepared.systemPrompt;
     let contextManagementMeta: ContextTurnMetadata | null = null;
 
@@ -544,10 +553,22 @@ export async function handleChatRoutes(
           attachmentsCompacted: 0,
         };
 
-    const effectiveHistory = optimization.history;
-    const effectiveMemories = optimization.memories;
+    const budgetCheck = contextComposer.budgetManager.enforceBudget({
+      provider: activeProvider,
+      model: activeModel,
+      modelContextWindow: optimization.parameters.contextLength,
+      outputBudget: optimization.parameters.maxTokens,
+      prepared,
+      userMessage: rawContent,
+      history: optimization.history,
+      memories: optimization.memories,
+      attachments: optimization.attachments,
+    });
+
+    const effectiveHistory = budgetCheck.history;
+    const effectiveMemories = budgetCheck.memories;
     const effectiveCandidateMemories = optimization.candidateMemories;
-    const effectiveAttachments = optimization.attachments;
+    const effectiveAttachments = budgetCheck.attachments;
     const boundedParams = optimization.parameters;
 
     const requestId =
@@ -690,12 +711,27 @@ export async function handleChatRoutes(
             : undefined,
           onToolCall: async (call, confirmed) => {
             if (solarisBridge && solarisBridge.handlesTool(call.name)) {
-              return solarisBridge.executeForAgent(
-                userId,
-                agent.id,
-                call.name,
-                call.arguments,
-                { conversationId, confirmed },
+              const matchedDef = prepared.tools.find(
+                (t) => t.name === call.name,
+              );
+              return toolExecutor.optimizer.executeWithOptimization(
+                {
+                  userId,
+                  agentId: agent.id,
+                  conversationId,
+                  toolId: call.name,
+                  toolName: call.name,
+                  permissionLevel: matchedDef?.permissionLevel ?? "read-only",
+                  args: call.arguments,
+                },
+                () =>
+                  solarisBridge.executeForAgent(
+                    userId,
+                    agent.id,
+                    call.name,
+                    call.arguments,
+                    { conversationId, confirmed },
+                  ),
               );
             }
             return toolExecutor.execute(
@@ -827,6 +863,18 @@ export async function handleChatRoutes(
         result.usage?.totalTokens && result.usage.totalTokens > 0
           ? result.usage.totalTokens
           : fallbackPromptTokens + fallbackCompletionTokens;
+
+      if (result.usage) {
+        contextComposer.cacheAnalytics.record(result.usage);
+        if (result.usage.promptTokens && result.usage.promptTokens > 0) {
+          contextComposer.budgetManager.recordActualUsageCalibration(
+            activeProvider,
+            activeModel,
+            budgetCheck.report.totalAfterTokens,
+            result.usage.promptTokens,
+          );
+        }
+      }
 
       deps.modelUsageService?.recordUsage(userId, {
         provider: activeProvider,

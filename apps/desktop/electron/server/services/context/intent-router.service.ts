@@ -98,6 +98,7 @@ function matchToolsByCatalog(
 ): string[] {
   const lower = clause.toLowerCase();
   const words = new Set(tokenizeWords(clause));
+  const hasAction = ACTION_RE.test(clause);
   const matched: string[] = [];
 
   for (const t of tools) {
@@ -108,8 +109,16 @@ function matchToolsByCatalog(
       continue;
     }
     const partHits = nameParts.filter((p) => words.has(p)).length;
-    if (partHits >= 1 && ACTION_RE.test(clause)) {
+    if (partHits >= 1 && hasAction) {
       matched.push(t.canonicalName);
+      continue;
+    }
+    if (hasAction) {
+      const descWords = tokenizeWords(`${t.category} ${t.description}`);
+      const descHits = descWords.filter((w) => words.has(w)).length;
+      if (descHits >= 2) {
+        matched.push(t.canonicalName);
+      }
     }
   }
   return matched;
@@ -295,9 +304,10 @@ export class IntentRouterService {
       });
     }
 
-    // Ambiguous request -> try optional LLM classifier with bounded timeout
+    // Ambiguous request -> try optional LLM classifier with bounded timeout (clearing timer cleanly)
     if (input.llmClassifier) {
       const timeoutMs = Math.max(200, Math.min(5000, input.timeoutMs ?? 2500));
+      let timer: NodeJS.Timeout | undefined;
       try {
         const llmRes = await Promise.race([
           input.llmClassifier({
@@ -305,12 +315,12 @@ export class IntentRouterService {
             skillMetadata: input.skillMetadata,
             toolCatalog: input.toolCatalog,
           }),
-          new Promise<never>((_, reject) =>
-            setTimeout(
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
               () => reject(new Error("INTENT_ROUTER_TIMEOUT")),
               timeoutMs,
-            ),
-          ),
+            );
+          }),
         ]);
 
         if (llmRes && llmRes.confidence >= 0.55) {
@@ -337,6 +347,8 @@ export class IntentRouterService {
             : "llm_classifier_error",
           input,
         );
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     }
 
@@ -400,14 +412,27 @@ export class IntentRouterService {
     reason: string,
     input: IntentRoutingInput,
   ): TaskPlan {
+    // Prioritize always/core_only skills first and cap fallback sprawl on large catalogs
+    const sortedSkills = [...input.skillMetadata].sort((a, b) => {
+      const pa =
+        a.loadPolicy === "always" ? 0 : a.loadPolicy === "core_only" ? 1 : 2;
+      const pb =
+        b.loadPolicy === "always" ? 0 : b.loadPolicy === "core_only" ? 1 : 2;
+      return pa - pb || a.priority - b.priority;
+    });
+    const fallbackSkillIds = sortedSkills.slice(0, 8).map((s) => s.id);
+    const fallbackToolIds = input.toolCatalog
+      .slice(0, 8)
+      .map((t) => t.canonicalName);
+
     return {
       planId,
       primaryIntent: "knowledge_query",
       subtasks: [],
       confidence: 0.4,
       routingSource: "safe_fallback",
-      requiredSkillIds: input.skillMetadata.map((s) => s.id),
-      candidateToolIds: input.toolCatalog.map((t) => t.canonicalName),
+      requiredSkillIds: fallbackSkillIds,
+      candidateToolIds: fallbackToolIds,
       memoryPolicy: "full",
       historyPolicy: { windowSize: 12, allowCompressed: true },
       executionPolicy: { allowTools: true, preserveConfirmationGate: true },

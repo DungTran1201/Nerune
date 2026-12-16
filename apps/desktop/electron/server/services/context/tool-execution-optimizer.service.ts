@@ -33,6 +33,8 @@ export interface ProjectionOptions {
 const DEFAULT_TTL_MS = 60_000;
 const DEFAULT_MAX_PROJECTED_BYTES = 24_000;
 const MAX_STORED_REFS = 100;
+const MAX_CACHE_ENTRIES = 500;
+const MAX_LEDGER_ENTRIES = 500;
 
 function canonicalizeValue(val: unknown): unknown {
   if (Array.isArray(val)) return val.map(canonicalizeValue);
@@ -55,9 +57,36 @@ function canonicalizeValue(val: unknown): unknown {
 export class ToolExecutionOptimizerService {
   private readonly cache = new Map<string, CacheEntry>();
   private readonly inFlight = new Map<string, Promise<ToolExecutionResponse>>();
+  private readonly inFlightIdempotent = new Map<
+    string,
+    Promise<ToolExecutionResponse>
+  >();
   private readonly ledger = new Map<string, LedgerEntry>();
   private readonly largeResultRefs = new Map<string, unknown>();
   private readonly policyOverrides = new Map<string, ToolCachePolicy>();
+
+  private pruneExpiredCache(now: number): void {
+    for (const [k, entry] of this.cache.entries()) {
+      if (entry.expiresAt !== null && now > entry.expiresAt) {
+        this.cache.delete(k);
+      }
+    }
+    while (this.cache.size >= MAX_CACHE_ENTRIES) {
+      const oldest = this.cache.keys().next().value;
+      if (!oldest) break;
+      this.cache.delete(oldest);
+    }
+  }
+
+  private setLedgerBounded(key: string, entry: LedgerEntry): void {
+    if (this.ledger.has(key)) {
+      this.ledger.delete(key);
+    } else if (this.ledger.size >= MAX_LEDGER_ENTRIES) {
+      const oldest = this.ledger.keys().next().value;
+      if (oldest) this.ledger.delete(oldest);
+    }
+    this.ledger.set(key, entry);
+  }
 
   private stats = {
     totalCalls: 0,
@@ -188,7 +217,14 @@ export class ToolExecutionOptimizerService {
       for (const [k, v] of Object.entries(result as Record<string, unknown>)) {
         if (Array.isArray(v)) {
           const slice = v.slice(0, 15);
-          out[k] = slice;
+          const sliceJson = JSON.stringify(slice) ?? "";
+          if (sliceJson.length <= budget) {
+            out[k] = slice;
+            budget -= sliceJson.length;
+          } else {
+            out[k] = slice.slice(0, 3);
+            budget = Math.max(0, budget - 256);
+          }
           out[`${k}_totalCount`] = v.length;
         } else {
           const s = JSON.stringify(v) ?? "";
@@ -207,11 +243,12 @@ export class ToolExecutionOptimizerService {
       projected = { _projected: true, fullRefId: refId, originalBytes };
     }
 
-    const projectedBytes = (JSON.stringify(projected) ?? "").length;
+    const projectedJson = JSON.stringify(projected) ?? "";
+    const projectedBytes = projectedJson.length;
     this.stats.projectedOutputs++;
     this.stats.estimatedTokensSaved += Math.max(
       0,
-      estimateTokens(rawJson) - estimateTokens(JSON.stringify(projected) ?? ""),
+      estimateTokens(rawJson) - estimateTokens(projectedJson),
     );
 
     return {
@@ -246,6 +283,11 @@ export class ToolExecutionOptimizerService {
         this.stats.idempotentReplays++;
         return existing.response;
       }
+      const pendingIdemp = this.inFlightIdempotent.get(params.idempotencyKey);
+      if (pendingIdemp) {
+        this.stats.idempotentReplays++;
+        return pendingIdemp;
+      }
     }
 
     const policy = this.getPolicyForTool(
@@ -272,6 +314,9 @@ export class ToolExecutionOptimizerService {
           params.resourceVersion !== undefined &&
           cached.resourceVersion !== params.resourceVersion;
         if (!expired && !versionMismatch) {
+          // Promote entry to most-recently-used in LRU order
+          this.cache.delete(cacheKey);
+          this.cache.set(cacheKey, cached);
           this.stats.cacheHits++;
           return cached.response;
         }
@@ -291,7 +336,7 @@ export class ToolExecutionOptimizerService {
     }
 
     if (params.idempotencyKey) {
-      this.ledger.set(params.idempotencyKey, {
+      this.setLedgerBounded(params.idempotencyKey, {
         idempotencyKey: params.idempotencyKey,
         status: "pending",
         updatedAt: Date.now(),
@@ -311,21 +356,24 @@ export class ToolExecutionOptimizerService {
           }
         }
 
-        // Only cache safe, successful responses
+        // Only cache safe, successful responses (bounded LRU + expired sweep)
         if (policy !== "NONE" && res.success) {
+          const now = Date.now();
+          this.pruneExpiredCache(now);
+          this.cache.delete(cacheKey);
           this.cache.set(cacheKey, {
             key: cacheKey,
             toolName: params.toolName,
             policy,
             response: res,
             resourceVersion: params.resourceVersion,
-            expiresAt: policy === "TTL" ? Date.now() + DEFAULT_TTL_MS : null,
-            createdAt: Date.now(),
+            expiresAt: policy === "TTL" ? now + DEFAULT_TTL_MS : null,
+            createdAt: now,
           });
         }
 
         if (params.idempotencyKey) {
-          this.ledger.set(params.idempotencyKey, {
+          this.setLedgerBounded(params.idempotencyKey, {
             idempotencyKey: params.idempotencyKey,
             status: res.success ? "completed" : "failed",
             response: res.success ? res : undefined,
@@ -336,9 +384,15 @@ export class ToolExecutionOptimizerService {
         return res;
       } finally {
         this.inFlight.delete(cacheKey);
+        if (params.idempotencyKey) {
+          this.inFlightIdempotent.delete(params.idempotencyKey);
+        }
       }
     })();
 
+    if (params.idempotencyKey && !params.forceRefresh) {
+      this.inFlightIdempotent.set(params.idempotencyKey, execPromise);
+    }
     if (policy !== "NONE" && !params.forceRefresh) {
       this.inFlight.set(cacheKey, execPromise);
     }

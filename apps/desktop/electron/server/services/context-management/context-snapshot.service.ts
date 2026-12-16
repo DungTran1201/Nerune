@@ -76,16 +76,25 @@ function parseSnapshotRow(row: SnapshotRow): ContextSnapshotRecord | null {
  * Persists versioned conversation context snapshots in SQLite, detects stale
  * snapshots, performs incremental updates, and recovers from corrupted entries.
  */
+const MAX_SNAPSHOTS_PER_CONVERSATION = 10;
+
 export class ContextSnapshotService {
+  private tableExistsCached = false;
+
   constructor(private readonly db: DatabaseSync) {}
 
   private hasTable(): boolean {
+    if (this.tableExistsCached) return true;
     const row = this.db
       .prepare(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'conversation_context_snapshots'",
       )
       .get();
-    return Boolean(row);
+    if (row) {
+      this.tableExistsCached = true;
+      return true;
+    }
+    return false;
   }
 
   public getLatestValidSnapshot(
@@ -201,6 +210,18 @@ export class ContextSnapshotService {
         tokenCount,
         now,
         now,
+      );
+
+    // Prune older snapshots beyond bounded retention window to prevent unbounded SQLite growth
+    this.db
+      .prepare(
+        `DELETE FROM conversation_context_snapshots
+         WHERE user_id = ? AND conversation_id = ? AND version <= ?`,
+      )
+      .run(
+        userId,
+        conversationId,
+        nextVersion - MAX_SNAPSHOTS_PER_CONVERSATION,
       );
 
     return {

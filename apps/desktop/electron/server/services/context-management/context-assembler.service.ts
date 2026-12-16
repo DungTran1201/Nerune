@@ -106,7 +106,12 @@ export class ContextAssemblerService {
     const toolsTokens =
       input.tools.length > 0
         ? estimateContextTokens(
-            input.tools.map((t) => `${t.name}:${t.description}`).join("\n"),
+            input.tools
+              .map(
+                (t) =>
+                  `${t.name}:${t.description}:${JSON.stringify(t.parameters || {})}`,
+              )
+              .join("\n"),
           )
         : 0;
     const systemPromptTokens = Math.max(

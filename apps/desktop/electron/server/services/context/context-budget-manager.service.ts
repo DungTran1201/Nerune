@@ -113,14 +113,16 @@ export class ContextBudgetManagerService {
     const userMsgTokens = est(input.userMessage);
     const cb = input.prepared.costBreakdown;
     const mandatoryFixedTokens =
-      cb.corePromptTokens +
-      cb.safetyRulesTokens +
-      cb.agentInstructionsTokens +
-      cb.domainInstructionsTokens +
-      cb.skillsTokens +
-      cb.toolsTextTokens +
-      cb.toolsSchemaTokens +
-      userMsgTokens;
+      Math.ceil(
+        (cb.corePromptTokens +
+          cb.safetyRulesTokens +
+          cb.agentInstructionsTokens +
+          cb.domainInstructionsTokens +
+          cb.skillsTokens +
+          cb.toolsTextTokens +
+          cb.toolsSchemaTokens) *
+          factor,
+      ) + userMsgTokens;
 
     let history = [...input.history];
     let memories = [...input.memories];

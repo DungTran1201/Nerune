@@ -5,11 +5,14 @@ import type {
   ToolDefinition,
   ToolManifest,
 } from "@vrm/platform-contracts";
-import { estimateTokens } from "@vrm/shared";
 import type { CompanionRepository } from "../../companion-repository.js";
 import type { ToolExecutor } from "../../tool-executor.js";
 import type { AgentSolarisBridgeService } from "../../tool-library/application/agent-solaris-bridge.service.js";
-import { buildToolManifests } from "./tool-manifest.js";
+import {
+  discoverToolCatalogMetadata,
+  hydrateToolItem,
+  type DiscoveredToolCatalog,
+} from "./tool-manifest.js";
 
 export interface DynamicToolLoadResult {
   catalog: ToolCatalogEntry[];
@@ -28,29 +31,24 @@ export interface DynamicToolLoadResult {
  * and supporting supplemental discovery without bypassing ToolExecutor security.
  */
 export class DynamicToolLoaderService {
+  /**
+   * Metadata-first discovery: inspects catalog entries without hydrating JSON
+   * schemas or estimating schema tokens for unselected tools.
+   */
   public discoverCatalog(
     companionRepo: CompanionRepository,
     toolExecutor: ToolExecutor,
     solarisBridge: AgentSolarisBridgeService | undefined,
     userId: string,
     agent: AgentProfile,
-  ): {
-    catalog: ToolCatalogEntry[];
-    allManifests: ToolManifest[];
-    allDefs: ToolDefinition[];
-  } {
-    const { manifests, legacyTools } = buildToolManifests(
+  ): DiscoveredToolCatalog {
+    return discoverToolCatalogMetadata(
       companionRepo,
       toolExecutor,
       solarisBridge,
       userId,
       agent,
     );
-    return {
-      catalog: manifests.map((m) => m.catalog),
-      allManifests: manifests,
-      allDefs: legacyTools,
-    };
   }
 
   public loadSelectedSchemas(
@@ -62,31 +60,24 @@ export class DynamicToolLoaderService {
     plan: ContextPlan,
     skillRequiredTools: string[] = [],
     alreadyLoadedNames: Set<string> = new Set(),
+    preDiscovered?: DiscoveredToolCatalog,
   ): DynamicToolLoadResult {
-    const { catalog, allManifests, allDefs } = this.discoverCatalog(
-      companionRepo,
-      toolExecutor,
-      solarisBridge,
-      userId,
-      agent,
-    );
-
-    const manifestByName = new Map<string, ToolManifest>();
-    const defByName = new Map<string, ToolDefinition>();
-    for (let i = 0; i < allManifests.length; i++) {
-      const m = allManifests[i]!;
-      const d = allDefs[i]!;
-      manifestByName.set(m.catalog.canonicalName.toLowerCase(), m);
-      manifestByName.set(m.catalog.name.toLowerCase(), m);
-      defByName.set(m.catalog.canonicalName.toLowerCase(), d);
-      defByName.set(m.catalog.name.toLowerCase(), d);
-    }
+    const discovered =
+      preDiscovered ||
+      this.discoverCatalog(
+        companionRepo,
+        toolExecutor,
+        solarisBridge,
+        userId,
+        agent,
+      );
+    const { catalog, itemsByKey, orderedItems } = discovered;
 
     const requested =
       plan.toolNames !== undefined
         ? [...plan.toolNames, ...skillRequiredTools]
         : [
-            ...allManifests.map((m) => m.catalog.canonicalName),
+            ...orderedItems.map((item) => item.catalog.canonicalName),
             ...skillRequiredTools,
           ];
 
@@ -105,28 +96,31 @@ export class DynamicToolLoaderService {
     for (const rawName of requested) {
       const key = rawName.trim().toLowerCase();
       if (!key) continue;
-      const manifest = manifestByName.get(key);
-      const def = defByName.get(key);
-      if (!manifest || !def) {
+      const rawItem = itemsByKey.get(key);
+      if (!rawItem) {
         failedLoadCount++;
         missingTools.push(rawName);
         continue;
       }
 
-      const canonical = manifest.catalog.canonicalName;
+      const canonical = rawItem.catalog.canonicalName;
       if (seen.has(canonical)) {
         duplicateLoadCount++;
         continue;
       }
 
-      const schemaTokens =
-        manifest.schema.schemaTokensEst ||
-        estimateTokens(JSON.stringify(manifest.schema));
+      if (loadedTools.length >= maxSchemas) {
+        budgetCappedTools.push(canonical);
+        continue;
+      }
+
+      // True lazy hydration: only materialize JSON schema + token estimate for selected candidate
+      const { manifest, legacyTool } = hydrateToolItem(rawItem);
+      const schemaTokens = manifest.schema.schemaTokensEst;
 
       if (
-        loadedTools.length >= maxSchemas ||
-        (loadedTools.length > 0 &&
-          totalSchemaTokensEst + schemaTokens > maxCapTokens)
+        loadedTools.length > 0 &&
+        totalSchemaTokensEst + schemaTokens > maxCapTokens
       ) {
         budgetCappedTools.push(canonical);
         continue;
@@ -134,7 +128,7 @@ export class DynamicToolLoaderService {
 
       seen.add(canonical);
       loadedManifests.push(manifest);
-      loadedTools.push(def);
+      loadedTools.push(legacyTool);
       totalSchemaTokensEst += schemaTokens;
     }
 

@@ -227,4 +227,50 @@ describe("ACCE P03: Dynamic Skill Loading & Dynamic Tool Schema Loading", () => 
     expect(execRes.success).toBe(false);
     expect(execRes.error?.code).toBe("confirmation_required");
   });
+
+  it("reuses single-pass discovery between routeIntent and prepareContext and keeps stablePrefixHash stable across code/non-code turns", async () => {
+    const agent = repo.getAgentById(userId, agentId)!;
+    let listSkillsCalls = 0;
+    let listToolsCalls = 0;
+    const origListSkills = repo.listSkills.bind(repo);
+    const origListTools = repo.listTools.bind(repo);
+    repo.listSkills = ((uid: string) => {
+      listSkillsCalls++;
+      return origListSkills(uid);
+    }) as typeof repo.listSkills;
+    repo.listTools = ((uid: string) => {
+      listToolsCalls++;
+      return origListTools(uid);
+    }) as typeof repo.listTools;
+
+    try {
+      const plan = await composer.routeIntent(
+        userId,
+        agent,
+        "Explain TypeScript generics",
+      );
+      const preparedCode = composer.prepareContext(
+        userId,
+        agent,
+        "Explain TypeScript generics",
+        { taskPlan: plan },
+      );
+
+      // Discovery executed once during routeIntent and was reused during prepareContext
+      expect(listSkillsCalls).toBe(1);
+      expect(listToolsCalls).toBe(1);
+
+      const casualPlan = await composer.routeIntent(userId, agent, "Hello!");
+      const preparedCasual = composer.prepareContext(userId, agent, "Hello!", {
+        taskPlan: casualPlan,
+      });
+      // Prefix cache hash remains identical even though code turn toggles domain_instructions
+      expect(preparedCode.stabilityZones.stablePrefixHash).toBe(
+        preparedCasual.stabilityZones.stablePrefixHash,
+      );
+    } finally {
+      repo.listSkills = origListSkills;
+      repo.listTools = origListTools;
+    }
+  });
 });

@@ -114,22 +114,25 @@ export function parseSkillSections(content: string): SkillSections {
   };
 }
 
+export interface DiscoveredSkillsBundle {
+  metadataList: SkillMetadata[];
+  rawById: Map<
+    string,
+    { skill: SkillItem; effectiveContent: string; priority: number }
+  >;
+}
+
 /**
  * Manages the 3-stage Skill lifecycle: Available -> Selected -> Loaded,
- * with dependency topological resolution, deduplication, and section budgeting.
+ * with dependency topological resolution, deduplication, loadPolicy enforcement,
+ * and cross-skill section budgeting.
  */
 export class DynamicSkillLoaderService {
   public discoverAvailableSkills(
     companionRepo: CompanionRepository,
     userId: string,
     agent: AgentProfile,
-  ): {
-    metadataList: SkillMetadata[];
-    rawById: Map<
-      string,
-      { skill: SkillItem; effectiveContent: string; priority: number }
-    >;
-  } {
+  ): DiscoveredSkillsBundle {
     const bindings =
       agent.skillBindings && agent.skillBindings.length > 0
         ? agent.skillBindings
@@ -164,8 +167,9 @@ export class DynamicSkillLoaderService {
       const effectiveContent = binding.instructionOverride?.trim()
         ? binding.instructionOverride
         : skill.content;
+      // Fast header-only directive scan (first 16 lines) and lightweight O(1) length-based token estimate
       const directives = parseSkillDirectives(effectiveContent);
-      const tokensEst = estimateTokens(effectiveContent);
+      const tokensEst = Math.max(1, Math.ceil(effectiveContent.length / 4));
 
       metadataList.push({
         id: skill.id,
@@ -198,22 +202,26 @@ export class DynamicSkillLoaderService {
     userId: string,
     agent: AgentProfile,
     plan: ContextPlan,
+    preDiscovered?: DiscoveredSkillsBundle,
   ): DynamicSkillLoadResult {
-    const { metadataList, rawById } = this.discoverAvailableSkills(
-      companionRepo,
-      userId,
-      agent,
-    );
+    const { metadataList, rawById } =
+      preDiscovered ||
+      this.discoverAvailableSkills(companionRepo, userId, agent);
 
     const metaById = new Map(metadataList.map((m) => [m.id, m]));
     const metaByName = new Map(
       metadataList.map((m) => [m.name.toLowerCase(), m]),
     );
 
+    // Honor loadPolicy: "always" skills are included alongside requested keys unless budget excludes them
+    const alwaysIds = metadataList
+      .filter((m) => m.loadPolicy === "always")
+      .map((m) => m.id);
+
     // If plan.skillIds is undefined, preserve legacy behavior (load all available)
     const requestedKeys =
       plan.skillIds !== undefined
-        ? plan.skillIds
+        ? [...alwaysIds, ...plan.skillIds]
         : metadataList.map((m) => m.id);
 
     const orderedIds: string[] = [];
@@ -279,10 +287,15 @@ export class DynamicSkillLoaderService {
         "references",
       ];
 
+      const effectiveDesiredSections: SkillSectionKind[] =
+        meta.loadPolicy === "core_only" && !plan.includeSkillSections
+          ? ["core_instructions"]
+          : desiredSections;
+
       for (const secKind of priorityOrder) {
         if (
           secKind !== "core_instructions" &&
-          !desiredSections.includes(secKind)
+          !effectiveDesiredSections.includes(secKind)
         ) {
           continue;
         }
@@ -300,7 +313,7 @@ export class DynamicSkillLoaderService {
 
         const secTokens = estimateTokens(text);
         if (
-          loadedSections.length > 0 &&
+          (loadedSkills.length > 0 || loadedSections.length > 0) &&
           totalTokensEst + secTokens > maxCapTokens
         ) {
           continue;
@@ -308,6 +321,10 @@ export class DynamicSkillLoaderService {
         assembledParts.push(text);
         loadedSections.push(secKind);
         totalTokensEst += secTokens;
+      }
+
+      if (loadedSections.length === 0) {
+        continue;
       }
 
       const finalContent = assembledParts.join("\n\n");

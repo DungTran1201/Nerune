@@ -34,8 +34,14 @@ import {
   IntentRouterService,
   type LlmIntentClassifier,
 } from "./context/intent-router.service.js";
-import { DynamicSkillLoaderService } from "./context/dynamic-skill-loader.service.js";
+import {
+  DynamicSkillLoaderService,
+  type DiscoveredSkillsBundle,
+} from "./context/dynamic-skill-loader.service.js";
 import { DynamicToolLoaderService } from "./context/dynamic-tool-loader.service.js";
+import type { DiscoveredToolCatalog } from "./context/tool-manifest.js";
+import { ContextBudgetManagerService } from "./context/context-budget-manager.service.js";
+import { PromptCacheAnalyticsService } from "./context/prompt-cache-analytics.js";
 
 export interface PreparedAgentContext {
   agent: AgentProfile;
@@ -143,6 +149,16 @@ export class ContextComposerService {
   private readonly intentRouter = new IntentRouterService();
   private readonly skillLoader = new DynamicSkillLoaderService();
   private readonly toolLoader = new DynamicToolLoaderService();
+  public readonly budgetManager = new ContextBudgetManagerService();
+  public readonly cacheAnalytics = new PromptCacheAnalyticsService();
+  private readonly turnDiscoveryCache = new Map<
+    string,
+    {
+      expiresAt: number;
+      skills: DiscoveredSkillsBundle;
+      tools: DiscoveredToolCatalog;
+    }
+  >();
 
   constructor(
     private readonly companionRepo: CompanionRepository,
@@ -212,28 +228,44 @@ export class ContextComposerService {
       llmClassifier?: LlmIntentClassifier;
     },
   ): Promise<TaskPlan> {
-    const skillMetadata = this.skillLoader.discoverAvailableSkills(
+    const skills = this.skillLoader.discoverAvailableSkills(
       this.companionRepo,
       userId,
       agent,
-    ).metadataList;
-
-    const toolCatalog = this.toolLoader.discoverCatalog(
+    );
+    const tools = this.toolLoader.discoverCatalog(
       this.companionRepo,
       this.toolExecutor,
       this.solarisBridge,
       userId,
       agent,
-    ).catalog;
+    );
 
-    return this.intentRouter.route({
+    const plan = await this.intentRouter.route({
       userMessage,
-      skillMetadata,
-      toolCatalog,
+      skillMetadata: skills.metadataList,
+      toolCatalog: tools.catalog,
       hasAttachments: options?.hasAttachments,
       timeoutMs: options?.timeoutMs,
       llmClassifier: options?.llmClassifier,
     });
+
+    // Cache discovered metadata briefly so immediate prepareContext(taskPlan) reuses it in a single pass
+    this.turnDiscoveryCache.set(`${userId}:${agent.id}:${plan.planId}`, {
+      expiresAt: Date.now() + 5000,
+      skills,
+      tools,
+    });
+    if (this.turnDiscoveryCache.size > 64) {
+      const now = Date.now();
+      for (const [k, entry] of this.turnDiscoveryCache.entries()) {
+        if (entry.expiresAt <= now || this.turnDiscoveryCache.size > 64) {
+          this.turnDiscoveryCache.delete(k);
+        }
+      }
+    }
+
+    return plan;
   }
 
   public prepareContext(
@@ -275,11 +307,26 @@ export class ContextComposerService {
       .listRules(userId, agent.id)
       .filter((r) => r.enabled);
 
+    const turnCacheKey = options?.taskPlan
+      ? `${userId}:${agent.id}:${options.taskPlan.planId}`
+      : null;
+    const cachedDiscovery = turnCacheKey
+      ? this.turnDiscoveryCache.get(turnCacheKey)
+      : undefined;
+    if (turnCacheKey && cachedDiscovery) {
+      this.turnDiscoveryCache.delete(turnCacheKey);
+    }
+    const validDiscovery =
+      cachedDiscovery && cachedDiscovery.expiresAt > Date.now()
+        ? cachedDiscovery
+        : undefined;
+
     const skillLoad = this.skillLoader.loadSelectedSkills(
       this.companionRepo,
       userId,
       agent,
       contextPlan,
+      validDiscovery?.skills,
     );
     const skillManifests = skillLoad.manifests;
     const skills = skillLoad.loadedSkills;
@@ -321,14 +368,25 @@ export class ContextComposerService {
 
     const candidateMemories: MemoryItem[] = [];
 
+    const totalCapBudget = contextPlan.maxCapabilityTokens ?? 4096;
+    const toolPlan: ContextPlan = {
+      ...contextPlan,
+      maxCapabilityTokens: Math.max(
+        256,
+        totalCapBudget - skillLoad.totalTokensEst,
+      ),
+    };
+
     const toolLoad = this.toolLoader.loadSelectedSchemas(
       this.companionRepo,
       this.toolExecutor,
       this.solarisBridge,
       userId,
       agent,
-      contextPlan,
+      toolPlan,
       skillLoad.requiredTools,
+      new Set(),
+      validDiscovery?.tools,
     );
     const toolManifests = toolLoad.manifests;
     const tools = toolLoad.loadedTools;
@@ -425,7 +483,7 @@ export class ContextComposerService {
     query: string,
     prepared: PreparedAgentContext,
   ): PreparedAgentContext {
-    const { catalog } = this.toolLoader.discoverCatalog(
+    const discovered = this.toolLoader.discoverCatalog(
       this.companionRepo,
       this.toolExecutor,
       this.solarisBridge,
@@ -435,7 +493,7 @@ export class ContextComposerService {
     const alreadyLoaded = new Set(prepared.tools.map((t) => t.name));
     const newToolNames = this.toolLoader.discoverSupplementalToolNames(
       query,
-      catalog,
+      discovered.catalog,
       alreadyLoaded,
     );
     if (newToolNames.length === 0) {
@@ -455,6 +513,7 @@ export class ContextComposerService {
       deltaPlan,
       [],
       alreadyLoaded,
+      discovered,
     );
     if (deltaLoad.loadedTools.length === 0) {
       return prepared;
@@ -521,7 +580,9 @@ export class ContextComposerService {
 
     for (const layer of activeLayers) {
       if (!layer.enabled || !layer.content) continue;
-      if (layer.kind === "agent_instructions") {
+      // Keep static agent_instructions inside stableParts for provider prefix caching;
+      // place per-message toggled domain_instructions in capabilityParts so stablePrefixHash stays stable.
+      if (layer.kind === "domain_instructions") {
         capabilityParts.push(layer.content);
       } else {
         stableParts.push(layer.content);
