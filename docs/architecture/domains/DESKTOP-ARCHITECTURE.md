@@ -4,7 +4,7 @@ title: "YourCustomWaifu Desktop Architecture"
 domain: architecture
 owner: system-architect
 status: verified
-last_updated: 2026-11-29
+last_updated: 2026-12-16
 ---
 
 # YourCustomWaifu Desktop Architecture
@@ -34,7 +34,7 @@ graph TD
     subgraph "Renderer Process 1: Workspace Window"
         WorkspacePreload[Preload: contextBridge.exposeInMainWorld]
         WorkspaceApp[Vue 3 Application Shell]
-        AppCore[app-core: Pinia / Reactive Store]
+        AppCore[app-core: Vue 3 Reactive Store]
         UIViews[Workspace Views: Chat, Agents, Skills, Rules, Memory, Avatar]
     end
 

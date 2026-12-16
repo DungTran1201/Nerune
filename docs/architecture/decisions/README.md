@@ -4,7 +4,7 @@ title: Architecture Decision Records Index
 domain: architecture
 status: approved
 owner: system-architect
-last_verified: 2026-11-29
+last_verified: 2026-12-16
 ---
 
 # Architecture Decision Records (ADRs)
@@ -32,3 +32,4 @@ last_verified: 2026-11-29
 | `ADR-0019` | [Removal of Model Quota/Token Limits and Introduction of Resource Saver Mode](ADR-0019-model-manager-resource-saver.md) | `Accepted` | Retires `user_model_quotas` / token-limit alerts; introduces deterministic Cloud+Local Resource Saver (`Migration 012`) |
 | `ADR-0020` | [Solaris Standalone Tool Library Domain Separation](ADR-0020-solaris-tool-library-domain-separation.md) | `Accepted` | Decouples `F-013` Solaris Tool Catalog, Config, Grants & Test Runner from legacy `ToolExecutor` (`F-008`) |
 | `ADR-0021` | [Authorized Agent-F13 Solaris Bridge and Memory & Knowledge Toolset](ADR-0021-agent-f13-bridge-and-memory-tools.md) | `Accepted` | Adds `agent_solaris_tool_bindings` (`Migration 016`), server-side `AgentSolarisBridgeService`, and 5 `AutonomousMemoryEngine` tools while preserving `ADR-0020` |
+| `ADR-0022` | [Operational Hardening — Vitest Split, ACCE Lazy Loading, Neural Memory Optimization, and Sidecar Packaging](ADR-0022-operational-hardening-acce-memory-sidecar-packaging.md) | `Accepted` | Vitest 4 `node`/`jsdom` projects, pnpm 12 CI lockfile sync, ACCE single-pass metadata-first lazy loading, Neural Memory Migration `018` indexes & hop-scoped BFS, dynamic sidecar capability matrix, and hardened Windows packaging |

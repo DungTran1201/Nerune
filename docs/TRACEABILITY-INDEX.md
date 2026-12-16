@@ -4,12 +4,12 @@ title: Master ID & Cross-Reference Catalog (Docs, Diagrams, Features & Code)
 domain: discovery
 owner: technical-writer
 status: verified
-last_updated: 2026-11-29
+last_updated: 2026-12-16
 ---
 
 # Master Traceability Catalog (`DOC-TRACE-MASTER`)
 
-Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs**, **Diagram IDs (`D-*`)**, **Source Implementation Paths**, and **Test Suites** for rapid debugging.
+Central lookup index linking **Feature IDs (`F-001`..`F-013`)**, **Document IDs**, **Diagram IDs (`D-*`)**, **Source Implementation Paths**, and **Test Suites** for rapid debugging.
 
 ## 1. End-to-End Debug Matrix (Feature -> Doc -> Diagram -> Code -> Tests)
 
@@ -52,6 +52,8 @@ Central lookup index linking **Feature IDs (`F-001`..`F-011`)**, **Document IDs*
 | `ADR-0018` | ADR-0018: Agent Vision (YOLO Detection, Segmentation, Pose) & Single-Residency ONNX Memory Budget | [`docs/architecture/decisions/ADR-0018-agent-vision-yolo-onnx-memory-budget.md`](architecture/decisions/ADR-0018-agent-vision-yolo-onnx-memory-budget.md) |
 | `ADR-0019` | ADR-0019: Removal of Model Quota/Token Limits and Introduction of Resource Saver Mode | [`docs/architecture/decisions/ADR-0019-model-manager-resource-saver.md`](architecture/decisions/ADR-0019-model-manager-resource-saver.md) |
 | `ADR-0020` | ADR-0020: Solaris Standalone Tool Library Domain Separation | [`docs/architecture/decisions/ADR-0020-solaris-tool-library-domain-separation.md`](architecture/decisions/ADR-0020-solaris-tool-library-domain-separation.md) |
+| `ADR-0021` | ADR-0021: Authorized Agent-F13 Solaris Bridge and Memory & Knowledge Toolset | [`docs/architecture/decisions/ADR-0021-agent-f13-bridge-and-memory-tools.md`](architecture/decisions/ADR-0021-agent-f13-bridge-and-memory-tools.md) |
+| `ADR-0022` | ADR-0022: Operational Hardening — Vitest Split, ACCE Lazy Loading, Neural Memory Optimization, and Sidecar Packaging | [`docs/architecture/decisions/ADR-0022-operational-hardening-acce-memory-sidecar-packaging.md`](architecture/decisions/ADR-0022-operational-hardening-acce-memory-sidecar-packaging.md) |
 | `AI-AGENTS` | Agent Orchestration & Prompt Composition | [`docs/ai/agents/orchestration.md`](ai/agents/orchestration.md) |
 | `AI-CHAT-LIFECYCLE` | Chat, Streaming, Tool Calling & Runtime Lifecycle Sequences | [`docs/ai/runtime/CHAT-STREAMING-TOOL-LIFECYCLE.md`](ai/runtime/CHAT-STREAMING-TOOL-LIFECYCLE.md) |
 | `AI-EVAL` | Offline AI Evaluation & Benchmarks | [`docs/ai/evaluation/offline-evaluation.md`](ai/evaluation/offline-evaluation.md) |

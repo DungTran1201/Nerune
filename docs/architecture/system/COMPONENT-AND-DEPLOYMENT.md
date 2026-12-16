@@ -4,7 +4,7 @@ title: "Component & Deployment Architecture"
 domain: architecture
 owner: system-architect
 status: verified
-last_updated: 2026-11-29
+last_updated: 2026-12-16
 ---
 
 # Component & Deployment Architecture
@@ -53,11 +53,12 @@ flowchart TB
 ## 2. Deployment & Interpreter Resolution
 1. **Desktop Runtime (`pnpm dev`, `pnpm dev:guest`, Electron build)**:
    - Electron Main starts `createManagedServer()`, initializes `safeStorage` master key + `node:sqlite`, and triggers background warmup of `PythonSidecarGateway`.
-   - `python-interpreter.ts` resolves Python `>= 3.11` with `pydantic` & `httpx` in priority order:
-     1. `YCW_PYTHON_BIN` environment variable
-     2. `services/ai-runtime/.venv`
-     3. Windows Launcher `py -3.12` / `py -3.11`
-     4. `python3` / `python`
+   - `python-interpreter.ts` resolves Python `>= 3.11` with isolated environment variables (`PYTHONNOUSERSITE=1`, `PYTHONDONTWRITEBYTECODE=1`, stripped `PYTHONHOME`/`VIRTUAL_ENV`) verifying core imports (`pydantic`, `httpx`, `langchain_core`, `langgraph`) in priority order:
+     1. `YCW_PYTHON_BIN` environment variable (`source: "env"`)
+     2. Packaged standalone runtime (`resources/ai-runtime/python/python.exe`, `source: "bundled"`)
+     3. Development venv (`services/ai-runtime/.venv`, `source: "venv"`)
+     4. Windows Launcher `py -3.12` / `py -3.11` and system `python3` / `python` (`source: "system"`)
+   - Optional capabilities (`vision` / ONNX YOLO, `local_gguf` / `llama-cpp-python`, `local_safetensors` / `torch`+`transformers`, `psutil`) are probed dynamically by `ycw_runtime/runtime/capabilities.py` and surfaced in `--health-check`, `handshake_ack`, and `GET /api/v1/runtime/health` without crashing core startup when optional extras are absent.
    - If no compatible Python `>= 3.11` binary exists on an end-user host, `AutoSelectAIRuntimeGateway` falls back cleanly to `LocalTSRuntimeGateway` (`local-ts-runtime`), accurately reporting the active gateway via `GET /api/v1/runtime/health`.
 2. **Process Teardown**:
    - `app.on("will-quit")` in Electron Main invokes `managed.dispose()` (draining Python via `shutdown` -> `shutdown_ack`, aborting in-flight tasks) and `closeDatabase()`.

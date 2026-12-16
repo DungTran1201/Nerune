@@ -3,22 +3,23 @@ id: OPS-LEGACY-DEV
 title: "Development and Operations Runbook"
 domain: operations
 owner: devops-sre
-status: proposed
-last_updated: 2026-11-29
+status: verified
+last_updated: 2026-12-16
 ---
 
 # Development and Operations Runbook
 
-**Scope**: Local Development, Testing, Building, and Packaging  
-**Platform**: Web (Modern Browsers) + Electron Desktop (Windows, macOS, Linux)  
+**Scope**: Local Development, Testing, Building, and Windows Packaging  
+**Platform**: Electron Desktop (Windows x64 primary; macOS & Linux dev supported)
 
 ---
 
 ## 1. Prerequisites
 
-- **Node.js**: v20.x or v22.x or v24.x LTS (Current environment: `v24.18.0`)
-- **Package Manager**: `pnpm` v10+ or v12+ (`12.14.0`)
-- **Git**: 2.30+ with LFS support
+- **Node.js**: `>= 22.13.0` (unflagged built-in `node:sqlite`; pinned in `.node-version` at `22.14.0`, verified on Node 24 LTS)
+- **Package Manager**: `pnpm` `12.x` (`packageManager: pnpm@12.14.0`)
+- **Python**: `>= 3.11` (3.12 recommended) + `uv` for building the standalone Windows sidecar bundle
+- **Git**: 2.30+
 
 ---
 
@@ -26,42 +27,47 @@ last_updated: 2026-11-29
 
 All commands are executed from the repository root:
 
-```bash
-# 1. Install all dependencies across workspace
-pnpm install
+```powershell
+# 1. Install all dependencies across workspace (locked)
+pnpm install --frozen-lockfile
 
-# 2. Run Web app in local development server (Vite HMR on http://localhost:5173)
-pnpm dev:web
+# 2. Run Electron Desktop app in local development mode
+pnpm dev
 
-# 3. Run Electron Desktop app in local development mode
-pnpm dev:desktop
+# 3. Run Guest Preview mode (Avatar Stage + Settings/Diagnostics without login)
+pnpm dev:guest
 
-# 4. Run TypeScript typecheck across all packages and apps
+# 4. Run formatting & TypeScript typecheck across workspace
+pnpm lint
 pnpm typecheck
 
-# 5. Run linting
-pnpm lint
+# 5. Run repository & agent pack governance validation
+pnpm validate:governance
 
-# 6. Run unit and contract tests (Vitest)
+# 6. Build workspace packages & run all 72 Vitest suites (node + jsdom projects)
 pnpm test
 
-# 7. Build Web app for production
-pnpm build:web
+# 7. Run Python AI Sidecar pytest suite (46 tests)
+py -3.12 -m pytest services/ai-runtime/tests -v
 
-# 8. Build Electron Desktop app for production
-pnpm build:desktop
-
-# 9. Clean all build artifacts
-pnpm clean
+# 8. Build Electron Desktop application for production
+pnpm build
 ```
 
 ---
 
 ## 3. Desktop Packaging (Windows)
 
-Packaging recipes reside in `infra/packaging/windows/`.
-Production executable packaging uses `electron-builder` targeting 64-bit Windows portable and NSIS installers:
+Packaging configuration lives in `apps/desktop/package.json` (`build`), `apps/desktop/scripts/stage-package.mjs`, and `scripts/build-standalone-python.ps1`.
+Production packaging uses `electron-builder` targeting 64-bit Windows NSIS and Portable builds, bundling an isolated standalone Python 3.12 runtime (`resources/ai-runtime/`) with verified capability manifest (`runtime-capabilities.json`):
 
-```bash
-pnpm --filter @vrm/desktop package
+```powershell
+# Refresh standalone Python 3.12 bundle (optional; stage-package.mjs always refreshes ycw_runtime source)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-standalone-python.ps1
+
+# Verify unpacked Windows staging & app.asar packaging
+pnpm package:dir
+
+# Build full Windows NSIS installer + Portable executable
+pnpm package
 ```

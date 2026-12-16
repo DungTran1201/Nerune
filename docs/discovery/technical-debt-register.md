@@ -1,22 +1,24 @@
 ---
 id: DISC-TECH-DEBT
-title: Technical Debt & Risk Register (P01)
+title: Technical Debt & Risk Register
 domain: discovery
 status: verified
 owner: system-architect
-version: 1.0
-last_verified: 2026-11-29
+version: 2.0
+last_verified: 2026-12-16
 ---
 
 # Technical Debt Register
 
-| ID | Priority | Category | Evidence / Location | Impact | Target Phase | Remediation Plan |
+| ID | Priority | Status | Category | Evidence / Location | Impact | Remediation Status / Next Step |
 |---|---|---|---|---|---|---|
-| `TD-001` | **P0** | Security / Docs | Hardcoded `../..` paths in `README.md:190`, `docs/README.md`, `docs/architecture/decisions/README.md`, `docs/security/identity-and-account-management/README.md` | Breaks portability on any developer/CI checkout & fails governance checks | `P02` | Replace 100% of `` links with repo-relative Markdown links & enforce in CI (`P05`). |
-| `TD-002` | **P1** | Diagrams | 20 `.mmd` files under `diagrams/` instead of Markdown diagram specs | IDE Markdown preview compatibility & metadata/catalog drift | `P02` | Convert every `.mmd` to standardized `.md` with YAML frontmatter + fenced `mermaid` blocks + `diagrams/catalog.yaml`, then remove `.mmd` sources. |
-| `TD-003` | **P1** | Docs Fragmentation | 3 separate ADR/planning spots (`docs/03-architecture/ADRs/`, `docs/architecture/decisions/`, `docs/01-planning/`), 3 overlapping audit docs, stale `@vrm/web` references | Confuses AI agents about As-Is vs Target architecture | `P02` | Consolidate into domain docs + `docs/archive/`, update ADRs `0001`/`0002` status, align IDs (`F-*`, `FR-*`, `D-*`). |
-| `TD-004` | **P1** | Agent Governance | Duplicate `.agents/agents/product-analyst copy.md`, stale `PACK-MANIFEST.json` (15/10 vs actual 19/20), flat `.agents/rules/`, missing `workflows/` and RACI | Ambiguous ownership, duplicate instructions, weak handoff gates | `P03` | Remove duplicate, standardize 8 core + specialist roles, organize `rules/`, `skills/`, `workflows/`, RACI, DoR/DoD, update `validate_agent_pack.py`. |
-| `TD-005` | **P2** | Code Size (`main/index.ts`) | `apps/desktop/electron/main/index.ts` is ~2,625 lines combining tray, shortcuts, workspace/menubar/stage lifecycle, bounds, IPC handlers, and server bootstrap | High cognitive load when adding desktop capabilities | `P04` | Extract cohesive main-process modules (`tray-shortcuts.ts`, `ipc-handlers.ts`, `window-registry.ts`, `config-store.ts`) only after verifying all lifecycle tests pass cleanly. |
-| `TD-006` | **P2** | Store Cohesion (`store.ts`) | `apps/desktop/src/stores/store.ts` (~2,100 lines) manages all 18 views' APIs, chat SSE, auth, and stage controls | Hard to navigate; growing state coupling | `P04` | Split domain helpers (`chat-client.ts`, `companion-actions.ts`, `auth-actions.ts`) behind existing `useAppStore()` facade without changing store exports. |
-| `TD-007` | **P2** | Schemas Organization | `schemas/` mixes root JSON files (`app-settings`, `desktop-ipc`, `system-diagnostics` with old `vrmmotiongeneration.local` `$id`), `schemas/ai-runtime/`, and OpenAPI buried in `docs/security/.../openapi.yaml` | Fragmented machine-readable contracts | `P04` | Organize `schemas/{common,desktop,backend,ai-runtime,openapi}/` with updated `$id`s while preserving test references, validated automatically in `P05`. |
-| `TD-008` | **P2** | CI / Automation | `.github/workflows/ci.yml` checks only `lint`, `typecheck`, `test`, `build:desktop`; no doc-link, Mermaid, schema, agent-pack, or Python checks | Documentation and diagram regressions go undetected | `P05` | Author lightweight Node/Python validation scripts and wire multi-job quality gates in `.github/workflows/ci.yml`. |
+| `TD-001` | **P0** | **Resolved** | Security / Docs | Hardcoded `file:///` links across docs (including ACCE P00–P07) | Broke portability & CI governance | Resolved & enforced by `scripts/governance/validate_repo.py` in CI. |
+| `TD-002` | **P1** | **Resolved** | Diagrams | 20 standalone `.mmd` files under `diagrams/` | IDE preview & catalog drift | Converted to Markdown with YAML frontmatter + `diagrams/catalog.yaml`. |
+| `TD-003` | **P1** | **Resolved** | Docs Fragmentation | Legacy doc folders & stale `@vrm/web` links | Confused As-Is vs Target architecture | Consolidated under `docs/`, synchronized Migrations `001`–`018` & ADRs `0001`–`0022`. |
+| `TD-004` | **P1** | **Resolved** | Agent Governance | Duplicate roles & stale `PACK-MANIFEST.json` | Ambiguous ownership | Standardized 16 roles, 7 rule domains, 19 skills, validated by `validate_agent_pack.py`. |
+| `TD-005` | **P2** | **In Progress** | Code Size (`main/index.ts`) | `apps/desktop/electron/main/index.ts` (~2,680 lines) | High cognitive load for Electron main changes | Extracted `gaze-tracker.ts`, `embedded-server.ts`, `health-check.ts`; remaining window factories & IPC handlers can be split behind `main/ipc/*`. |
+| `TD-006` | **P2** | **Open** | Store & View Cohesion | `apps/desktop/src/stores/store.ts` (~5,016 lines), `ChatView.vue` (~2,967 lines), `MemoryView.vue` (~2,437 lines), `ConnectionsView.vue` (~2,345 lines) | Growing UI/store maintenance surface | Incrementally split domain action factories & view subcomponents behind unchanged `useAppStore()` facade. |
+| `TD-007` | **P2** | **Resolved** | Schemas Organization | Categorized `schemas/{common,desktop,backend,ai-runtime,openapi}/` | Contract clarity | Organized & validated automatically in CI governance (`auth-api.yaml` + `memory-observatory-api.yaml`). |
+| `TD-008` | **P2** | **Resolved** | CI / Automation | `.github/workflows/ci.yml` pnpm v9 drift, missing pre-test package build, global `jsdom` Vitest | CI failures & slow 165s test runs | Upgraded CI to `pnpm@12` + `--frozen-lockfile` + `.node-version` + `build:main` before test + Vitest 4 `node`/`jsdom` projects (`ADR-0022`). |
+| `TD-009` | **P2** | **In Progress** | Repository Size (`companion-repository.ts`) | `apps/desktop/electron/server/companion-repository.ts` (~3,270 lines) | Large multi-domain SQLite facade | Extracted `db-tx.ts`, `migrations/migrations-008-018.ts`, `repositories/companion-seeder.ts`; remaining CRUD domains can be extracted under `repositories/`. |
+| `TD-010` | **P3** | **Open** | Windows Code Signing & VC++ Redist | `apps/desktop/package.json` (`build.win`), `scripts/build-standalone-python.ps1` | Unsigned installers trigger SmartScreen; fresh Windows hosts may need VC++ Redist for `llama.dll` | Configure Authenticode signing cert in release CI and document VC++ Redistributable prerequisite for optional local GGUF. |
