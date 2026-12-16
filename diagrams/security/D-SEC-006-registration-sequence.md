@@ -9,65 +9,73 @@ related_docs:
   - docs/security/identity-and-account-management/04-authentication-session-architecture.md
 related_features:
   - F01-ACCOUNT
-last_verified: 2026-11-29
+last_verified: 2026-12-16
 ---
 
 # User Registration Flow (No Email Verification Gate)
 
 ## Purpose
-Immediate registration activation without email verification gates.
+Immediate Electron desktop registration activation without email verification gates, backed by local `node:sqlite` (`vrm.db`), `scryptSync` password hashing, `safeStorage` token sealing, and default companion seeding (`Aiko`).
 
 ## Diagram
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as User (Web or Desktop)
-    participant Client as Client Application
-    participant Gateway as API Gateway / Rate Limiter
-    participant AuthService as Identity & Auth Service
-    participant PasswordEngine as Argon2id Engine
-    participant Database as PostgreSQL Database
-    participant Redis as Redis Session Store
+    actor User as Desktop User
+    participant Renderer as Sandboxed Renderer (Vue 3)
+    participant Preload as Preload Bridge (desktopAPI)
+    participant Main as Electron Main Process
+    participant SafeStore as OS Vault (safeStorage)
+    participant ControlPlane as Control Plane HTTP & RateLimiter
+    participant AuthService as AuthService & scrypt
+    participant DB as SQLite WAL (vrm.db)
 
-    Note over User,Client: Registration Flow: STRICTLY NO EMAIL VERIFICATION GATE
-    User->>Client: Enters email and password (min 15 chars)
-    Client->>Client: Client-side validation (regex, length >= 15)<br/>Displays warning: "Email is self-asserted & unverified"
-    Client->>Gateway: POST /api/v1/auth/register { email, password, displayName }
-    
-    Gateway->>Gateway: Check IP /24 rate limit (Max 5 / hour)
+    Note over User,Renderer: Registration Flow: STRICTLY NO EMAIL VERIFICATION GATE
+    User->>Renderer: Enter email, password (15-128 chars), displayName
+    Renderer->>Preload: window.desktopAPI.auth.register(credentials)
+    Preload->>Main: ipcRenderer.invoke("app:auth-register", credentials)
+
+    Main->>Main: validateIpcSender() & validate email/password bounds
+    Main->>ControlPlane: POST http://127.0.0.1:port/api/v1/auth/desktop-register
+
+    ControlPlane->>ControlPlane: Check IP subnet rate limit (Max 10 / hour)
     alt Rate Limit Exceeded
-        Gateway-->>Client: HTTP 429 Too Many Requests (Retry-After)
-        Client-->>User: Display rate limit alert
+        ControlPlane-->>Main: HTTP 429 Too Many Requests (Retry-After)
+        Main-->>Preload: Error response
+        Preload-->>Renderer: Error response
+        Renderer-->>User: Display rate limit alert
     else Allowed
-        Gateway->>AuthService: Forward registration payload
-        AuthService->>Database: Query existing user by normalized email
+        ControlPlane->>AuthService: desktopRegister(email, password, displayName, deviceName)
+        AuthService->>DB: SELECT id FROM users WHERE email = ?
         alt Email Already Registered
-            AuthService->>PasswordEngine: Dummy Argon2id hash (Normalize timing)
-            AuthService-->>Gateway: HTTP 409 Conflict (Generic error format)
-            Gateway-->>Client: HTTP 409 Conflict ("Registration failed")
-            Client-->>User: Display generic error message
+            AuthService->>AuthService: Dummy scryptSync() hash (equalize timing)
+            AuthService-->>ControlPlane: Error email_already_registered
+            ControlPlane-->>Main: HTTP 409 Conflict
+            Main-->>Preload: Error response
+            Preload-->>Renderer: Error response
+            Renderer-->>User: Display generic registration error
         else Email Available
-            AuthService->>PasswordEngine: Hash password (Argon2id: m=64MB, t=3, p=4)
-            PasswordEngine-->>AuthService: Return password_hash
-            AuthService->>Database: INSERT into users (email, password_hash, status='active')
-            AuthService->>Database: INSERT into user_profiles (display_name, locale, timezone)
-            
+            AuthService->>AuthService: scryptSync(password, 16B salt, N=16384, r=8, p=1)
+            AuthService->>DB: BEGIN TX -> INSERT users (status='active') & user_profiles -> COMMIT
             Note over AuthService: CRITICAL: ZERO verification email or token generated
-            
-            AuthService->>AuthService: Generate 128-bit CSPRNG session token
-            AuthService->>Database: INSERT into sessions (user_id, token_hash, client_type)
-            AuthService->>Redis: Cache session token (TTL: 24h/7d)
-            
-            AuthService-->>Gateway: HTTP 201 Created (User Profile + Session Cookie / Tokens)
-            Gateway-->>Client: HTTP 201 Created
-            Client-->>User: Account active immediately; redirect to Dashboard
+            AuthService->>DB: CompanionRepository.seedDefaultCompanionData(userId) (Aiko)
+            AuthService->>AuthService: Generate 256-bit CSPRNG token & HMAC-SHA256 CSRF token
+            AuthService->>DB: INSERT sessions (SHA-256 token_hash, client_type='desktop')
+            AuthService-->>ControlPlane: Return { accessToken, refreshToken, csrfToken, user }
+            ControlPlane-->>Main: HTTP 201 Created (X-CSRF-Token)
+            Main->>SafeStore: safeStorage.encryptString(refreshToken)
+            SafeStore-->>Main: Encrypted buffer (DPAPI / Keychain)
+            Main->>Main: Persist userData/session.enc
+            Main-->>Preload: Return { user, sessionToken, csrfToken }
+            Preload-->>Renderer: Return authenticated session
+            Renderer->>Renderer: Update useAppStore() & navigate to Workspace
         end
     end
 ```
 
 ## Components
-- Migrated from legacy `security/identity-and-account-management/registration-sequence.mmd` as `verified` specification.
+- Reflects the implemented Electron Desktop registration flow in [`auth-service.ts`](../../apps/desktop/electron/server/auth-service.ts), [`auth.routes.ts`](../../apps/desktop/electron/server/routes/auth.routes.ts), and [`main/index.ts`](../../apps/desktop/electron/main/index.ts).
 
 ## Traceability & Cross-References
 
