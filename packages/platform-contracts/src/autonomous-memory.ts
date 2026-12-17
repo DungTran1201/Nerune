@@ -79,7 +79,7 @@ export type LearningEventActorKind =
 export type WorkingMemoryScopeKind = "session" | "task_24h";
 
 export type MemoryGraphPartitionMode =
-  "topic" | "type" | "content" | "trust" | "visibility" | "agent";
+  "tree" | "topic" | "type" | "content" | "trust" | "visibility" | "agent";
 
 export type MemoryGraphLabelDensity = "focused" | "balanced" | "all";
 
@@ -120,6 +120,11 @@ export interface MemoryTopicDTO {
   label: string;
   domainKind: TopicDomainKind;
   needsConsolidation: boolean;
+  parentTopicId?: string | null;
+  treePath?: string;
+  treeDepth?: number;
+  activeClaimCount?: number;
+  summaryText?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -371,6 +376,17 @@ export interface ScoredClaimDTO {
   scoreBreakdown: ClaimScoreBreakdownDTO;
 }
 
+export interface RoutedTreeBranchDTO {
+  topicId: string;
+  canonicalKey: string;
+  label: string;
+  treePath: string;
+  treeDepth: number;
+  score: number;
+  activeClaimCount: number;
+  summaryText?: string;
+}
+
 export interface AutonomousMemoryCapsuleDTO {
   compiledText: string;
   selectedClaimIds: string[];
@@ -379,6 +395,8 @@ export interface AutonomousMemoryCapsuleDTO {
   synapses: MemorySynapseDTO[];
   synapseSummaries: string[];
   conflictWarnings: string[];
+  routedBranches?: RoutedTreeBranchDTO[];
+  candidatesEvaluated?: number;
   tokenEstimate: number;
   charCount: number;
   degradedModes: string[];

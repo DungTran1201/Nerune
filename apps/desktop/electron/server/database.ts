@@ -30,6 +30,7 @@ import {
   runMigration016,
   runMigration017,
   runMigration018,
+  runMigration019,
 } from "./migrations/migrations-008-018.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -730,5 +731,10 @@ export function initSchema(
   // Migration 018: Operational Performance Indexes for Neural Memory & Context Management
   if (!appliedVersions.has(18)) {
     runMigration018(db);
+  }
+
+  // Migration 019: Hierarchical Memory Tree (materialized tree_path, centroids, summaries & auto-split metadata)
+  if (!appliedVersions.has(19)) {
+    runMigration019(db);
   }
 }

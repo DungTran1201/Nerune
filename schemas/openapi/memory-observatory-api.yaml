@@ -575,6 +575,16 @@ components:
           type: string
         domainKind:
           type: string
+        parentTopicId:
+          type: [string, "null"]
+        treePath:
+          type: string
+        treeDepth:
+          type: integer
+        activeClaimCount:
+          type: integer
+        summaryText:
+          type: string
     ClaimSummary:
       type: object
       required: [id, topicId, statement, provenanceSource, trustState, lifecycleState, visibilityScope, privacyClassification, confidence]

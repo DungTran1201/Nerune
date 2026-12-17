@@ -162,6 +162,12 @@ const PARTITION_OPTIONS: Array<{
   icon: string;
 }> = [
   {
+    mode: "tree",
+    label: "Memory Tree",
+    desc: "Hierarchical L1/L2 routing branches",
+    icon: "layers",
+  },
+  {
     mode: "topic",
     label: "Topic (Default)",
     desc: "Group by inferred memory topics",

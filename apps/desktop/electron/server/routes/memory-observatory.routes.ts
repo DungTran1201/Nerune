@@ -49,6 +49,7 @@ const VALID_LIFECYCLE = new Set<ClaimLifecycleState>([
   "purged",
 ]);
 const VALID_PARTITION_MODES = new Set<MemoryGraphPartitionMode>([
+  "tree",
   "topic",
   "type",
   "content",
@@ -333,7 +334,7 @@ export async function handleMemoryObservatoryRoutes(
           sendError(
             400,
             "validation_error",
-            "graphPreferences.partitionBy must be topic, type, content, trust, visibility, or agent",
+            "graphPreferences.partitionBy must be tree, topic, type, content, trust, visibility, or agent",
             rateHeaders,
           );
           return true;

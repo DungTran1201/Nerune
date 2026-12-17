@@ -10,6 +10,7 @@ import {
   computeDeterministicEmbedding,
   cosineSimilarity,
 } from "../indexers.js";
+import { TOPIC_SPLIT_THRESHOLD } from "../tree-hierarchy.js";
 import type { ClaimSynapseRepository } from "../repos/claim-synapse.repo.js";
 import type { EvidenceVersionRepository } from "../repos/evidence-version.repo.js";
 import type { LearningJobRepository } from "../repos/learning-job.repo.js";
@@ -39,6 +40,8 @@ export interface IntegrationResult {
  * contradiction/supersession/retraction, and background graph consolidation.
  */
 export class MemoryIntegrationService {
+  private onTopicTreeChanged: ((userId: string) => void) | null = null;
+
   constructor(
     private readonly db: DatabaseSync,
     private readonly topicClaimRepo: TopicClaimRepository,
@@ -48,6 +51,12 @@ export class MemoryIntegrationService {
     private readonly validator: ChangeSetValidator,
     private readonly indexWorker: LocalIndexWorker,
   ) {}
+
+  public setTopicTreeChangeListener(
+    fn: ((userId: string) => void) | null,
+  ): void {
+    this.onTopicTreeChanged = fn;
+  }
 
   private findNearDuplicateInTopic(
     userId: string,
@@ -120,7 +129,12 @@ export class MemoryIntegrationService {
     });
 
     const firstIdem = `${plan.idempotencyKey}#0`;
-    const priorEv = this.evVerRepo.findByIdempotencyKey(userId, firstIdem);
+    const priorEv =
+      this.evVerRepo.findByIdempotencyKey(userId, firstIdem) ??
+      this.evVerRepo.findByIdempotencyKey(
+        userId,
+        `${plan.idempotencyKey}:commit#0`,
+      );
     if (priorEv) {
       const existing = this.topicClaimRepo.getClaimById(
         userId,
@@ -151,6 +165,7 @@ export class MemoryIntegrationService {
     let retractedCount = 0;
 
     const now = new Date().toISOString();
+    const touchedRefreshTopics = new Set<string>();
 
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -246,6 +261,7 @@ export class MemoryIntegrationService {
             });
 
             retractedCount += 1;
+            touchedRefreshTopics.add(target.topicId);
             const reloaded = this.topicClaimRepo.getClaimById(
               userId,
               target.id,
@@ -331,38 +347,59 @@ export class MemoryIntegrationService {
 
         remainingOps.push(item);
       }
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
 
-    // 3. Commit genuinely new / expanding / superseding / contesting claims via ChangeSetValidator
-    if (remainingOps.length > 0) {
-      const committed = this.validator.commitPlan(
-        {
-          ...plan,
-          acceptedOps: remainingOps,
-        },
-        {
-          conversationId: context.conversationId,
-          messageId: context.messageId,
-          agentId: context.agentId,
-          jobId: context.jobId,
-          documentId: context.documentId,
-          chunkId: context.chunkId,
-          sourceLocator: context.sourceLocator,
-          sourceKind: context.sourceKind,
-        },
-      );
+      // 3. Commit genuinely new / expanding / superseding / contesting claims inside the SAME atomic transaction
+      if (remainingOps.length > 0) {
+        const committed = this.validator.commitPlan(
+          {
+            ...plan,
+            idempotencyKey: `${plan.idempotencyKey}:commit`,
+            acceptedOps: remainingOps,
+          },
+          {
+            conversationId: context.conversationId,
+            messageId: context.messageId,
+            agentId: context.agentId,
+            jobId: context.jobId,
+            documentId: context.documentId,
+            chunkId: context.chunkId,
+            sourceLocator: context.sourceLocator,
+            sourceKind: context.sourceKind,
+            manageTransaction: false,
+          },
+        );
 
-      affectedClaims.push(...committed.claims);
-      createdSynapses.push(...committed.synapses);
+        affectedClaims.push(...committed.claims);
+        createdSynapses.push(...committed.synapses);
 
-      // Post-commit slot resolution & topic expansion links
-      this.db.exec("BEGIN IMMEDIATE");
-      try {
+        // Post-commit slot resolution, topic expansion links & O(d) hierarchical tree centroid/count updates
+        const topicAdditions = new Map<
+          string,
+          { label: string; statements: string[]; vectors: number[][] }
+        >();
+        const topicLabelMap = new Map<string, string>();
         for (const newClaim of committed.claims) {
+          let tLabel = topicLabelMap.get(newClaim.topicId);
+          if (tLabel === undefined) {
+            tLabel =
+              this.topicClaimRepo.getTopicById(userId, newClaim.topicId)
+                ?.label || "Memory";
+            topicLabelMap.set(newClaim.topicId, tLabel);
+          }
+          let addBucket = topicAdditions.get(newClaim.topicId);
+          if (!addBucket) {
+            addBucket = { label: tLabel, statements: [], vectors: [] };
+            topicAdditions.set(newClaim.topicId, addBucket);
+          }
+          addBucket.statements.push(newClaim.statement);
+          addBucket.vectors.push(
+            computeDeterministicEmbedding(
+              [tLabel, newClaim.statement, newClaim.subjectSlot || ""]
+                .filter(Boolean)
+                .join(" "),
+            ),
+          );
+
           // Link complementary claims under the same Topic (`refines` / `temporal_next`)
           const topicPeers = this.topicClaimRepo
             .listClaims(userId, {
@@ -435,6 +472,7 @@ export class MemoryIntegrationService {
                   }),
                 );
                 supersededCount += 1;
+                touchedRefreshTopics.add(prior.topicId);
               } else {
                 // Non-user_direct conflict: keep both & mark contested
                 this.db
@@ -493,12 +531,29 @@ export class MemoryIntegrationService {
             });
           }
         }
-        this.db.exec("COMMIT");
-      } catch (err) {
-        this.db.exec("ROLLBACK");
-        throw err;
+        // Apply batch-coalesced O(d) incremental updates for topics without supersessions,
+        // and full authoritative refresh for any topic where a prior claim was superseded
+        for (const tid of touchedRefreshTopics) {
+          topicAdditions.delete(tid);
+        }
+        if (topicAdditions.size > 0) {
+          this.topicClaimRepo.applyIncrementalTopicAdditions(
+            userId,
+            topicAdditions,
+          );
+        }
       }
+
+      for (const tid of touchedRefreshTopics) {
+        this.topicClaimRepo.refreshTopicTreeStats(userId, tid);
+      }
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
     }
+
+    this.onTopicTreeChanged?.(userId);
 
     // Drain local index outbox asynchronously/immediately after TX commit
     this.indexWorker.processPendingOutbox(userId, 100);
@@ -525,12 +580,20 @@ export class MemoryIntegrationService {
   public consolidateUserGraph(userId: string): {
     consolidatedTopics: number;
     linkedSynapses: number;
+    splitBranches?: number;
   } {
+    const splitRes = this.topicClaimRepo.consolidateOvergrownTopics(userId, 6);
     const topics = this.topicClaimRepo.listTopics(userId, 1000);
-    const legacyTopics = topics.filter((t) => t.needsConsolidation);
-    let consolidatedTopics = 0;
+    const legacyTopics = topics.filter(
+      (t) =>
+        t.needsConsolidation &&
+        (t.canonicalKey.startsWith("legacy.") ||
+          (t.activeClaimCount ?? 0) <= TOPIC_SPLIT_THRESHOLD),
+    );
+    let consolidatedTopics = splitRes.splitTopics;
     let linkedSynapses = 0;
     const now = new Date().toISOString();
+    const touchedTopics = new Set<string>();
 
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -558,6 +621,8 @@ export class MemoryIntegrationService {
                   "UPDATE memory_claims SET topic_id = ?, updated_at = ? WHERE user_id = ? AND id = ?",
                 )
                 .run(targetTopic.id, now, userId, c.id);
+              touchedTopics.add(targetTopic.id);
+              touchedTopics.add(t.id);
               consolidatedTopics += 1;
             }
           }
@@ -568,6 +633,10 @@ export class MemoryIntegrationService {
             "UPDATE memory_topics SET needs_consolidation = 0, updated_at = ? WHERE user_id = ? AND id = ?",
           )
           .run(now, userId, t.id);
+      }
+
+      for (const tid of touchedTopics) {
+        this.topicClaimRepo.refreshTopicTreeStats(userId, tid);
       }
 
       // Connect isolated active claims sharing identical domain_kind topics if >1 in topic
@@ -654,11 +723,16 @@ export class MemoryIntegrationService {
       throw err;
     }
 
-    if (consolidatedTopics > 0) {
+    if (consolidatedTopics > 0 || splitRes.createdSubBranches > 0) {
+      this.onTopicTreeChanged?.(userId);
       this.indexWorker.reconcile(userId);
     }
 
-    return { consolidatedTopics, linkedSynapses };
+    return {
+      consolidatedTopics,
+      linkedSynapses,
+      splitBranches: splitRes.createdSubBranches,
+    };
   }
 
   /**

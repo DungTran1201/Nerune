@@ -221,6 +221,60 @@ export function buildClientPartitionRegions(
   partitionBy: MemoryGraphPartitionMode,
   agentNames: Record<string, string> = {},
 ): SpatialGraphRegionDTO[] {
+  if (partitionBy === "tree") {
+    const topicMap = new Map(topics.map((t) => [t.id, t]));
+    const buckets = new Map<
+      string,
+      {
+        label: string;
+        domainKind: string;
+        colorHex: string;
+        claimIds: string[];
+      }
+    >();
+    for (const c of claims) {
+      const topic = topicMap.get(c.topicId);
+      const dk = topic?.domainKind || "fact";
+      const rawPath =
+        topic?.treePath && topic.treePath !== "/"
+          ? topic.treePath
+          : `/${dk}/${(topic?.canonicalKey || "general")
+              .split(/[./:]+/)
+              .filter((s) => s && s !== dk)
+              .join("/")}`;
+      const segs = rawPath.split("/").filter(Boolean);
+      const macroSegs = segs.slice(0, Math.min(2, segs.length));
+      const key = `tree:/${macroSegs.join("/")}`;
+      const label = macroSegs
+        .map((s) =>
+          s
+            .split(/[_-]+/)
+            .filter(Boolean)
+            .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+            .join(" "),
+        )
+        .join(" › ");
+      const existing = buckets.get(key);
+      if (existing) {
+        existing.claimIds.push(c.id);
+      } else {
+        buckets.set(key, {
+          label: label || "Memory Branch",
+          domainKind: dk,
+          colorHex: DOMAIN_COLORS[dk] || PARTITION_PALETTE[0]!,
+          claimIds: [c.id],
+        });
+      }
+    }
+    return Array.from(buckets.entries()).map(([key, val]) => ({
+      key,
+      label: val.label,
+      partitionBy: "tree",
+      colorHex: val.colorHex,
+      claimIds: val.claimIds,
+    }));
+  }
+
   if (partitionBy === "content") {
     const clusters: Array<{
       key: string;

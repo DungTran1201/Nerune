@@ -47,7 +47,7 @@ describe("Phase 1: Companion Domain Durable Storage & Migrations", () => {
       )
       .all() as { version: number; name: string }[];
 
-    expect(migrations.length).toBe(18);
+    expect(migrations.length).toBe(19);
     expect(migrations[0]?.version).toBe(1);
     expect(migrations[0]?.name).toBe("001_base_auth");
     expect(migrations[1]?.version).toBe(2);
@@ -204,7 +204,7 @@ describe("Phase 1: Companion Domain Durable Storage & Migrations", () => {
       .prepare("SELECT version FROM schema_migrations ORDER BY version ASC")
       .all() as { version: number }[];
     expect(migrations.map((m) => m.version)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
     ]);
 
     const user = legacyDb

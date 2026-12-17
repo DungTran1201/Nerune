@@ -116,9 +116,14 @@ export class AutonomousMemoryEngine {
       this.topicClaimRepo,
       this.jobRepo,
     );
+    const invalidateUserTree = (userId: string) => {
+      this.retrieval.invalidateTopicCache(userId);
+    };
+    this.governance.setTopicTreeChangeListener(invalidateUserTree);
     this.indexWorker.setIndexChangeListener((claimId) => {
       this.retrieval.invalidateClaim(claimId);
     });
+    this.indexWorker.setTopicTreeChangeListener(invalidateUserTree);
     this.integration = new MemoryIntegrationService(
       db,
       this.topicClaimRepo,
@@ -128,6 +133,7 @@ export class AutonomousMemoryEngine {
       this.validator,
       this.indexWorker,
     );
+    this.integration.setTopicTreeChangeListener(invalidateUserTree);
     this.scheduler = new LearningJobScheduler(
       this.jobRepo,
       this.topicClaimRepo,
@@ -139,6 +145,7 @@ export class AutonomousMemoryEngine {
       undefined,
       this.docRepo,
     );
+    this.scheduler.setTopicTreeChangeListener(invalidateUserTree);
     this.ingestion = new DocumentIngestionService(
       this.docRepo,
       this.jobRepo,

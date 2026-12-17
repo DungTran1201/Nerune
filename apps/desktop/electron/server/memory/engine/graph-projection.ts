@@ -8,6 +8,7 @@ import {
   computeDeterministicEmbedding,
   cosineSimilarity,
 } from "../indexers.js";
+import { deriveTopicTreePath } from "../tree-hierarchy.js";
 
 const DOMAIN_COLORS: Record<string, string> = {
   identity: "#6366f1",
@@ -243,6 +244,122 @@ function clusterClaimsByContent(
 }
 
 /**
+ * O(N) Hierarchical Tree Spatial Projection (`partitionBy === "tree"`):
+ * Aligns 3D Observatory regions 1-to-1 with the Agent's L1/L2 routing branches,
+ * rolling up auto-split L3 sub-branches into their L2 Macro Branch (capped cleanly at <= 28 zones).
+ */
+function buildTreeBranchRegions(
+  topics: MemoryTopicDTO[],
+  claims: MemoryClaimDTO[],
+): SpatialGraphRegionDTO[] {
+  const topicMap = new Map(topics.map((t) => [t.id, t]));
+  const macroBuckets = new Map<
+    string,
+    {
+      label: string;
+      domainKind: string;
+      colorHex: string;
+      claimIds: string[];
+    }
+  >();
+
+  for (const claim of claims) {
+    const topic = topicMap.get(claim.topicId);
+    const domainKind = topic?.domainKind || "fact";
+    const derived = deriveTopicTreePath(
+      domainKind,
+      topic?.canonicalKey || "general",
+    );
+    const rawPath =
+      topic?.treePath && topic.treePath !== "/"
+        ? topic.treePath
+        : derived.treePath;
+    const segs = rawPath.split("/").filter(Boolean);
+    const macroSegs = segs.slice(0, Math.min(2, segs.length));
+    const macroKey = `tree:/${macroSegs.join("/")}`;
+    const macroLabel =
+      macroSegs.length > 0
+        ? macroSegs
+            .map((s) =>
+              s
+                .split(/[_-]+/)
+                .filter(Boolean)
+                .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+                .join(" "),
+            )
+            .join(" › ")
+        : derived.macroLabel;
+
+    const existing = macroBuckets.get(macroKey);
+    if (existing) {
+      existing.claimIds.push(claim.id);
+    } else {
+      macroBuckets.set(macroKey, {
+        label: macroLabel,
+        domainKind,
+        colorHex: DOMAIN_COLORS[domainKind] || PARTITION_PALETTE[0]!,
+        claimIds: [claim.id],
+      });
+    }
+  }
+
+  const entries = Array.from(macroBuckets.entries());
+  const MAX_TREE_ZONES = 28;
+  if (entries.length <= MAX_TREE_ZONES) {
+    return entries.map(([key, val]) => ({
+      key,
+      label: val.label,
+      partitionBy: "tree",
+      colorHex: val.colorHex,
+      claimIds: val.claimIds,
+    }));
+  }
+
+  // Roll up small tail macro-branches into their L1 Domain Pillar so 3D space stays readable
+  entries.sort((a, b) => b[1].claimIds.length - a[1].claimIds.length);
+  const kept = entries.slice(0, 19);
+  const tail = entries.slice(19);
+  const pillarRollup = new Map<
+    string,
+    { label: string; colorHex: string; claimIds: string[] }
+  >();
+
+  for (const [, val] of tail) {
+    const pKey = `tree:/${val.domainKind}`;
+    const pTitle = val.domainKind
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+    const existing = pillarRollup.get(pKey);
+    if (existing) {
+      existing.claimIds.push(...val.claimIds);
+    } else {
+      pillarRollup.set(pKey, {
+        label: `${pTitle} › Other Branches`,
+        colorHex: DOMAIN_COLORS[val.domainKind] || PARTITION_PALETTE[0]!,
+        claimIds: [...val.claimIds],
+      });
+    }
+  }
+
+  return [
+    ...kept.map(([key, val]) => ({
+      key,
+      label: val.label,
+      partitionBy: "tree" as const,
+      colorHex: val.colorHex,
+      claimIds: val.claimIds,
+    })),
+    ...Array.from(pillarRollup.entries()).map(([key, val]) => ({
+      key,
+      label: val.label,
+      partitionBy: "tree" as const,
+      colorHex: val.colorHex,
+      claimIds: val.claimIds,
+    })),
+  ];
+}
+
+/**
  * Computes deterministic spatial partition regions and concise 3D node labels
  * for the Read-Only 3D Memory Observatory.
  */
@@ -258,6 +375,13 @@ export function buildSpatialGraphProjection(
   const shortLabels: Record<string, string> = {};
   for (const c of claims) {
     shortLabels[c.id] = buildConciseClaimLabel(c, 24);
+  }
+
+  if (partitionBy === "tree") {
+    return {
+      regions: buildTreeBranchRegions(topics, claims),
+      shortLabels,
+    };
   }
 
   if (partitionBy === "content") {

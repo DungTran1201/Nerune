@@ -67,6 +67,7 @@ export class LearningJobScheduler {
   >();
   private readonly llmCooldownUntilMs = new Map<string, number>();
   private readonly lastQuotaEventAtMs = new Map<string, number>();
+  private onTopicTreeChanged: ((userId: string) => void) | null = null;
   private docJobPacingMs =
     process.env.VITEST || process.env.NODE_ENV === "test" ? 0 : 350;
 
@@ -116,6 +117,12 @@ export class LearningJobScheduler {
 
   public setLlmConfigResolver(resolver?: EphemeralLlmConfigResolver): void {
     this.llmConfigResolver = resolver;
+  }
+
+  public setTopicTreeChangeListener(
+    fn: ((userId: string) => void) | null,
+  ): void {
+    this.onTopicTreeChanged = fn;
   }
 
   public enqueueTurn(input: EnqueueTurnLearningInput): {
@@ -226,6 +233,7 @@ export class LearningJobScheduler {
     }
 
     let processed = 0;
+    const touchedUsers = new Set<string>();
     const run = async () => {
       for (let i = 0; i < maxJobs; i++) {
         if (this.stopping) break;
@@ -248,6 +256,7 @@ export class LearningJobScheduler {
         } else {
           this.consecutiveChatTurns = 0;
         }
+        touchedUsers.add(job.userId);
         await this.executeJob(job);
         processed += 1;
         if (
@@ -266,6 +275,26 @@ export class LearningJobScheduler {
       this.activeDrainPromise = null;
     });
     await this.activeDrainPromise;
+
+    if (touchedUsers.size > 0 && !this.stopping) {
+      for (const uid of touchedUsers) {
+        try {
+          const split = this.topicClaimRepo.consolidateOvergrownTopics(uid, 2);
+          if (split.splitTopics > 0) {
+            this.jobRepo.recordEvent({
+              userId: uid,
+              eventType: "consolidated",
+              actorKind: "gc_worker",
+              summary: `Auto-split ${split.splitTopics} overgrown tree branch(es) into ${split.createdSubBranches} sub-branches (${split.movedClaims} claims).`,
+            });
+            this.onTopicTreeChanged?.(uid);
+          }
+        } catch {
+          // Best-effort background branch split
+        }
+      }
+    }
+
     if (processed >= maxJobs && !this.stopping && this.timer) {
       setImmediate(() => {
         void this.drainOnce(maxJobs);

@@ -16,6 +16,7 @@
     "typecheck": "pnpm build:packages && tsc -p tsconfig.node.json --noEmit && vue-tsc --noEmit",
     "test": "vitest run",
     "bench:memory": "pnpm build:main && node ./scripts/benchmark-neural-memory.mjs",
+    "bench:memory:compare": "pnpm build:main && node ./scripts/benchmark-tree-vs-flat.mjs",
     "test:smoke": "node ./node_modules/electron/cli.js scripts/electron-smoke.cjs",
     "test:guest": "node ./node_modules/electron/cli.js scripts/guest-smoke.cjs",
     "test:stage": "node ./node_modules/electron/cli.js scripts/visual-verify-stage.cjs",

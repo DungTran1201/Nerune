@@ -14,6 +14,7 @@ export class LocalIndexWorker {
   public reconcileCount = 0;
   private failureInjector: ((claimId: string) => void) | null = null;
   private onClaimIndexChanged: ((claimId: string) => void) | null = null;
+  private onTopicTreeChanged: ((userId: string) => void) | null = null;
 
   constructor(
     private readonly db: DatabaseSync,
@@ -29,6 +30,12 @@ export class LocalIndexWorker {
 
   public setIndexChangeListener(fn: ((claimId: string) => void) | null): void {
     this.onClaimIndexChanged = fn;
+  }
+
+  public setTopicTreeChangeListener(
+    fn: ((userId: string) => void) | null,
+  ): void {
+    this.onTopicTreeChanged = fn;
   }
 
   private getClaimEmbeddingHashMap(userId: string): Map<string, string> {
@@ -171,12 +178,33 @@ export class LocalIndexWorker {
   } {
     let rebuiltIndexes = 0;
     let failedCount = 0;
+
+    // Phase 2 Tree Maintenance: split overgrown branches (>64 active claims) and repair missing centroids
+    const splitRes = this.topicClaimRepo.consolidateOvergrownTopics(
+      targetUserId,
+      6,
+    );
+    const allTopics = this.topicClaimRepo.listTopicsForTreeRouting(
+      targetUserId,
+      2500,
+    );
+    let refreshedTopics = 0;
+    for (const t of allTopics) {
+      if ((t.activeClaimCount ?? 0) === 0 || !t.centroidVec) {
+        this.topicClaimRepo.refreshTopicTreeStats(targetUserId, t.id);
+        refreshedTopics += 1;
+      }
+    }
+    if (splitRes.splitTopics > 0 || refreshedTopics > 0) {
+      this.onTopicTreeChanged?.(targetUserId);
+    }
+
     const embeddingHashes = this.getClaimEmbeddingHashMap(targetUserId);
     const ftsClaimIds =
       this.topicClaimRepo.listIndexedFtsClaimIds(targetUserId);
     const topicLabelCache = new Map<string, string>(
       this.topicClaimRepo
-        .listTopics(targetUserId, 2000)
+        .listTopics(targetUserId, 2500)
         .map((t) => [t.id, t.label]),
     );
 

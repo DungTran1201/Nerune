@@ -10,17 +10,63 @@ import type {
   TrustState,
   VisibilityScope,
 } from "@vrm/platform-contracts";
+import { computeDeterministicEmbedding } from "../indexers.js";
+import {
+  appendIncrementalSummaryKeywords,
+  buildBranchSummaryText,
+  computeBatchCentroid,
+  computeIncrementalCentroid,
+  computeSubBranchSplit,
+  deriveTopicTreePath,
+  MAX_TREE_DEPTH,
+  TOPIC_SPLIT_THRESHOLD,
+} from "../tree-hierarchy.js";
+
+export interface TopicRoutingNode extends MemoryTopicDTO {
+  centroidVec: Float64Array | null;
+}
 
 function mapTopicRow(r: any): MemoryTopicDTO {
+  const domainKind = r.domain_kind as TopicDomainKind;
+  const derived =
+    r.tree_path && r.tree_path !== "/"
+      ? null
+      : deriveTopicTreePath(domainKind, r.canonical_key);
   return {
     id: r.id,
     userId: r.user_id,
     canonicalKey: r.canonical_key,
     label: r.label,
-    domainKind: r.domain_kind as TopicDomainKind,
+    domainKind,
     needsConsolidation: Boolean(r.needs_consolidation),
+    parentTopicId: r.parent_topic_id ?? null,
+    treePath:
+      r.tree_path && r.tree_path !== "/" ? r.tree_path : derived!.treePath,
+    treeDepth:
+      Number(r.tree_depth || 0) > 0 ? Number(r.tree_depth) : derived!.treeDepth,
+    activeClaimCount: Number(r.active_claim_count || 0),
+    summaryText: typeof r.summary_text === "string" ? r.summary_text : "",
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+  };
+}
+
+function mapTopicRoutingRow(r: any): TopicRoutingNode {
+  const base = mapTopicRow(r);
+  let centroidVec: Float64Array | null = null;
+  if (typeof r.centroid_json === "string" && r.centroid_json.length > 2) {
+    try {
+      const parsed = JSON.parse(r.centroid_json);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        centroidVec = Float64Array.from(parsed);
+      }
+    } catch {
+      centroidVec = null;
+    }
+  }
+  return {
+    ...base,
+    centroidVec,
   };
 }
 
@@ -93,16 +139,33 @@ export class TopicClaimRepository {
     label: string;
     domainKind: TopicDomainKind;
     needsConsolidation?: boolean;
+    parentTopicId?: string | null;
+    treePath?: string;
+    treeDepth?: number;
   }): MemoryTopicDTO {
     const existing = this.getTopicByKey(input.userId, input.canonicalKey);
     const now = new Date().toISOString();
+    const derived = deriveTopicTreePath(input.domainKind, input.canonicalKey);
+    const treePath = input.treePath || derived.treePath;
+    const treeDepth = input.treeDepth ?? derived.treeDepth;
+
     if (existing) {
-      if (input.label && input.label !== existing.label) {
+      const nextLabel =
+        input.label && input.label !== existing.label
+          ? input.label
+          : existing.label;
+      const needsTreeBackfill = !existing.treePath || existing.treePath === "/";
+      if (nextLabel !== existing.label || needsTreeBackfill) {
         this.db
           .prepare(
-            "UPDATE memory_topics SET label = ?, updated_at = ? WHERE user_id = ? AND id = ?",
+            `UPDATE memory_topics
+             SET label = ?,
+                 tree_path = CASE WHEN tree_path IS NULL OR tree_path = '/' THEN ? ELSE tree_path END,
+                 tree_depth = CASE WHEN tree_depth IS NULL OR tree_depth <= 0 THEN ? ELSE tree_depth END,
+                 updated_at = ?
+             WHERE user_id = ? AND id = ?`,
           )
-          .run(input.label, now, input.userId, existing.id);
+          .run(nextLabel, treePath, treeDepth, now, input.userId, existing.id);
       }
       return this.getTopicById(input.userId, existing.id)!;
     }
@@ -111,8 +174,10 @@ export class TopicClaimRepository {
     this.db
       .prepare(
         `INSERT INTO memory_topics (
-          id, user_id, canonical_key, label, domain_kind, needs_consolidation, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          id, user_id, canonical_key, label, domain_kind, needs_consolidation,
+          parent_topic_id, tree_path, tree_depth, active_claim_count, summary_text, centroid_json,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', NULL, ?, ?)`,
       )
       .run(
         id,
@@ -121,6 +186,9 @@ export class TopicClaimRepository {
         input.label,
         input.domainKind,
         input.needsConsolidation ? 1 : 0,
+        input.parentTopicId ?? null,
+        treePath,
+        treeDepth,
         now,
         now,
       );
@@ -134,6 +202,372 @@ export class TopicClaimRepository {
       )
       .all(userId, limit) as any[];
     return rows.map(mapTopicRow);
+  }
+
+  public listTopicsForTreeRouting(
+    userId: string,
+    limit: number = 2500,
+  ): TopicRoutingNode[] {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM memory_topics WHERE user_id = ? ORDER BY active_claim_count DESC, updated_at DESC LIMIT ?",
+      )
+      .all(userId, limit) as any[];
+    return rows.map(mapTopicRoutingRow);
+  }
+
+  /**
+   * Fast O(d) batch-coalesced incremental centroid, active count, summary, and split-flag update
+   * executed inside the write transaction when new active claims are added.
+   */
+  public applyIncrementalTopicAdditions(
+    userId: string,
+    additions: Map<
+      string,
+      { label: string; statements: string[]; vectors: number[][] }
+    >,
+  ): void {
+    if (additions.size === 0) return;
+    const now = new Date().toISOString();
+    const readStmt = this.db.prepare(
+      `SELECT id, label, tree_depth, active_claim_count, summary_text, centroid_json, needs_consolidation
+       FROM memory_topics WHERE user_id = ? AND id = ?`,
+    );
+    const updateStmt = this.db.prepare(
+      `UPDATE memory_topics
+       SET active_claim_count = ?,
+           summary_text = ?,
+           centroid_json = ?,
+           needs_consolidation = ?,
+           updated_at = ?
+       WHERE user_id = ? AND id = ?`,
+    );
+
+    for (const [topicId, batch] of additions.entries()) {
+      if (batch.statements.length === 0) continue;
+      const row = readStmt.get(userId, topicId) as
+        | {
+            id: string;
+            label: string;
+            tree_depth: number | null;
+            active_claim_count: number | null;
+            summary_text: string | null;
+            centroid_json: string | null;
+            needs_consolidation: number | null;
+          }
+        | undefined;
+      if (!row) continue;
+
+      let count = Math.max(0, Number(row.active_claim_count || 0));
+      let summary =
+        typeof row.summary_text === "string" ? row.summary_text : "";
+      let centroid: number[] | null = null;
+      if (row.centroid_json && row.centroid_json.length > 2) {
+        try {
+          const parsed = JSON.parse(row.centroid_json);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            centroid = parsed;
+          }
+        } catch {
+          centroid = null;
+        }
+      }
+
+      const topicLabel = row.label || batch.label;
+      for (let i = 0; i < batch.statements.length; i++) {
+        centroid = computeIncrementalCentroid(
+          centroid,
+          count,
+          batch.vectors[i]!,
+        );
+        summary = appendIncrementalSummaryKeywords(
+          summary,
+          topicLabel,
+          batch.statements[i]!,
+        );
+        count += 1;
+      }
+
+      const depth = Math.max(1, Number(row.tree_depth || 1));
+      const needsConsolidation =
+        Boolean(row.needs_consolidation) ||
+        (count > TOPIC_SPLIT_THRESHOLD && depth < MAX_TREE_DEPTH)
+          ? 1
+          : 0;
+
+      updateStmt.run(
+        count,
+        summary,
+        centroid ? JSON.stringify(centroid) : null,
+        needsConsolidation,
+        now,
+        userId,
+        topicId,
+      );
+    }
+  }
+
+  /**
+   * Authoritatively recomputes `active_claim_count`, `summary_text`, and `centroid_json`
+   * strictly from currently active claims in SQLite. Also refreshes ancestor parent topics
+   * so deactivated/forgotten claims leave zero residual tokens or vector drift in the tree.
+   */
+  public refreshTopicTreeStats(userId: string, topicId: string): void {
+    const visited = new Set<string>();
+    let currentId: string | null = topicId;
+    const now = new Date().toISOString();
+
+    while (currentId && !visited.has(currentId)) {
+      visited.add(currentId);
+      const topicRow = this.db
+        .prepare(
+          `SELECT id, label, parent_topic_id, tree_path, tree_depth
+           FROM memory_topics WHERE user_id = ? AND id = ?`,
+        )
+        .get(userId, currentId) as
+        | {
+            id: string;
+            label: string;
+            parent_topic_id: string | null;
+            tree_path: string | null;
+            tree_depth: number | null;
+          }
+        | undefined;
+      if (!topicRow) break;
+
+      const directCountRow = this.db
+        .prepare(
+          `SELECT COUNT(*) AS cnt FROM memory_claims
+           WHERE user_id = ? AND topic_id = ? AND lifecycle_state = 'active'`,
+        )
+        .get(userId, currentId) as { cnt?: number } | undefined;
+      const directCount = Number(directCountRow?.cnt || 0);
+
+      let sampleClaims = this.db
+        .prepare(
+          `SELECT statement, subject_slot FROM memory_claims
+           WHERE user_id = ? AND topic_id = ? AND lifecycle_state = 'active'
+           ORDER BY importance DESC, updated_at DESC LIMIT 200`,
+        )
+        .all(userId, currentId) as Array<{
+        statement: string;
+        subject_slot: string | null;
+      }>;
+
+      // If this is a split parent branch with 0 direct claims, derive aggregate summary/centroid
+      // strictly from remaining active child-branch claims.
+      if (sampleClaims.length === 0 && topicRow.tree_path) {
+        sampleClaims = this.db
+          .prepare(
+            `SELECT c.statement, c.subject_slot
+             FROM memory_claims c
+             JOIN memory_topics t ON t.id = c.topic_id AND t.user_id = c.user_id
+             WHERE c.user_id = ?
+               AND c.lifecycle_state = 'active'
+               AND t.parent_topic_id = ?
+             ORDER BY c.importance DESC, c.updated_at DESC LIMIT 200`,
+          )
+          .all(userId, currentId) as Array<{
+          statement: string;
+          subject_slot: string | null;
+        }>;
+      }
+
+      const summary =
+        sampleClaims.length > 0
+          ? buildBranchSummaryText(
+              topicRow.label,
+              sampleClaims.map((c) => c.statement),
+              10,
+            )
+          : "";
+      const centroid =
+        sampleClaims.length > 0
+          ? computeBatchCentroid(
+              sampleClaims.map((c) =>
+                computeDeterministicEmbedding(
+                  [topicRow.label, c.statement, c.subject_slot || ""]
+                    .filter(Boolean)
+                    .join(" "),
+                ),
+              ),
+            )
+          : null;
+
+      const depth = Math.max(1, Number(topicRow.tree_depth || 1));
+      const needsConsolidation =
+        directCount > TOPIC_SPLIT_THRESHOLD && depth < MAX_TREE_DEPTH ? 1 : 0;
+
+      this.db
+        .prepare(
+          `UPDATE memory_topics
+           SET active_claim_count = ?,
+               summary_text = ?,
+               centroid_json = ?,
+               needs_consolidation = ?,
+               updated_at = ?
+           WHERE user_id = ? AND id = ?`,
+        )
+        .run(
+          directCount,
+          summary,
+          centroid ? JSON.stringify(centroid) : null,
+          needsConsolidation,
+          now,
+          userId,
+          currentId,
+        );
+
+      currentId = topicRow.parent_topic_id ?? null;
+    }
+  }
+
+  /**
+   * Phase 2 Background Auto-Split: partitions overgrown leaf topics (`active_claim_count > 64`)
+   * into 2..4 deterministic semantic sub-branches under `parent_topic_id`.
+   */
+  public consolidateOvergrownTopics(
+    userId: string,
+    maxTopicsToSplit: number = 4,
+  ): {
+    splitTopics: number;
+    createdSubBranches: number;
+    movedClaims: number;
+  } {
+    const candidates = this.db
+      .prepare(
+        `SELECT * FROM memory_topics
+         WHERE user_id = ?
+           AND needs_consolidation = 1
+           AND active_claim_count > ?
+           AND COALESCE(tree_depth, 1) < ?
+         ORDER BY active_claim_count DESC
+         LIMIT ?`,
+      )
+      .all(
+        userId,
+        TOPIC_SPLIT_THRESHOLD,
+        MAX_TREE_DEPTH,
+        maxTopicsToSplit,
+      ) as any[];
+
+    if (candidates.length === 0) {
+      return { splitTopics: 0, createdSubBranches: 0, movedClaims: 0 };
+    }
+
+    let splitTopics = 0;
+    let createdSubBranches = 0;
+    let movedClaims = 0;
+
+    for (const rawTopic of candidates) {
+      const parent = mapTopicRow(rawTopic);
+      const activeClaims = this.listClaims(userId, {
+        topicId: parent.id,
+        lifecycleState: "active",
+        includeUserPrivate: true,
+        limit: 1000,
+      });
+
+      if (activeClaims.length <= TOPIC_SPLIT_THRESHOLD) {
+        this.refreshTopicTreeStats(userId, parent.id);
+        continue;
+      }
+
+      const groups = computeSubBranchSplit(parent.label, activeClaims);
+      if (!groups || groups.length < 2) {
+        this.db
+          .prepare(
+            "UPDATE memory_topics SET needs_consolidation = 0, updated_at = ? WHERE user_id = ? AND id = ?",
+          )
+          .run(new Date().toISOString(), userId, parent.id);
+        continue;
+      }
+
+      const now = new Date().toISOString();
+      const parentDepth = Math.max(1, parent.treeDepth ?? 2);
+      const childDepth = Math.min(MAX_TREE_DEPTH, parentDepth + 1);
+      const parentPath =
+        parent.treePath && parent.treePath !== "/"
+          ? parent.treePath
+          : deriveTopicTreePath(parent.domainKind, parent.canonicalKey)
+              .treePath;
+
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        const moveClaimStmt = this.db.prepare(
+          "UPDATE memory_claims SET topic_id = ? WHERE user_id = ? AND id = ?",
+        );
+
+        for (const grp of groups) {
+          const childKey = `${parent.canonicalKey}.${grp.slug}`;
+          const childPath = `${parentPath}/${grp.slug}`;
+          const childTopic = this.upsertTopic({
+            userId,
+            canonicalKey: childKey,
+            label: grp.labelSuffix,
+            domainKind: parent.domainKind,
+            parentTopicId: parent.id,
+            treePath: childPath,
+            treeDepth: childDepth,
+            needsConsolidation:
+              grp.claims.length > TOPIC_SPLIT_THRESHOLD &&
+              childDepth < MAX_TREE_DEPTH,
+          });
+
+          for (const clm of grp.claims) {
+            moveClaimStmt.run(childTopic.id, userId, clm.id);
+            movedClaims += 1;
+          }
+
+          this.db
+            .prepare(
+              `UPDATE memory_topics
+               SET parent_topic_id = ?,
+                   tree_path = ?,
+                   tree_depth = ?,
+                   active_claim_count = ?,
+                   summary_text = ?,
+                   centroid_json = ?,
+                   needs_consolidation = ?,
+                   updated_at = ?
+               WHERE user_id = ? AND id = ?`,
+            )
+            .run(
+              parent.id,
+              childPath,
+              childDepth,
+              grp.claims.length,
+              grp.summaryText,
+              JSON.stringify(grp.centroid),
+              grp.claims.length > TOPIC_SPLIT_THRESHOLD &&
+                childDepth < MAX_TREE_DEPTH
+                ? 1
+                : 0,
+              now,
+              userId,
+              childTopic.id,
+            );
+
+          createdSubBranches += 1;
+        }
+
+        // Refresh parent structural node (now 0 direct claims, aggregate summary/centroid from children)
+        this.refreshTopicTreeStats(userId, parent.id);
+        this.db
+          .prepare(
+            "UPDATE memory_topics SET needs_consolidation = 0, updated_at = ? WHERE user_id = ? AND id = ?",
+          )
+          .run(now, userId, parent.id);
+
+        this.db.exec("COMMIT");
+        splitTopics += 1;
+      } catch (err) {
+        this.db.exec("ROLLBACK");
+        throw err;
+      }
+    }
+
+    return { splitTopics, createdSubBranches, movedClaims };
   }
 
   public insertClaim(
@@ -281,7 +715,37 @@ export class TopicClaimRepository {
   }
 
   /**
-   * Fetches specific claims by IDs in bounded SQLite IN-clause chunks (used for FTS5-first hydration).
+   * Indexed branch leaf retrieval (`idx_memory_claims_tree_leaf` / `idx_memory_claims_user_topic_state`):
+   * Uses `+lifecycle_state` & `+importance` so SQLite's planner always probes `(user_id, topic_id)`
+   * strictly for the selected Beam branches instead of scanning `idx_memory_claims_user_state_importance` globally.
+   */
+  public listClaimsByTopicIds(
+    userId: string,
+    topicIds: string[],
+    totalLimit: number = 140,
+  ): MemoryClaimDTO[] {
+    if (topicIds.length === 0) return [];
+    const uniqueTopicIds = [...new Set(topicIds)].slice(0, 64);
+    const cap = Math.max(1, Math.min(1000, totalLimit));
+    const placeholders = uniqueTopicIds.map(() => "?").join(",");
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM memory_claims
+         WHERE user_id = ?
+           AND topic_id IN (${placeholders})
+           AND +lifecycle_state = 'active'
+           AND visibility_scope <> 'user_private'
+         ORDER BY +importance DESC, +updated_at DESC
+         LIMIT ?`,
+      )
+      .all(userId, ...uniqueTopicIds, cap) as any[];
+    return rows.map(mapClaimRow);
+  }
+
+  /**
+   * Fetches specific claims by IDs in bounded SQLite IN-clause chunks.
+   * Uses `+user_id = ?` so SQLite always probes `PRIMARY KEY (id)` in O(k log N)
+   * instead of full-scanning the user's `user_id` index when `k >= 6`.
    */
   public getClaimsByIds(userId: string, claimIds: string[]): MemoryClaimDTO[] {
     if (claimIds.length === 0) return [];
@@ -293,7 +757,7 @@ export class TopicClaimRepository {
       const rows = this.db
         .prepare(
           `SELECT * FROM memory_claims
-           WHERE user_id = ? AND id IN (${slice.map(() => "?").join(",")})`,
+           WHERE +user_id = ? AND id IN (${slice.map(() => "?").join(",")})`,
         )
         .all(userId, ...slice) as any[];
       for (const r of rows) out.push(mapClaimRow(r));
@@ -397,16 +861,62 @@ export class TopicClaimRepository {
     }));
   }
 
-  public pruneOrphanTopics(userId: string): number {
-    const info = this.db
+  /**
+   * High-precision posting-list intersection (`AND`) across selective query tokens.
+   * Avoids scanning 100% of rows when common domain words co-occur with specific identifiers.
+   */
+  public searchFtsConjunction(
+    userId: string,
+    tokens: string[],
+    limit: number = 24,
+  ): Array<{ claimId: string; rank: number }> {
+    const cleanTokens = tokens
+      .map((t) => t.replace(/[^\p{L}\p{N}_-]+/gu, "").trim())
+      .filter((t) => t.length >= 2)
+      .slice(0, 6);
+    if (cleanTokens.length === 0) return [];
+
+    const expr = cleanTokens
+      .map((t) => `"${t.replace(/"/g, "")}"`)
+      .join(" AND ");
+    const rows = this.db
       .prepare(
-        `DELETE FROM memory_topics
-         WHERE user_id = ?
-           AND NOT EXISTS (
-             SELECT 1 FROM memory_claims c WHERE c.topic_id = memory_topics.id
-           )`,
+        `SELECT claim_id, bm25(memory_claims_fts) AS rank
+         FROM memory_claims_fts
+         WHERE user_id = ? AND memory_claims_fts MATCH ?
+         ORDER BY rank ASC LIMIT ?`,
       )
-      .run(userId);
-    return Number(info.changes || 0);
+      .all(userId, expr, limit) as Array<{ claim_id: string; rank: number }>;
+
+    return rows.map((r) => ({
+      claimId: r.claim_id,
+      rank: Number(r.rank),
+    }));
+  }
+
+  /**
+   * Prunes orphan topics bottom-up (up to MAX_TREE_DEPTH passes) so empty sub-branches
+   * and childless parent structural nodes are cleanly removed without leaving ghost text.
+   */
+  public pruneOrphanTopics(userId: string): number {
+    let totalRemoved = 0;
+    for (let pass = 0; pass < MAX_TREE_DEPTH; pass++) {
+      const info = this.db
+        .prepare(
+          `DELETE FROM memory_topics
+           WHERE user_id = ?
+             AND NOT EXISTS (
+               SELECT 1 FROM memory_claims c WHERE c.topic_id = memory_topics.id
+             )
+             AND NOT EXISTS (
+               SELECT 1 FROM memory_topics child WHERE child.parent_topic_id = memory_topics.id
+             )`,
+        )
+        .run(userId);
+      const changed = Number(info.changes || 0);
+      totalRemoved += changed;
+      if (changed === 0) break;
+    }
+    return totalRemoved;
   }
 }

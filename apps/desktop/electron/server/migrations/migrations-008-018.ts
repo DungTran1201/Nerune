@@ -1,4 +1,159 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { TopicDomainKind } from "@vrm/platform-contracts";
+import { computeDeterministicEmbedding } from "../memory/indexers.js";
+import {
+  buildBranchSummaryText,
+  computeBatchCentroid,
+  deriveTopicTreePath,
+  MAX_TREE_DEPTH,
+  TOPIC_SPLIT_THRESHOLD,
+} from "../memory/tree-hierarchy.js";
+
+export function runMigration019(db: DatabaseSync): void {
+  const ensureColumn = (table: string, column: string, ddl: string) => {
+    const exists = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .get(table);
+    if (!exists) return;
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{
+      name: string;
+    }>;
+    if (!cols.some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl};`);
+    }
+  };
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    ensureColumn("memory_topics", "parent_topic_id", "parent_topic_id TEXT");
+    ensureColumn(
+      "memory_topics",
+      "tree_path",
+      "tree_path TEXT NOT NULL DEFAULT '/'",
+    );
+    ensureColumn(
+      "memory_topics",
+      "tree_depth",
+      "tree_depth INTEGER NOT NULL DEFAULT 1",
+    );
+    ensureColumn(
+      "memory_topics",
+      "active_claim_count",
+      "active_claim_count INTEGER NOT NULL DEFAULT 0",
+    );
+    ensureColumn(
+      "memory_topics",
+      "summary_text",
+      "summary_text TEXT NOT NULL DEFAULT ''",
+    );
+    ensureColumn("memory_topics", "centroid_json", "centroid_json TEXT");
+
+    const topicsTableExists = db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory_topics'",
+      )
+      .get();
+
+    if (topicsTableExists) {
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_memory_topics_user_tree_path
+          ON memory_topics(user_id, tree_path);
+        CREATE INDEX IF NOT EXISTS idx_memory_topics_user_parent
+          ON memory_topics(user_id, parent_topic_id);
+        CREATE INDEX IF NOT EXISTS idx_memory_topics_user_consolidate
+          ON memory_topics(user_id, needs_consolidation, active_claim_count DESC);
+        CREATE INDEX IF NOT EXISTS idx_memory_claims_tree_leaf
+          ON memory_claims(user_id, topic_id, lifecycle_state, importance DESC, updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_claim_synapses_user_src
+          ON memory_claim_synapses(user_id, source_claim_id);
+        CREATE INDEX IF NOT EXISTS idx_claim_synapses_user_tgt
+          ON memory_claim_synapses(user_id, target_claim_id);
+      `);
+
+      const topics = db
+        .prepare(
+          "SELECT id, user_id, canonical_key, label, domain_kind FROM memory_topics",
+        )
+        .all() as Array<{
+        id: string;
+        user_id: string;
+        canonical_key: string;
+        label: string;
+        domain_kind: TopicDomainKind;
+      }>;
+
+      const claimsStmt = db.prepare(
+        `SELECT statement, subject_slot FROM memory_claims
+         WHERE user_id = ? AND topic_id = ? AND lifecycle_state = 'active'
+         ORDER BY updated_at DESC LIMIT 250`,
+      );
+      const countStmt = db.prepare(
+        `SELECT COUNT(*) AS cnt FROM memory_claims
+         WHERE user_id = ? AND topic_id = ? AND lifecycle_state = 'active'`,
+      );
+      const updateTopicStmt = db.prepare(
+        `UPDATE memory_topics
+         SET tree_path = ?,
+             tree_depth = ?,
+             active_claim_count = ?,
+             summary_text = ?,
+             centroid_json = ?,
+             needs_consolidation = CASE WHEN ? > ? AND ? < ? THEN 1 ELSE needs_consolidation END
+         WHERE id = ?`,
+      );
+
+      for (const t of topics) {
+        const derived = deriveTopicTreePath(t.domain_kind, t.canonical_key);
+        const cntRow = countStmt.get(t.user_id, t.id) as
+          { cnt?: number } | undefined;
+        const activeCount = Number(cntRow?.cnt || 0);
+        const activeClaims =
+          activeCount > 0
+            ? (claimsStmt.all(t.user_id, t.id) as Array<{
+                statement: string;
+                subject_slot: string | null;
+              }>)
+            : [];
+        const statements = activeClaims.map((c) => c.statement);
+        const summary = buildBranchSummaryText(t.label, statements, 10);
+        const centroid =
+          activeClaims.length > 0
+            ? computeBatchCentroid(
+                activeClaims.map((c) =>
+                  computeDeterministicEmbedding(
+                    [t.label, c.statement, c.subject_slot || ""]
+                      .filter(Boolean)
+                      .join(" "),
+                  ),
+                ),
+              )
+            : null;
+
+        updateTopicStmt.run(
+          derived.treePath,
+          derived.treeDepth,
+          activeCount,
+          summary,
+          centroid ? JSON.stringify(centroid) : null,
+          activeCount,
+          TOPIC_SPLIT_THRESHOLD,
+          derived.treeDepth,
+          MAX_TREE_DEPTH,
+          t.id,
+        );
+      }
+    }
+
+    db.prepare(
+      "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+    ).run(19, "019_hierarchical_memory_tree", new Date().toISOString());
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
 
 export function runMigration018(db: DatabaseSync): void {
   const tableExists = (name: string): boolean =>

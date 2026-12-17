@@ -35,6 +35,8 @@ export interface VerifiedMemoryBundle {
 }
 
 export class MemoryGovernanceService {
+  private onTopicTreeChanged: ((userId: string) => void) | null = null;
+
   constructor(
     private readonly db: DatabaseSync,
     private readonly topicClaimRepo: TopicClaimRepository,
@@ -49,6 +51,12 @@ export class MemoryGovernanceService {
       docRepo?: DocumentIngestionRepository;
     } = {},
   ) {}
+
+  public setTopicTreeChangeListener(
+    fn: ((userId: string) => void) | null,
+  ): void {
+    this.onTopicTreeChanged = fn;
+  }
 
   private getClaimOrThrow(userId: string, claimId: string): MemoryClaimDTO {
     const claim = this.topicClaimRepo.getClaimById(userId, claimId);
@@ -132,12 +140,15 @@ export class MemoryGovernanceService {
         createdAt: now,
       });
 
+      this.topicClaimRepo.refreshTopicTreeStats(userId, claim.topicId);
+
       this.db.exec("COMMIT");
     } catch (err) {
       this.db.exec("ROLLBACK");
       throw err;
     }
 
+    this.onTopicTreeChanged?.(userId);
     return this.getClaimOrThrow(userId, claimId);
   }
 
@@ -191,6 +202,7 @@ export class MemoryGovernanceService {
       this.db.exec("ROLLBACK");
       throw err;
     }
+    this.onTopicTreeChanged?.(userId);
     return this.getClaimOrThrow(userId, claimId);
   }
 
@@ -258,6 +270,9 @@ export class MemoryGovernanceService {
       learningEventId: evt.id,
       createdAt: nowIso,
     });
+
+    // Refresh branch summary/centroid/count from remaining active claims so soft-forgotten text leaves tree routing
+    this.topicClaimRepo.refreshTopicTreeStats(userId, claim.topicId);
   }
 
   public restoreSoftForgotten(userId: string, claimId: string): MemoryClaimDTO {
@@ -334,12 +349,15 @@ export class MemoryGovernanceService {
         createdAt: now,
       });
 
+      this.topicClaimRepo.refreshTopicTreeStats(userId, claim.topicId);
+
       this.db.exec("COMMIT");
     } catch (err) {
       this.db.exec("ROLLBACK");
       throw err;
     }
 
+    this.onTopicTreeChanged?.(userId);
     return this.getClaimOrThrow(userId, claimId);
   }
 
@@ -376,6 +394,8 @@ export class MemoryGovernanceService {
       this.db.exec("ROLLBACK");
       throw err;
     }
+
+    this.onTopicTreeChanged?.(userId);
 
     if (!input.skipVacuum && this.shouldVacuumAndTruncateWal()) {
       try {
@@ -589,7 +609,9 @@ export class MemoryGovernanceService {
       .prepare("DELETE FROM memory_claims WHERE user_id = ? AND id = ?")
       .run(userId, claimId);
 
-    // 11. Prune orphan Topic if no remaining claims reference it
+    // 11. Recompute branch + ancestor summary/centroid strictly from remaining active claims (zero forgotten plaintext)
+    // and prune orphan leaf/parent topics bottom-up
+    this.topicClaimRepo.refreshTopicTreeStats(userId, claim.topicId);
     this.topicClaimRepo.pruneOrphanTopics(userId);
 
     // 12. Insert zero-plaintext Claim Tombstone + redacted audit event
@@ -760,6 +782,8 @@ export class MemoryGovernanceService {
       this.db.exec("ROLLBACK");
       throw err;
     }
+
+    this.onTopicTreeChanged?.(userId);
 
     if (input.mode === "hard" && this.shouldVacuumAndTruncateWal()) {
       try {
@@ -1138,6 +1162,9 @@ export class MemoryGovernanceService {
       }
 
       this.topicClaimRepo.pruneOrphanTopics(userId);
+      for (const remappedTopicId of new Set(topicIdRemap.values())) {
+        this.topicClaimRepo.refreshTopicTreeStats(userId, remappedTopicId);
+      }
 
       this.jobRepo.recordEvent({
         userId,
@@ -1170,6 +1197,7 @@ export class MemoryGovernanceService {
       throw err;
     }
 
+    this.onTopicTreeChanged?.(userId);
     return { restoredClaims, tombstonedSkipped };
   }
 }

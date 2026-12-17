@@ -103,11 +103,14 @@ export class ClaimSynapseRepository {
   public listByClaim(userId: string, claimId: string): MemorySynapseDTO[] {
     const rows = this.db
       .prepare(
-        `SELECT * FROM memory_claim_synapses
-         WHERE user_id = ? AND (source_claim_id = ? OR target_claim_id = ?)
+        `SELECT * FROM (
+           SELECT * FROM memory_claim_synapses WHERE user_id = ? AND source_claim_id = ?
+           UNION
+           SELECT * FROM memory_claim_synapses WHERE user_id = ? AND target_claim_id = ?
+         )
          ORDER BY weight DESC`,
       )
-      .all(userId, claimId, claimId) as any[];
+      .all(userId, claimId, userId, claimId) as any[];
     return rows.map(mapSynapseRow);
   }
 
@@ -119,12 +122,14 @@ export class ClaimSynapseRepository {
     const ph = claimIds.map(() => "?").join(",");
     const rows = this.db
       .prepare(
-        `SELECT * FROM memory_claim_synapses
-         WHERE user_id = ?
-           AND (source_claim_id IN (${ph}) OR target_claim_id IN (${ph}))
+        `SELECT * FROM (
+           SELECT * FROM memory_claim_synapses WHERE user_id = ? AND source_claim_id IN (${ph})
+           UNION
+           SELECT * FROM memory_claim_synapses WHERE user_id = ? AND target_claim_id IN (${ph})
+         )
          ORDER BY weight DESC`,
       )
-      .all(userId, ...claimIds, ...claimIds) as any[];
+      .all(userId, ...claimIds, userId, ...claimIds) as any[];
     return rows.map(mapSynapseRow);
   }
 

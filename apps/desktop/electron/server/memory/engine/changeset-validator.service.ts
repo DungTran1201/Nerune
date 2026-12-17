@@ -419,6 +419,7 @@ export class ChangeSetValidator {
       chunkId?: string | null;
       sourceLocator?: string | null;
       sourceKind?: string | null;
+      manageTransaction?: boolean;
     } = {},
   ): CommittedChangeSetResult {
     const existingEvidence = this.evVerRepo.findByIdempotencyKey(
@@ -445,7 +446,10 @@ export class ChangeSetValidator {
     const statementHashToClaimId = new Map<string, string>();
     const now = new Date().toISOString();
 
-    this.db.exec("BEGIN IMMEDIATE");
+    const manageTx = context.manageTransaction !== false;
+    if (manageTx) {
+      this.db.exec("BEGIN IMMEDIATE");
+    }
     try {
       for (let i = 0; i < plan.acceptedOps.length; i++) {
         const item = plan.acceptedOps[i]!;
@@ -565,9 +569,13 @@ export class ChangeSetValidator {
         );
       }
 
-      this.db.exec("COMMIT");
+      if (manageTx) {
+        this.db.exec("COMMIT");
+      }
     } catch (err) {
-      this.db.exec("ROLLBACK");
+      if (manageTx) {
+        this.db.exec("ROLLBACK");
+      }
       throw err;
     }
 
