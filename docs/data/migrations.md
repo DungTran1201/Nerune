@@ -29,5 +29,6 @@ last_verified: 2026-12-16
 - **Version `16` (`016_agent_solaris_tool_bindings`)**: Per-agent F13 Solaris tool authorization table (`agent_solaris_tool_bindings`, [`ADR-0021`](../architecture/decisions/ADR-0021-agent-f13-bridge-and-memory-tools.md)).
 - **Version `17` (`017_context_management`)**: `context_management_configs` and `conversation_context_snapshots`.
 - **Version `18` (`018_memory_and_context_indexes`)**: Strictly additive covering indexes on `memory_claims`, `working_memory_entries`, `memory_learning_jobs`, `memory_claim_index_outbox`, `memory_claim_synapses`, and `conversation_context_snapshots` ([`ADR-0022`](../architecture/decisions/ADR-0022-operational-hardening-acce-memory-sidecar-packaging.md)).
+- **Version `19` (`019_hierarchical_memory_tree`)**: Adds hierarchical tree routing columns (`parent_topic_id`, `tree_path`, `tree_depth`, `active_claim_count`, `summary_text`, `centroid_json`) to `memory_topics` with automatic backfill, tree-leaf covering index `idx_memory_claims_tree_leaf`, and `UNION`-ready directional synapse indexes ([`ADR-0023`](../architecture/decisions/ADR-0023-hierarchical-tree-and-cross-branch-synapse-memory.md)).
 
 All future migrations must be additive and backward-compatible with existing desktop `vrm.db` files.

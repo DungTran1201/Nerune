@@ -120,9 +120,9 @@
     "semantic_hash": "fa5ca20dd2edef17141b1259c63b233d"
   },
   "apps/desktop/electron/server/database.ts": {
-    "mtime": 1797433589.550721,
-    "seen": 1797433820.3161535,
-    "ast_hash": "0ef192b5215f11ccdde29a59ba7fc692",
+    "mtime": 1797436053.0993598,
+    "seen": 1797520759.407575,
+    "ast_hash": "0ae661a68882b48c5673f98d6cb97c78",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/http/http-helpers.ts": {
@@ -150,16 +150,16 @@
     "semantic_hash": "a37166f3d469e6a499939e87e452eb65"
   },
   "apps/desktop/electron/server/memory/engine/autonomous-retrieval.service.ts": {
-    "mtime": 1797433254.769847,
-    "seen": 1797433820.3161535,
-    "ast_hash": "e162f8c4e15bb3c3f82ee57a5f1951db",
+    "mtime": 1797520612.0786624,
+    "seen": 1797520759.407575,
+    "ast_hash": "8c43c7fcabca37dfbe89904692fe187f",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/memory/engine/changeset-validator.service.ts": {
-    "mtime": 1796378458.4120305,
-    "seen": 1796562348.4382873,
-    "ast_hash": "92ecf293b7600824fb7012d6649059c1",
-    "semantic_hash": "92ecf293b7600824fb7012d6649059c1"
+    "mtime": 1797518370.3311138,
+    "seen": 1797520759.407575,
+    "ast_hash": "83bd114c13aba17ad428b6b9b164cb00",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/memory/engine/document-ingestion.service.ts": {
     "mtime": 1796378458.4130309,
@@ -168,21 +168,21 @@
     "semantic_hash": "a1a5dc747dbca5d7461352bf4d96b6b6"
   },
   "apps/desktop/electron/server/memory/engine/graph-projection.ts": {
-    "mtime": 1796389992.0457716,
-    "seen": 1796562348.4382873,
-    "ast_hash": "b215aaaa17d5c9990bf47bbb4f65f9cf",
-    "semantic_hash": "b215aaaa17d5c9990bf47bbb4f65f9cf"
+    "mtime": 1797436578.2377007,
+    "seen": 1797520759.407575,
+    "ast_hash": "13ee5f054871def009ae676fdf3ba0a3",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/memory/engine/index.ts": {
-    "mtime": 1797432969.3305502,
-    "seen": 1797433820.3161535,
-    "ast_hash": "e6e7eb008382c420401fbffdc857b4e8",
+    "mtime": 1797436523.075361,
+    "seen": 1797520759.407575,
+    "ast_hash": "f0f0447fdb38157a8afa9472f66f5524",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/memory/engine/learning-job-scheduler.service.ts": {
-    "mtime": 1797433002.3526838,
-    "seen": 1797433820.3161535,
-    "ast_hash": "47d73be3fa8e1637cc95b07e1e288ec2",
+    "mtime": 1797436522.9794743,
+    "seen": 1797520759.407575,
+    "ast_hash": "b7f18a255b5971566dc7bf009b0ff688",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/memory/engine/local-attention-router.ts": {
@@ -192,22 +192,22 @@
     "semantic_hash": "9c2d2bb93e8b4a231f382af71c90195f"
   },
   "apps/desktop/electron/server/memory/engine/local-index-worker.service.ts": {
-    "mtime": 1797433255.0165355,
-    "seen": 1797433820.3161535,
-    "ast_hash": "10a8d20a12f478f0bdb91a5fcdf2f13f",
+    "mtime": 1797436522.8772373,
+    "seen": 1797520759.407575,
+    "ast_hash": "fdc194899956a6e11239fa34ae74fd67",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/memory/engine/memory-governance.service.ts": {
-    "mtime": 1797433255.06422,
-    "seen": 1797433820.3161535,
-    "ast_hash": "fea310c529ccdaab6bfbd713ee169a08",
+    "mtime": 1797436459.904476,
+    "seen": 1797520759.407575,
+    "ast_hash": "b40f3e4dfc7d8ff3c2d0bb8e406fe0b8",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/memory/engine/memory-integration.service.ts": {
-    "mtime": 1797433184.1009998,
-    "seen": 1797433820.3161535,
-    "ast_hash": "9b9aa4e12f936e76ff4c00a83742003d",
-    "semantic_hash": "9b9aa4e12f936e76ff4c00a83742003d"
+    "mtime": 1797518991.012911,
+    "seen": 1797520759.407575,
+    "ast_hash": "6288cb1709a4a0b091002784493244f0",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/memory/engine/memory-policy.service.ts": {
     "mtime": 1797432900.5799086,
@@ -252,10 +252,10 @@
     "semantic_hash": "38240cb83248ce08ef908adf44dc8dda"
   },
   "apps/desktop/electron/server/memory/repos/claim-synapse.repo.ts": {
-    "mtime": 1796378458.4190295,
-    "seen": 1796562348.4382873,
-    "ast_hash": "b2ecc6f0feae6e7cc52893611ad12925",
-    "semantic_hash": "b2ecc6f0feae6e7cc52893611ad12925"
+    "mtime": 1797518550.4699645,
+    "seen": 1797520759.407575,
+    "ast_hash": "486e57e2605c38d7eb6593b1f70ad71d",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/memory/repos/document-ingestion.repo.ts": {
     "mtime": 1796378458.4200296,
@@ -294,9 +294,9 @@
     "semantic_hash": "7d59ad56a2817552ebe8c8215f61507f"
   },
   "apps/desktop/electron/server/memory/repos/topic-claim.repo.ts": {
-    "mtime": 1797433002.5320435,
-    "seen": 1797433820.3161535,
-    "ast_hash": "0ea42dc4cd2cb439eb7aa976b0c1e5e3",
+    "mtime": 1797519674.817382,
+    "seen": 1797520759.407575,
+    "ast_hash": "050043d0e1f947b2a142a44f19e423c6",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/memory/repos/working-memory.repo.ts": {
@@ -372,10 +372,10 @@
     "semantic_hash": "0ba723954b26c76be86243df044e9ee7"
   },
   "apps/desktop/electron/server/routes/memory-observatory.routes.ts": {
-    "mtime": 1796389675.9321437,
-    "seen": 1796562348.4382873,
-    "ast_hash": "d02e9227110af3e75e947b341084b357",
-    "semantic_hash": "d02e9227110af3e75e947b341084b357"
+    "mtime": 1797436578.4062204,
+    "seen": 1797520759.407575,
+    "ast_hash": "f05e066674cd8a97f5632aafeb3afcf5",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/routes/providers.routes.ts": {
     "mtime": 1797259842.8554666,
@@ -486,9 +486,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/package.json": {
-    "mtime": 1797303655.2657015,
-    "seen": 1797433820.3161535,
-    "ast_hash": "fc167f68fc42998b6a9c5aadd3169253",
+    "mtime": 1797518902.0351722,
+    "seen": 1797520759.407575,
+    "ast_hash": "d60bff2e4fc02b9a8b734e8cce0b16e4",
     "semantic_hash": ""
   },
   "apps/desktop/scripts/benchmark-neural-memory.mjs": {
@@ -786,10 +786,10 @@
     "semantic_hash": "c384bb87a8190d89b5827bf9fd3a3327"
   },
   "apps/desktop/src/workspace/utils/spatial-graph-layout.ts": {
-    "mtime": 1796394521.6929324,
-    "seen": 1796562348.4382873,
-    "ast_hash": "219b5970e6a2bc77a2e519bbe85e6068",
-    "semantic_hash": "219b5970e6a2bc77a2e519bbe85e6068"
+    "mtime": 1797519674.983351,
+    "seen": 1797520759.407575,
+    "ast_hash": "929aff1f2731256cbf4f07ab93a114cf",
+    "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/ActivityView.vue": {
     "mtime": 1795594781.1778774,
@@ -834,10 +834,10 @@
     "semantic_hash": "5ccfa4ca8ca0c67bdf5180420ecb5698"
   },
   "apps/desktop/src/workspace/views/MemoryView.vue": {
-    "mtime": 1796739181.812098,
-    "seen": 1796910068.4669993,
-    "ast_hash": "b72ba2f45b79fb78d683507205d3d580",
-    "semantic_hash": "b72ba2f45b79fb78d683507205d3d580"
+    "mtime": 1797436578.570536,
+    "seen": 1797520759.407575,
+    "ast_hash": "9ad12cdf76d2bca0c74136b816ef2477",
+    "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/ProfileView.vue": {
     "mtime": 1796739378.1727176,
@@ -954,9 +954,9 @@
     "semantic_hash": "ac3bed377e75dbf68ad7169f49f840f9"
   },
   "apps/desktop/tests/autonomous-memory-migration.spec.ts": {
-    "mtime": 1797432969.63452,
-    "seen": 1797433820.3161535,
-    "ast_hash": "527be55255419e0276def7a3c75ca4ae",
+    "mtime": 1797436144.6878052,
+    "seen": 1797520759.407575,
+    "ast_hash": "5f5dc56684995f009f740b6ae069a922",
     "semantic_hash": ""
   },
   "apps/desktop/tests/autonomous-memory-retrieval-cutover.spec.ts": {
@@ -990,9 +990,9 @@
     "semantic_hash": "761ed060f9f01eddb0a67a76dc556f5b"
   },
   "apps/desktop/tests/companion-storage.spec.ts": {
-    "mtime": 1797432969.5100625,
-    "seen": 1797433820.3161535,
-    "ast_hash": "df8e34ef4ec0fca63a0b56a820f56020",
+    "mtime": 1797436144.5599773,
+    "seen": 1797520759.407575,
+    "ast_hash": "98adf0f9c6d1875f2ceb4baf97cf0195",
     "semantic_hash": ""
   },
   "apps/desktop/tests/companion-ui.spec.ts": {
@@ -1074,9 +1074,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/migration-006.spec.ts": {
-    "mtime": 1797432969.7399926,
-    "seen": 1797433820.3161535,
-    "ast_hash": "cb03ea1660cb9f88a76a00595ed268ce",
+    "mtime": 1797436144.8750114,
+    "seen": 1797520759.407575,
+    "ast_hash": "c80ceaffd754348db4374440610c3358",
     "semantic_hash": ""
   },
   "apps/desktop/tests/model-manager.spec.ts": {
@@ -1254,10 +1254,10 @@
     "semantic_hash": ""
   },
   "packages/platform-contracts/src/autonomous-memory.ts": {
-    "mtime": 1796389643.2158968,
-    "seen": 1796562348.439285,
-    "ast_hash": "b79d905a84342f5bc7bd920155ebfa88",
-    "semantic_hash": "b79d905a84342f5bc7bd920155ebfa88"
+    "mtime": 1797519675.0508957,
+    "seen": 1797520759.407575,
+    "ast_hash": "6831f109a582a80abaddfea3ee0199c5",
+    "semantic_hash": ""
   },
   "packages/platform-contracts/src/index.ts": {
     "mtime": 1797433561.7905803,
@@ -1386,10 +1386,10 @@
     "semantic_hash": "4a0a8791cf21347fe1471d4a80c65468"
   },
   "schemas/openapi/memory-observatory-api.yaml": {
-    "mtime": 1796378458.5080304,
-    "seen": 1796562348.439285,
-    "ast_hash": "d79e67205b03734f3309345f66eeef58",
-    "semantic_hash": "d79e67205b03734f3309345f66eeef58"
+    "mtime": 1797436578.6540263,
+    "seen": 1797520759.407575,
+    "ast_hash": "ae3d2c99ab1c758fec8fa004132386ed",
+    "semantic_hash": ""
   },
   "scripts/governance/run.mjs": {
     "mtime": 1797432215.5285003,
@@ -2154,9 +2154,9 @@
     "semantic_hash": "b22f43fb46efeac55dfb6443f602e7a9"
   },
   "apps/desktop/tests/README.md": {
-    "mtime": 1797433752.238555,
-    "seen": 1797433820.317151,
-    "ast_hash": "17ea46445f982e8f18ccf66964b1f0e5",
+    "mtime": 1797519543.96534,
+    "seen": 1797520759.407575,
+    "ast_hash": "b1e2d1e6626621975c0f1bc6ca92eac6",
     "semantic_hash": ""
   },
   "diagrams/README.md": {
@@ -2442,9 +2442,9 @@
     "semantic_hash": ""
   },
   "docs/TRACEABILITY-INDEX.md": {
-    "mtime": 1797433751.80275,
-    "seen": 1797433820.317151,
-    "ast_hash": "7417899848e3a1f77e8404c6488cd42a",
+    "mtime": 1797519543.7319832,
+    "seen": 1797520759.407575,
+    "ast_hash": "2728e8598b32adce32a6575d0951a0ea",
     "semantic_hash": ""
   },
   "docs/ai/README.md": {
@@ -2592,9 +2592,9 @@
     "semantic_hash": "4dfc51efb725f09301bacfc091a2f559"
   },
   "docs/architecture/decisions/README.md": {
-    "mtime": 1797433783.7417138,
-    "seen": 1797433820.317151,
-    "ast_hash": "6db7d4fba0c92652a1bca13448158567",
+    "mtime": 1797519543.6089878,
+    "seen": 1797520759.4085755,
+    "ast_hash": "d86d594a96939972d026181e490bdf0b",
     "semantic_hash": ""
   },
   "docs/architecture/domains/COMPANION-DOMAIN-ARCHITECTURE.md": {
@@ -2754,9 +2754,9 @@
     "semantic_hash": "c21bd7532a24b6b008fae7bce224f2be"
   },
   "docs/data/migrations.md": {
-    "mtime": 1797433751.9109669,
-    "seen": 1797433820.317151,
-    "ast_hash": "a598f8a9035b88081717ad772a38289c",
+    "mtime": 1797519543.8488665,
+    "seen": 1797520759.4085755,
+    "ast_hash": "32bc471ad165c7de6cec25ed4971f0fa",
     "semantic_hash": ""
   },
   "docs/discovery/README.md": {
@@ -4860,9 +4860,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/migrations/migrations-008-018.ts": {
-    "mtime": 1797433589.550721,
-    "seen": 1797433820.3161535,
-    "ast_hash": "dd2a34f399d0267814f2918d169b207a",
+    "mtime": 1797519674.8925068,
+    "seen": 1797520759.407575,
+    "ast_hash": "5183bc71e684deb06a7a0fbddab8a4a3",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/repositories/companion-seeder.ts": {
@@ -4887,6 +4887,30 @@
     "mtime": 1797433751.591429,
     "seen": 1797433820.317151,
     "ast_hash": "0a6c89efed453e3762afa7ed7cc56aa2",
+    "semantic_hash": ""
+  },
+  "apps/desktop/electron/server/memory/tree-hierarchy.ts": {
+    "mtime": 1797519674.8559637,
+    "seen": 1797520759.407575,
+    "ast_hash": "7d11c935493dbf25eb4c85f707f4431b",
+    "semantic_hash": ""
+  },
+  "apps/desktop/scripts/benchmark-tree-vs-flat.mjs": {
+    "mtime": 1797520562.255551,
+    "seen": 1797520759.407575,
+    "ast_hash": "8bf969a71b342dc2d2fb032843452330",
+    "semantic_hash": ""
+  },
+  "apps/desktop/tests/hierarchical-tree-memory.spec.ts": {
+    "mtime": 1797519675.0241826,
+    "seen": 1797520759.407575,
+    "ast_hash": "7577a1cb1779f9a1f6c03141832ecb97",
+    "semantic_hash": ""
+  },
+  "docs/architecture/decisions/ADR-0023-hierarchical-tree-and-cross-branch-synapse-memory.md": {
+    "mtime": 1797519543.4740589,
+    "seen": 1797520759.4085755,
+    "ast_hash": "733e01a76708d22ff53a674f3cd9853d",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {
