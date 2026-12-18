@@ -1029,6 +1029,7 @@ export class LocalModelManagerService {
         );
       }
       const finishedAt = new Date().toISOString();
+      if (!this.db.isOpen) return;
       this.db
         .prepare(
           `UPDATE local_models
@@ -1060,13 +1061,15 @@ export class LocalModelManagerService {
         ? "Download cancelled by user"
         : err?.message || "Local model download failed";
 
-      this.db
-        .prepare(
-          `UPDATE local_models
-           SET status = ?, downloaded_bytes = 0, error_message = ?, updated_at = ?
-           WHERE id = ?`,
-        )
-        .run(nextStatus, errMsg, new Date().toISOString(), modelId);
+      if (this.db.isOpen) {
+        this.db
+          .prepare(
+            `UPDATE local_models
+             SET status = ?, downloaded_bytes = 0, error_message = ?, updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(nextStatus, errMsg, new Date().toISOString(), modelId);
+      }
 
       logger.warn("local_model_download_stopped", {
         system: "TS-ControlPlane",

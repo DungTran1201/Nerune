@@ -26,7 +26,7 @@ import type { ModelUsageService } from "../services/model-usage.service.js";
 import type { ResourceSaverService } from "../services/resource-saver.service.js";
 import type { AutonomousMemoryEngine } from "../memory/engine/index.js";
 import { fetchWebsiteAttachment } from "../services/url-context.service.js";
-import { createLogger } from "../services/logger.js";
+import { createExecutionTrace, createLogger } from "../services/logger.js";
 
 const logger = createLogger("ChatRoutes");
 
@@ -51,7 +51,8 @@ function mapProviderFailure(
   if (
     err?.code === "runtime_crashed" ||
     err?.code === "runtime_unavailable" ||
-    err?.code === "local_runtime_missing"
+    err?.code === "local_runtime_missing" ||
+    err?.code === "local_runtime_incompatible"
   ) {
     return {
       status: 503,
@@ -62,6 +63,7 @@ function mapProviderFailure(
   if (
     err?.code === "invalid_request" ||
     err?.code === "local_model_not_found" ||
+    err?.code === "local_model_config_missing" ||
     err?.code === "invalid_local_model"
   ) {
     return {
@@ -349,6 +351,32 @@ export async function handleChatRoutes(
       );
       return true;
     }
+
+    const requestId =
+      typeof body.requestId === "string" && body.requestId.trim()
+        ? body.requestId.trim()
+        : `chat_${crypto.randomUUID()}`;
+    const turnStartedAt = Date.now();
+    const trace = createExecutionTrace(logger, {
+      system: "TS-ControlPlane",
+      correlationId,
+      requestId,
+    });
+
+    logger.info("chat_turn_started", {
+      system: "TS-ControlPlane",
+      service: "TurnPipeline",
+      correlationId,
+      requestId,
+      input: {
+        stream: isStream,
+        conversationId,
+        agentId: agent.id,
+        attachmentCount: attachments.length,
+        promptPreview: rawContent.slice(0, 120),
+      },
+    });
+
     const userMsg = conversationService.recordUserMessage(
       userId,
       conversationId,
@@ -366,6 +394,14 @@ export async function handleChatRoutes(
       userId,
       conversationId,
     );
+    trace.step("db_save_and_history", {
+      service: "ConversationService",
+      output: {
+        conversationId,
+        historyTurns: chatHistory.length,
+        userMsgId: userMsg.id,
+      },
+    });
 
     const taskPlan = await contextComposer
       .routeIntent(userId, agent, rawContent, {
@@ -381,6 +417,16 @@ export async function handleChatRoutes(
       chatHistory.length > plannedHistoryWindow
         ? chatHistory.slice(-plannedHistoryWindow)
         : chatHistory;
+    trace.step("intent_routing", {
+      service: "ContextComposer.routeIntent",
+      output: {
+        intent: taskPlan?.primaryIntent ?? "default",
+        historyWindow: plannedHistoryWindow,
+        scopedTurns: scopedChatHistory.length,
+        toolsAllowed: taskPlan?.executionPolicy?.allowTools ?? true,
+        memoryPolicy: taskPlan?.memoryPolicy ?? "default",
+      },
+    });
 
     const prepared = contextComposer.prepareContext(userId, agent, rawContent, {
       conversationId,
@@ -390,6 +436,26 @@ export async function handleChatRoutes(
       taskPlan,
       history: scopedChatHistory,
       attachments,
+    });
+    trace.step("context_and_memory_prepare", {
+      service: "ContextComposer.prepareContext",
+      output: {
+        provider: prepared.provider,
+        model: prepared.model,
+        rules: prepared.rules.length,
+        skills: prepared.skills.length,
+        memories: prepared.memories.length,
+        candidateMemories: prepared.candidateMemories.length,
+        tools: prepared.tools.length,
+        ...(prepared.autonomousCapsule
+          ? {
+              branches: prepared.autonomousCapsule.routedBranches?.length ?? 0,
+              memCandidates:
+                prepared.autonomousCapsule.candidatesEvaluated ?? 0,
+              memLatencyMs: prepared.autonomousCapsule.latencyMs,
+            }
+          : {}),
+      },
     });
 
     const modelPrefs = companionRepo.getModelManagerPreferences(userId);
@@ -571,10 +637,23 @@ export async function handleChatRoutes(
     const effectiveAttachments = budgetCheck.attachments;
     const boundedParams = optimization.parameters;
 
-    const requestId =
-      typeof body.requestId === "string" && body.requestId.trim()
-        ? body.requestId.trim()
-        : `chat_${crypto.randomUUID()}`;
+    trace.step("assemble_and_budget", {
+      service: "ResourceSaver -> ContextBudgetManager",
+      output: {
+        saverMode: optimization.mode,
+        contextLen: boundedParams.contextLength,
+        maxTokens: boundedParams.maxTokens,
+        tokensBefore: budgetCheck.report.totalBeforeTokens,
+        tokensAfter: budgetCheck.report.totalAfterTokens,
+        budget: budgetCheck.report.availableInputBudget,
+        historyTurns: effectiveHistory.length,
+        memories: effectiveMemories.length,
+        trimmed:
+          budgetCheck.report.trimmedComponents.length > 0
+            ? budgetCheck.report.trimmedComponents.join(",")
+            : "none",
+      },
+    });
 
     const requestTimeoutMs =
       typeof body.timeoutMs === "number" && body.timeoutMs > 0
@@ -627,20 +706,13 @@ export async function handleChatRoutes(
       });
     }
 
-    const turnStartedAt = Date.now();
-    logger.info("chat_turn_started", {
-      system: "TS-ControlPlane",
-      service: `AIRuntimeGateway(${runtime.gateway.name}).executeChatTurn`,
-      correlationId,
-      requestId,
+    trace.step("sidecar_dispatch", {
+      service: `AIRuntimeGateway(${runtime.gateway.name})`,
       input: {
         provider: activeProvider,
         model: activeModel,
         stream: isStream,
-        conversationId,
-        historyTurns: chatHistory.length,
-        attachmentCount: attachments.length,
-        promptPreview: rawContent.slice(0, 120),
+        historyTurns: effectiveHistory.length,
         fallbackUsed: Boolean(fallbackInfo),
       },
     });
@@ -754,6 +826,7 @@ export async function handleChatRoutes(
     let recordedRateLimit = false;
     try {
       let result;
+      const aiDispatchStarted = performance.now();
       try {
         result = await executeWithTarget(
           activeProvider,
@@ -762,6 +835,17 @@ export async function handleChatRoutes(
           activeModelPath,
           boundedParams,
         );
+        trace.step("ai_runtime_response", {
+          service: `AIRuntimeGateway(${runtime.gateway.name})`,
+          durationMs: performance.now() - aiDispatchStarted,
+          output: {
+            provider: activeProvider,
+            model: result.model,
+            finishReason: result.finishReason,
+            replyChars: result.content.length,
+            toolCount: result.toolExecutions.length,
+          },
+        });
       } catch (primaryErr: any) {
         const primaryMapped = mapProviderFailure(
           primaryErr,
@@ -828,6 +912,7 @@ export async function handleChatRoutes(
             fallbackInfo,
           });
         }
+        const fallbackStarted = performance.now();
         result = await executeWithTarget(
           activeProvider,
           activeModel,
@@ -835,6 +920,17 @@ export async function handleChatRoutes(
           activeModelPath,
           fallbackParams,
         );
+        trace.step("fallback_ai_response", {
+          service: `AIRuntimeGateway(${runtime.gateway.name})`,
+          durationMs: performance.now() - fallbackStarted,
+          output: {
+            fromProvider: fallbackInfo.fromProvider,
+            provider: activeProvider,
+            model: result.model,
+            finishReason: result.finishReason,
+            replyChars: result.content.length,
+          },
+        });
       }
 
       tracked.cleanup(false);
@@ -936,20 +1032,33 @@ export async function handleChatRoutes(
         }
       }
 
+      trace.step("persist_and_memory_enqueue", {
+        service: "ConversationService -> AutonomousMemory",
+        output: {
+          assistantMsgId: assistantMsg.id,
+          totalTokens: fallbackTotalTokens,
+          memoryEnqueued: Boolean(deps.autonomousMemory && !body.incognito),
+        },
+      });
+
       logger.info("chat_turn_completed", {
         system: "TS-ControlPlane",
         service: `AIRuntimeGateway(${runtime.gateway.name}).executeChatTurn`,
         correlationId,
         requestId,
         durationMs: Date.now() - turnStartedAt,
+        elapsedMs: trace.elapsedMs(),
         output: {
           status: 200,
-          provider: prepared.provider,
+          provider: activeProvider,
           model: result.model,
           finishReason: result.finishReason,
           replyChars: result.content.length,
           toolCount: result.toolExecutions.length,
           usage: result.usage,
+        },
+        meta: {
+          stepsMs: trace.getStepBreakdown(),
         },
       });
 
@@ -1037,15 +1146,19 @@ export async function handleChatRoutes(
         correlationId,
         requestId,
         durationMs: Date.now() - turnStartedAt,
+        elapsedMs: trace.elapsedMs(),
         input: {
-          provider: prepared.provider,
-          model: prepared.model,
+          provider: activeProvider,
+          model: activeModel,
           stream: isStream,
         },
         output: {
           code: mapped.code,
           status: mapped.status,
           errorMessage: mapped.message,
+        },
+        meta: {
+          stepsMs: trace.getStepBreakdown(),
         },
       });
 

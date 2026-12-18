@@ -180,6 +180,8 @@ export class LocalResourceMonitorService {
     let activeRequests = 0;
     let loadedLocalModels: LocalResourceTelemetrySnapshot["runtime"]["loadedLocalModels"] =
       [];
+    let ggufReady = false;
+    let safetensorsReady = false;
 
     try {
       const health = await runtime.gateway.getHealth();
@@ -190,6 +192,26 @@ export class LocalResourceMonitorService {
       loadedLocalModels = Array.isArray(health.loadedLocalModels)
         ? health.loadedLocalModels
         : [];
+      const caps = Array.isArray(health.capabilities)
+        ? health.capabilities
+        : [];
+      const optionalDeps =
+        health.dependencies &&
+        typeof health.dependencies.optional === "object" &&
+        health.dependencies.optional !== null
+          ? (health.dependencies.optional as Record<
+              string,
+              { available?: boolean } | undefined
+            >)
+          : undefined;
+      ggufReady = Boolean(
+        optionalDeps?.["local_gguf"]?.available ||
+        caps.includes("local_gguf_inference"),
+      );
+      safetensorsReady = Boolean(
+        optionalDeps?.["local_safetensors"]?.available ||
+        caps.includes("local_safetensors_inference"),
+      );
     } catch {
       sidecarStatus = runtime.isDisposed() ? "draining" : "unavailable";
     }
@@ -221,6 +243,10 @@ export class LocalResourceMonitorService {
         cpuPercent,
         activeRequests,
         loadedLocalModels,
+        localCapabilities: {
+          ggufReady,
+          safetensorsReady,
+        },
       },
     };
   }

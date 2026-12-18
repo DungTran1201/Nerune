@@ -2,7 +2,7 @@ import io
 import json
 import sys
 
-from ycw_runtime.logging_setup import log_stderr, redact_sensitive
+from ycw_runtime.logging_setup import ExecutionTrace, log_stderr, redact_sensitive
 from ycw_runtime.protocol.models import PROTOCOL_VERSION, ProtocolEnvelope
 
 
@@ -59,3 +59,45 @@ def test_secret_redaction_and_stderr_isolation(capsys, monkeypatch):
     assert json_cap.out == ""
     parsed = json.loads(json_cap.err.strip())
     assert parsed["meta"]["apiKey"] == "[REDACTED]"
+
+
+def test_execution_trace_step_numbering_and_timings(capsys, monkeypatch):
+    monkeypatch.setenv("YCW_LOG_COLOR", "0")
+    monkeypatch.delenv("YCW_LOG_FORMAT", raising=False)
+    trace = ExecutionTrace(
+        "AgentRunner",
+        request_id="req-trace-1",
+        correlation_id="corr1234abcd",
+    )
+    d1 = trace.step(
+        "prepare_context",
+        service="LangGraph.prepare_context",
+        output_data={"messages": 2},
+    )
+    d2 = trace.step(
+        "model_call",
+        service="LocalModel",
+        duration_ms=12.4,
+        output_data={"chars": 40},
+    )
+    assert isinstance(d1, (int, float))
+    assert d2 == 12
+    assert list(trace.step_timings.keys()) == ["prepare_context", "model_call"]
+
+    cap = capsys.readouterr()
+    assert cap.out == ""
+    assert "step=1.prepare_context" in cap.err
+    assert "step=2.model_call" in cap.err
+    assert "+12ms" in cap.err
+    assert "corr=corr1234" in cap.err
+    assert "req=req-trace-1" in cap.err
+
+    # Verify JSON structured step fields
+    monkeypatch.setenv("YCW_LOG_FORMAT", "json")
+    trace.step("finalize", service="LangGraph.finalize", duration_ms=3.2)
+    json_cap = capsys.readouterr()
+    parsed = json.loads(json_cap.err.strip())
+    assert parsed["step"] == "3.finalize"
+    assert parsed["durationMs"] == 3.2
+    assert "elapsedMs" in parsed
+

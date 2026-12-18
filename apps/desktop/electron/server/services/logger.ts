@@ -72,9 +72,11 @@ export function redactSensitiveData(value: unknown, depth = 0): unknown {
 export interface LogContext {
   system?: string;
   service?: string;
+  step?: string;
   correlationId?: string;
   requestId?: string;
   durationMs?: number;
+  elapsedMs?: number;
   input?: Record<string, unknown> | unknown;
   output?: Record<string, unknown> | unknown;
   meta?: Record<string, unknown>;
@@ -86,13 +88,35 @@ export interface LogEntry {
   system: string;
   component: string;
   service?: string;
+  step?: string;
   event: string;
   correlationId?: string;
   requestId?: string;
   durationMs?: number;
+  elapsedMs?: number;
   input?: unknown;
   output?: unknown;
   meta?: Record<string, unknown>;
+}
+
+const LOG_LEVEL_WEIGHT: Record<LogLevel, number> = {
+  debug: 10,
+  info: 20,
+  warn: 30,
+  error: 40,
+};
+
+function getMinLogLevelWeight(): number {
+  const raw = (process.env.YCW_LOG_LEVEL || "info").trim().toLowerCase();
+  if (raw in LOG_LEVEL_WEIGHT) {
+    return LOG_LEVEL_WEIGHT[raw as LogLevel];
+  }
+  return LOG_LEVEL_WEIGHT.info;
+}
+
+function roundMs(ms: number): number {
+  if (!Number.isFinite(ms) || ms < 0) return 0;
+  return ms < 10 ? Number(ms.toFixed(1)) : Math.round(ms);
 }
 
 const ANSI = {
@@ -116,7 +140,14 @@ function paint(text: string, code: string, enabled: boolean): string {
 }
 
 function formatReadableTimestamp(iso: string): string {
-  // Trim YYYY-MM-DDT and Z into compact HH:MM:SS.mmm UTC
+  const d = new Date(iso);
+  if (!Number.isNaN(d.getTime())) {
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    const ss = String(d.getSeconds()).padStart(2, "0");
+    const mmm = String(d.getMilliseconds()).padStart(3, "0");
+    return `${hh}:${mm}:${ss}.${mmm}`;
+  }
   const timePart = iso.includes("T") ? iso.split("T")[1] || iso : iso;
   return timePart.replace("Z", "");
 }
@@ -163,9 +194,11 @@ function formatPrettyLog(entry: LogEntry): string {
   const sysBracket = `[${entry.system} | ${entry.component}${svc}]`;
 
   const ids = [
+    entry.step ? `step=${entry.step}` : "",
     entry.correlationId ? `corr=${entry.correlationId.slice(0, 8)}` : "",
     entry.requestId ? `req=${entry.requestId}` : "",
-    typeof entry.durationMs === "number" ? `${entry.durationMs}ms` : "",
+    typeof entry.durationMs === "number" ? `+${entry.durationMs}ms` : "",
+    typeof entry.elapsedMs === "number" ? `@${entry.elapsedMs}ms` : "",
   ]
     .filter(Boolean)
     .join(" | ");
@@ -237,19 +270,27 @@ export class StructuredLogger {
       return;
     }
 
+    if (LOG_LEVEL_WEIGHT[level] < getMinLogLevelWeight()) {
+      return;
+    }
+
     const entry: LogEntry = {
       timestamp: new Date().toISOString(),
       level,
       system: context?.system || this.defaultSystem,
       component: this.component,
       ...(context?.service ? { service: context.service } : {}),
+      ...(context?.step ? { step: context.step } : {}),
       event,
       ...(context?.correlationId
         ? { correlationId: context.correlationId }
         : {}),
       ...(context?.requestId ? { requestId: context.requestId } : {}),
       ...(typeof context?.durationMs === "number"
-        ? { durationMs: Math.round(context.durationMs) }
+        ? { durationMs: roundMs(context.durationMs) }
+        : {}),
+      ...(typeof context?.elapsedMs === "number"
+        ? { elapsedMs: roundMs(context.elapsedMs) }
         : {}),
       ...(context?.input !== undefined
         ? { input: redactSensitiveData(context.input) }
@@ -275,6 +316,10 @@ export class StructuredLogger {
     }
   }
 
+  public debug(event: string, context?: LogContext): void {
+    this.log("debug", event, context);
+  }
+
   public info(event: string, context?: LogContext): void {
     this.log("info", event, context);
   }
@@ -293,6 +338,148 @@ export function createLogger(
   defaultSystem = "TS-ControlPlane",
 ): StructuredLogger {
   return new StructuredLogger(component, defaultSystem);
+}
+
+/**
+ * Tracks real-time step-by-step execution flow and exact per-step timings
+ * inside a request or background workflow.
+ */
+export class ExecutionFlowTracer {
+  private readonly flowStart = performance.now();
+  private lastMark = this.flowStart;
+  private stepCount = 0;
+  private readonly stepTimings: Record<string, number> = {};
+
+  constructor(
+    private readonly log: StructuredLogger,
+    private readonly baseContext: Pick<
+      LogContext,
+      "system" | "correlationId" | "requestId"
+    > = {},
+  ) {}
+
+  public elapsedMs(): number {
+    return roundMs(performance.now() - this.flowStart);
+  }
+
+  public step(
+    name: string,
+    options?: {
+      event?: string;
+      service?: string;
+      level?: LogLevel;
+      durationMs?: number;
+      input?: LogContext["input"];
+      output?: LogContext["output"];
+      meta?: Record<string, unknown>;
+    },
+  ): number {
+    const now = performance.now();
+    const stepMs =
+      typeof options?.durationMs === "number"
+        ? roundMs(options.durationMs)
+        : roundMs(now - this.lastMark);
+    this.lastMark = now;
+    this.stepCount += 1;
+    this.stepTimings[name] = stepMs;
+
+    this.log.log(options?.level ?? "info", options?.event ?? "flow_step", {
+      ...this.baseContext,
+      service: options?.service,
+      step: `${this.stepCount}.${name}`,
+      durationMs: stepMs,
+      elapsedMs: roundMs(now - this.flowStart),
+      ...(options?.input !== undefined ? { input: options.input } : {}),
+      ...(options?.output !== undefined ? { output: options.output } : {}),
+      ...(options?.meta !== undefined ? { meta: options.meta } : {}),
+    });
+    return stepMs;
+  }
+
+  public measureSync<T>(
+    name: string,
+    fn: () => T,
+    options?: {
+      service?: string;
+      input?: LogContext["input"];
+      describeOutput?: (result: T) => LogContext["output"];
+      meta?: Record<string, unknown>;
+    },
+  ): T {
+    const t0 = performance.now();
+    try {
+      const result = fn();
+      this.step(name, {
+        service: options?.service,
+        durationMs: performance.now() - t0,
+        input: options?.input,
+        output: options?.describeOutput
+          ? options.describeOutput(result)
+          : undefined,
+        meta: options?.meta,
+      });
+      return result;
+    } catch (err: any) {
+      this.step(name, {
+        event: "flow_step_failed",
+        level: "warn",
+        service: options?.service,
+        durationMs: performance.now() - t0,
+        input: options?.input,
+        output: { error: err?.message || String(err) },
+        meta: options?.meta,
+      });
+      throw err;
+    }
+  }
+
+  public async measureAsync<T>(
+    name: string,
+    fn: () => Promise<T>,
+    options?: {
+      service?: string;
+      input?: LogContext["input"];
+      describeOutput?: (result: T) => LogContext["output"];
+      meta?: Record<string, unknown>;
+    },
+  ): Promise<T> {
+    const t0 = performance.now();
+    try {
+      const result = await fn();
+      this.step(name, {
+        service: options?.service,
+        durationMs: performance.now() - t0,
+        input: options?.input,
+        output: options?.describeOutput
+          ? options.describeOutput(result)
+          : undefined,
+        meta: options?.meta,
+      });
+      return result;
+    } catch (err: any) {
+      this.step(name, {
+        event: "flow_step_failed",
+        level: "warn",
+        service: options?.service,
+        durationMs: performance.now() - t0,
+        input: options?.input,
+        output: { error: err?.message || String(err) },
+        meta: options?.meta,
+      });
+      throw err;
+    }
+  }
+
+  public getStepBreakdown(): Record<string, number> {
+    return { ...this.stepTimings };
+  }
+}
+
+export function createExecutionTrace(
+  log: StructuredLogger,
+  baseContext?: Pick<LogContext, "system" | "correlationId" | "requestId">,
+): ExecutionFlowTracer {
+  return new ExecutionFlowTracer(log, baseContext);
 }
 
 // Keep import referenced safely for CJS compatibility if needed

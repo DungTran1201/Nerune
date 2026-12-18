@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import inspect
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ from typing import Any
 
 import httpx
 
+from ..logging_setup import ExecutionTrace
 from ..protocol.models import TokenUsage
 from .base import (
     DeltaCallback,
@@ -27,6 +29,98 @@ from .base import (
 _GGUF_MAGIC = b"GGUF"
 _SAFETENSORS_MAX_HEADER_BYTES = 100 * 1024 * 1024  # 100 MB sanity cap
 _WIN_ILLEGAL_INSTRUCTION = -1073741795  # 0xC000001D (STATUS_ILLEGAL_INSTRUCTION)
+
+
+def _normalize_template_messages(
+    messages: list[dict[str, str]],
+) -> list[dict[str, str]]:
+    """
+    Normalize messages for strict Jinja chat templates (such as Qwen3.5):
+    - Consolidate system messages into one leading system entry at index 0.
+    - Guarantee at least one non-tool-response user turn so strict templates
+      never fail with 'No user query found in messages.'.
+    """
+    system_parts: list[str] = []
+    other_messages: list[dict[str, str]] = []
+    for msg in messages:
+        role = str(msg.get("role") or "user").strip().lower()
+        content = str(msg.get("content") or "")
+        if role == "system":
+            if content.strip():
+                system_parts.append(content.strip())
+        elif role in ("user", "assistant"):
+            other_messages.append({"role": role, "content": content})
+        else:
+            other_messages.append({"role": "user", "content": content})
+
+    normalized: list[dict[str, str]] = []
+    if system_parts:
+        normalized.append({"role": "system", "content": "\n\n".join(system_parts)})
+    normalized.extend(other_messages)
+
+    def _is_real_user_query(m: dict[str, str]) -> bool:
+        if m.get("role") != "user":
+            return False
+        stripped = (m.get("content") or "").strip()
+        return not (
+            stripped.startswith("<tool_response>")
+            and stripped.endswith("</tool_response>")
+        )
+
+    if not any(_is_real_user_query(m) for m in normalized):
+        normalized.append({"role": "user", "content": "Continue."})
+    return normalized
+
+
+def _format_safetensors_prompt(
+    tokenizer: Any,
+    messages: list[dict[str, str]],
+) -> str:
+    """
+    Format chat messages with tokenizer.apply_chat_template when available,
+    falling back gracefully if a model template rejects system roles or layout.
+    """
+    normalized = _normalize_template_messages(messages)
+    if not hasattr(tokenizer, "apply_chat_template"):
+        return (
+            "\n".join(f"{m['role']}: {m['content']}" for m in normalized)
+            + "\nassistant:"
+        )
+
+    try:
+        return str(
+            tokenizer.apply_chat_template(
+                normalized,
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+        )
+    except Exception:
+        if normalized and normalized[0]["role"] == "system" and len(normalized) > 1:
+            sys_content = normalized[0]["content"]
+            folded = [dict(m) for m in normalized[1:]]
+            for m in folded:
+                if m["role"] == "user":
+                    m["content"] = (
+                        f"{sys_content}\n\n{m['content']}".strip()
+                        if m["content"].strip()
+                        else sys_content
+                    )
+                    break
+            try:
+                return str(
+                    tokenizer.apply_chat_template(
+                        folded,
+                        tokenize=False,
+                        add_generation_prompt=True,
+                    )
+                )
+            except Exception:
+                pass
+        return (
+            "\n".join(f"{m['role']}: {m['content']}" for m in normalized)
+            + "\nassistant:"
+        )
 
 
 def _is_illegal_instruction_error(exc: BaseException) -> bool:
@@ -166,7 +260,12 @@ def _probe_safetensors_runtime() -> tuple[bool, str | None, str | None]:
         return (
             False,
             "local_runtime_missing",
-            f"Local safetensors inference engine ({', '.join(missing)}) is not installed in the Python runtime, and no YCW_LOCAL_LLM_URL server is configured.",
+            (
+                f"Local safetensors inference engine ({', '.join(missing)}) is not installed "
+                "in the Python runtime, and no YCW_LOCAL_LLM_URL server is configured. "
+                "Install it with `setup.bat --with-safetensors` (or `pip install -e ./services/ai-runtime[safetensors]`) "
+                "or download a GGUF quantized model instead."
+            ),
         )
     return (True, None, None)
 
@@ -427,13 +526,32 @@ class LocalProviderAdapter(ProviderAdapter):
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
         cancel_event = threading.Event()
+        trace = ExecutionTrace(
+            "LocalProvider",
+            system="PY-AIRuntime",
+            request_id=req.request_id,
+            correlation_id=req.correlation_id,
+        )
 
         def _worker() -> None:
             try:
+                cache_key = f"{model_path}::{n_ctx}"
+                cache_hit = cache_key in self._loaded_models
                 llm = self._get_or_load_llama(
                     model_path, n_ctx, req.max_local_threads
                 )
+                trace.step(
+                    "load_model",
+                    service="LocalProvider.llama_cpp",
+                    output_data={
+                        "model": req.model,
+                        "cacheHit": cache_hit,
+                        "contextLength": n_ctx,
+                    },
+                )
                 if use_stream:
+                    gen_start = time.perf_counter()
+                    first_token_logged = False
                     token_stream = llm.create_chat_completion(
                         messages=messages,
                         temperature=temperature,
@@ -472,6 +590,15 @@ class LocalProviderAdapter(ProviderAdapter):
                             else None
                         )
                         if isinstance(delta_text, str) and delta_text:
+                            if not first_token_logged:
+                                first_token_logged = True
+                                trace.step(
+                                    "first_token",
+                                    service="LocalProvider.llama_cpp",
+                                    output_data={
+                                        "ttftMs": round((time.perf_counter() - gen_start) * 1000.0)
+                                    },
+                                )
                             full_text.append(delta_text)
                             loop.call_soon_threadsafe(
                                 queue.put_nowait, ("delta", delta_text)
@@ -495,6 +622,18 @@ class LocalProviderAdapter(ProviderAdapter):
                             )
                         except Exception:
                             pass
+                    gen_sec = max(0.001, time.perf_counter() - gen_start)
+                    c_count = usage_obj.completionTokens if usage_obj else 0
+                    trace.step(
+                        "generation_completed",
+                        service="LocalProvider.llama_cpp",
+                        duration_ms=gen_sec * 1000.0,
+                        output_data={
+                            "completionTokens": c_count,
+                            "tokPerSec": round((c_count or 0) / gen_sec, 1),
+                            "finish": finish_reason,
+                        },
+                    )
                     loop.call_soon_threadsafe(
                         queue.put_nowait,
                         (
@@ -507,6 +646,7 @@ class LocalProviderAdapter(ProviderAdapter):
                         ),
                     )
                 else:
+                    gen_start = time.perf_counter()
                     res = llm.create_chat_completion(
                         messages=messages,
                         temperature=temperature,
@@ -554,6 +694,18 @@ class LocalProviderAdapter(ProviderAdapter):
                             )
                         except Exception:
                             pass
+                    gen_sec = max(0.001, time.perf_counter() - gen_start)
+                    c_count = usage_obj.completionTokens if usage_obj else 0
+                    trace.step(
+                        "generation_completed",
+                        service="LocalProvider.llama_cpp",
+                        duration_ms=gen_sec * 1000.0,
+                        output_data={
+                            "completionTokens": c_count,
+                            "tokPerSec": round((c_count or 0) / gen_sec, 1),
+                            "finish": first_choice.get("finish_reason") or "stop",
+                        },
+                    )
                     loop.call_soon_threadsafe(
                         queue.put_nowait,
                         (
@@ -735,8 +887,17 @@ class LocalProviderAdapter(ProviderAdapter):
         load_kwargs: dict[str, Any] = {
             "local_files_only": True,
             "use_safetensors": True,
-            "torch_dtype": "auto",
         }
+        try:
+            sig = inspect.signature(AutoModelForCausalLM.from_pretrained)
+            if "dtype" in sig.parameters:
+                load_kwargs["dtype"] = "auto"
+            else:
+                load_kwargs["torch_dtype"] = "auto"
+            if "low_cpu_mem_usage" in sig.parameters:
+                load_kwargs["low_cpu_mem_usage"] = True
+        except Exception:
+            load_kwargs["torch_dtype"] = "auto"
         has_cuda = bool(getattr(torch, "cuda", None) and torch.cuda.is_available())
         if has_cuda:
             try:
@@ -769,74 +930,247 @@ class LocalProviderAdapter(ProviderAdapter):
         repeat_penalty = req.repeat_penalty if req.repeat_penalty is not None else 1.1
         use_stream = bool(stream and on_delta is not None)
 
-        def _worker() -> tuple[str, TokenUsage]:
-            import torch  # type: ignore
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+        cancel_event = threading.Event()
+        trace = ExecutionTrace(
+            "LocalProvider",
+            system="PY-AIRuntime",
+            request_id=req.request_id,
+            correlation_id=req.correlation_id,
+        )
 
-            tokenizer, model = self._get_or_load_safetensors(model_path, n_ctx)
-            if hasattr(tokenizer, "apply_chat_template"):
-                prompt_text = tokenizer.apply_chat_template(
-                    messages,
-                    tokenize=False,
-                    add_generation_prompt=True,
+        def _worker() -> None:
+            try:
+                import torch  # type: ignore
+                import transformers  # type: ignore
+
+                cache_key = f"{model_path}::{n_ctx}"
+                cache_hit = cache_key in self._loaded_models
+                tokenizer, model = self._get_or_load_safetensors(model_path, n_ctx)
+                device = getattr(model, "device", None)
+                trace.step(
+                    "load_model",
+                    service="LocalProvider.safetensors",
+                    output_data={
+                        "model": req.model,
+                        "cacheHit": cache_hit,
+                        "device": str(device or "cpu"),
+                        "contextLength": n_ctx,
+                    },
                 )
-            else:
-                prompt_text = "\n".join(
-                    f"{m.get('role', 'user')}: {m.get('content', '')}" for m in messages
+                prompt_text = _format_safetensors_prompt(tokenizer, messages)
+
+                inputs = tokenizer(
+                    prompt_text,
+                    return_tensors="pt",
+                    truncation=True,
+                    max_length=n_ctx,
+                )
+                if device is not None and hasattr(inputs, "to"):
+                    inputs = inputs.to(device)
+
+                gen_kwargs: dict[str, Any] = {
+                    "max_new_tokens": max_tokens,
+                    "do_sample": temperature > 0,
+                    "repetition_penalty": repeat_penalty,
+                }
+                if temperature > 0:
+                    gen_kwargs["temperature"] = temperature
+                    gen_kwargs["top_p"] = top_p
+                    gen_kwargs["top_k"] = top_k
+                pad_id = getattr(tokenizer, "pad_token_id", None)
+                if pad_id is None:
+                    pad_id = getattr(tokenizer, "eos_token_id", None)
+                if pad_id is not None:
+                    gen_kwargs["pad_token_id"] = pad_id
+
+                stopping_cls = getattr(transformers, "StoppingCriteria", None)
+                stopping_list_cls = getattr(transformers, "StoppingCriteriaList", None)
+                if stopping_cls is not None and stopping_list_cls is not None:
+                    class _CancelStopping(stopping_cls):  # type: ignore[misc,valid-type]
+                        def __call__(self, *_args: Any, **_kw: Any) -> bool:
+                            return cancel_event.is_set()
+
+                    gen_kwargs["stopping_criteria"] = stopping_list_cls(
+                        [_CancelStopping()]
+                    )
+
+                streamer_cls = (
+                    getattr(transformers, "TextIteratorStreamer", None)
+                    if use_stream
+                    else None
+                )
+                prompt_len = int(inputs["input_ids"].shape[-1])
+                trace.step(
+                    "tokenize_prompt",
+                    service="LocalProvider.safetensors",
+                    output_data={
+                        "promptTokens": prompt_len,
+                        "promptChars": len(prompt_text),
+                    },
                 )
 
-            inputs = tokenizer(
-                prompt_text,
-                return_tensors="pt",
-                truncation=True,
-                max_length=n_ctx,
-            )
-            device = getattr(model, "device", None)
-            if device is not None and hasattr(inputs, "to"):
-                inputs = inputs.to(device)
+                if streamer_cls is not None:
+                    streamer = streamer_cls(
+                        tokenizer, skip_prompt=True, skip_special_tokens=True
+                    )
+                    gen_kwargs["streamer"] = streamer
+                    gen_error: list[BaseException] = []
+                    gen_start = time.perf_counter()
+                    first_token_logged = False
 
-            gen_kwargs: dict[str, Any] = {
-                "max_new_tokens": max_tokens,
-                "do_sample": temperature > 0,
-                "top_p": top_p,
-                "top_k": top_k,
-                "repetition_penalty": repeat_penalty,
-            }
-            if temperature > 0:
-                gen_kwargs["temperature"] = temperature
+                    def _run_generate() -> None:
+                        try:
+                            with torch.no_grad():
+                                model.generate(**inputs, **gen_kwargs)
+                        except Exception as exc:  # pragma: no cover - defensive
+                            gen_error.append(exc)
+                            try:
+                                streamer.end()
+                            except Exception:
+                                pass
 
-            with torch.no_grad():
-                output_ids = model.generate(**inputs, **gen_kwargs)
+                    gen_thread = threading.Thread(target=_run_generate, daemon=True)
+                    gen_thread.start()
 
-            prompt_len = int(inputs["input_ids"].shape[-1])
-            generated_ids = output_ids[0][prompt_len:]
-            text = tokenizer.decode(generated_ids, skip_special_tokens=True)
-            c_tok = int(len(generated_ids))
-            usage = TokenUsage(
-                promptTokens=prompt_len,
-                completionTokens=c_tok,
-                totalTokens=prompt_len + c_tok,
-            )
-            return str(text), usage
+                    chunks: list[str] = []
+                    for piece in streamer:
+                        if cancel_event.is_set():
+                            break
+                        if piece:
+                            if not first_token_logged:
+                                first_token_logged = True
+                                trace.step(
+                                    "first_token",
+                                    service="LocalProvider.safetensors",
+                                    output_data={
+                                        "ttftMs": round((time.perf_counter() - gen_start) * 1000.0)
+                                    },
+                                )
+                            chunks.append(piece)
+                            loop.call_soon_threadsafe(
+                                queue.put_nowait, ("delta", piece)
+                            )
+                    gen_thread.join()
+                    if gen_error:
+                        raise gen_error[0]
 
+                    full_text = "".join(chunks)
+                    finish_reason = "cancelled" if cancel_event.is_set() else "stop"
+                    c_tok = 0
+                    if full_text and hasattr(tokenizer, "encode"):
+                        try:
+                            c_tok = len(
+                                tokenizer.encode(full_text, add_special_tokens=False)
+                            )
+                        except Exception:
+                            c_tok = max(1, len(full_text) // 4)
+                    elif full_text:
+                        c_tok = max(1, len(full_text) // 4)
+
+                    gen_sec = max(0.001, time.perf_counter() - gen_start)
+                    trace.step(
+                        "generation_completed",
+                        service="LocalProvider.safetensors",
+                        duration_ms=gen_sec * 1000.0,
+                        output_data={
+                            "completionTokens": c_tok,
+                            "tokPerSec": round(c_tok / gen_sec, 1),
+                            "finish": finish_reason,
+                        },
+                    )
+                    usage = TokenUsage(
+                        promptTokens=prompt_len,
+                        completionTokens=c_tok,
+                        totalTokens=prompt_len + c_tok,
+                    )
+                    loop.call_soon_threadsafe(
+                        queue.put_nowait,
+                        (
+                            "done",
+                            {
+                                "content": full_text,
+                                "finish_reason": finish_reason,
+                                "usage": usage,
+                            },
+                        ),
+                    )
+                    return
+
+                gen_start = time.perf_counter()
+                with torch.no_grad():
+                    output_ids = model.generate(**inputs, **gen_kwargs)
+
+                generated_ids = output_ids[0][prompt_len:]
+                text = str(tokenizer.decode(generated_ids, skip_special_tokens=True))
+                c_tok = int(len(generated_ids))
+                gen_sec = max(0.001, time.perf_counter() - gen_start)
+                trace.step(
+                    "generation_completed",
+                    service="LocalProvider.safetensors",
+                    duration_ms=gen_sec * 1000.0,
+                    output_data={
+                        "completionTokens": c_tok,
+                        "tokPerSec": round(c_tok / gen_sec, 1),
+                        "finish": "cancelled" if cancel_event.is_set() else "stop",
+                    },
+                )
+                usage = TokenUsage(
+                    promptTokens=prompt_len,
+                    completionTokens=c_tok,
+                    totalTokens=prompt_len + c_tok,
+                )
+                if use_stream and text and not cancel_event.is_set():
+                    loop.call_soon_threadsafe(queue.put_nowait, ("delta", text))
+                loop.call_soon_threadsafe(
+                    queue.put_nowait,
+                    (
+                        "done",
+                        {
+                            "content": text,
+                            "finish_reason": "cancelled"
+                            if cancel_event.is_set()
+                            else "stop",
+                            "usage": usage,
+                        },
+                    ),
+                )
+            except Exception as exc:
+                loop.call_soon_threadsafe(queue.put_nowait, ("error", exc))
+
+        worker_task = asyncio.create_task(asyncio.to_thread(_worker))
+        content = ""
+        finish_reason = "stop"
+        usage: TokenUsage | None = None
         try:
-            content, usage = await asyncio.to_thread(_worker)
-        except ProviderError:
+            while True:
+                kind, payload = await queue.get()
+                if kind == "delta" and on_delta is not None:
+                    await on_delta(payload, None)
+                elif kind == "done":
+                    content = str(payload.get("content") or "")
+                    finish_reason = str(payload.get("finish_reason") or "stop")
+                    usage = payload.get("usage")
+                    break
+                elif kind == "error":
+                    await worker_task
+                    if isinstance(payload, ProviderError):
+                        raise payload
+                    raise ProviderError(
+                        "model_generation_failed",
+                        f"Local safetensors inference failed: {payload}",
+                        http_status=500,
+                        retryable=False,
+                    )
+        except asyncio.CancelledError:
+            cancel_event.set()
             raise
-        except Exception as exc:
-            raise ProviderError(
-                "model_generation_failed",
-                f"Local safetensors inference failed: {exc}",
-                http_status=500,
-                retryable=False,
-            ) from exc
-
-        if use_stream and content and on_delta is not None:
-            await on_delta(content, None)
-
+        await worker_task
         return ProviderChatResponse(
             content=content,
             model=req.model,
-            finish_reason="stop",
+            finish_reason=finish_reason,
             usage=usage,
         )
 

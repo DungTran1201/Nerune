@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+import time
 from typing import Any
 
 _REDACT_KEYS = frozenset(
@@ -77,9 +78,32 @@ def _paint(text: str, code: str, enabled: bool) -> str:
     return f"{code}{text}{_ANSI['reset']}" if enabled else text
 
 
+_LEVEL_WEIGHT = {
+    "debug": 10,
+    "info": 20,
+    "warn": 30,
+    "error": 40,
+}
+
+
+def _min_level_weight() -> int:
+    lvl = os.environ.get("YCW_LOG_LEVEL", "info").strip().lower()
+    return _LEVEL_WEIGHT.get(lvl, 20)
+
+
+def _round_ms(ms: float) -> int | float:
+    if ms < 0:
+        return 0
+    return round(ms, 1) if ms < 10 else round(ms)
+
+
 def _short_ts(iso_ts: str) -> str:
-    time_part = iso_ts.split("T", 1)[1] if "T" in iso_ts else iso_ts
-    return time_part.replace("+00:00", "").replace("Z", "")[:12]
+    try:
+        dt = datetime.fromisoformat(iso_ts).astimezone()
+        return dt.strftime("%H:%M:%S.%f")[:12]
+    except Exception:
+        time_part = iso_ts.split("T", 1)[1] if "T" in iso_ts else iso_ts
+        return time_part.replace("+00:00", "").replace("Z", "")[:12]
 
 
 def _format_compact(value: Any) -> str:
@@ -124,12 +148,16 @@ def _format_pretty(record: dict[str, Any]) -> str:
     sys_bracket = f"[{sys_name} | {comp}{svc}]"
 
     parts = [
+        f"step={record['step']}" if record.get("step") else "",
         f"corr={str(record['correlationId'])[:8]}"
         if record.get("correlationId")
         else "",
         f"req={record['requestId']}" if record.get("requestId") else "",
-        f"{record['durationMs']}ms"
+        f"+{record['durationMs']}ms"
         if record.get("durationMs") is not None
+        else "",
+        f"@{record['elapsedMs']}ms"
+        if record.get("elapsedMs") is not None
         else "",
     ]
     ids = " | ".join(p for p in parts if p)
@@ -182,14 +210,19 @@ def log_stderr(
     *,
     system: str = "PY-AIRuntime",
     service: str | None = None,
+    step: str | None = None,
     request_id: str | None = None,
     correlation_id: str | None = None,
     duration_ms: float | None = None,
+    elapsed_ms: float | None = None,
     input_data: Any = None,
     output_data: Any = None,
     meta: dict[str, Any] | None = None,
 ) -> None:
     """Writes structured redacted logs strictly to stderr (never stdout) in human-readable or JSON format."""
+    if _LEVEL_WEIGHT.get(level.lower(), 20) < _min_level_weight():
+        return
+
     record: dict[str, Any] = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "level": level,
@@ -199,12 +232,16 @@ def log_stderr(
     }
     if service:
         record["service"] = service
+    if step:
+        record["step"] = step
     if request_id:
         record["requestId"] = request_id
     if correlation_id:
         record["correlationId"] = correlation_id
     if duration_ms is not None:
-        record["durationMs"] = round(duration_ms)
+        record["durationMs"] = _round_ms(duration_ms)
+    if elapsed_ms is not None:
+        record["elapsedMs"] = _round_ms(elapsed_ms)
     if input_data is not None:
         record["input"] = redact_sensitive(input_data)
     if output_data is not None:
@@ -222,3 +259,70 @@ def log_stderr(
         sys.stderr.flush()
     except Exception:
         pass
+
+
+class ExecutionTrace:
+    """Tracks real-time step-by-step execution flow and exact step durations on stderr."""
+
+    def __init__(
+        self,
+        component: str,
+        *,
+        system: str = "PY-AIRuntime",
+        request_id: str | None = None,
+        correlation_id: str | None = None,
+    ) -> None:
+        self._component = component
+        self._system = system
+        self._request_id = request_id
+        self._correlation_id = correlation_id
+        self._start = time.perf_counter()
+        self._last = self._start
+        self._step_idx = 0
+        self.step_timings: dict[str, int | float] = {}
+
+    def elapsed_ms(self) -> int | float:
+        return _round_ms((time.perf_counter() - self._start) * 1000.0)
+
+    def mark(self) -> float:
+        self._last = time.perf_counter()
+        return self._last
+
+    def step(
+        self,
+        name: str,
+        *,
+        event: str = "flow_step",
+        level: str = "info",
+        service: str | None = None,
+        duration_ms: float | None = None,
+        input_data: Any = None,
+        output_data: Any = None,
+        meta: dict[str, Any] | None = None,
+    ) -> int | float:
+        now = time.perf_counter()
+        step_ms = (
+            _round_ms(duration_ms)
+            if duration_ms is not None
+            else _round_ms((now - self._last) * 1000.0)
+        )
+        self._last = now
+        self._step_idx += 1
+        self.step_timings[name] = step_ms
+
+        log_stderr(
+            level,
+            self._component,
+            event,
+            system=self._system,
+            service=service,
+            step=f"{self._step_idx}.{name}",
+            request_id=self._request_id,
+            correlation_id=self._correlation_id,
+            duration_ms=step_ms,
+            elapsed_ms=_round_ms((now - self._start) * 1000.0),
+            input_data=input_data,
+            output_data=output_data,
+            meta=meta,
+        )
+        return step_ms

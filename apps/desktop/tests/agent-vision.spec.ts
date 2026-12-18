@@ -83,7 +83,7 @@ print(make_jpeg_b64(320, 240))
       spec.command,
       [...spec.prefixArgs, "-c", pyScript],
       {
-        timeout: 15000,
+        timeout: 30000,
         windowsHide: true,
         env: {
           ...process.env,

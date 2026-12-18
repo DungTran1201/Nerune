@@ -180,9 +180,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/memory/engine/learning-job-scheduler.service.ts": {
-    "mtime": 1797436522.9794743,
-    "seen": 1797520759.407575,
-    "ast_hash": "b7f18a255b5971566dc7bf009b0ff688",
+    "mtime": 1797564272.6738713,
+    "seen": 1797564513.084827,
+    "ast_hash": "7f269b2aad0af17dc600ee003d76d82d",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/memory/engine/local-attention-router.ts": {
@@ -342,9 +342,9 @@
     "semantic_hash": "efaf5f54b6a52e589b7017c165f3730f"
   },
   "apps/desktop/electron/server/routes/chat.routes.ts": {
-    "mtime": 1797432708.5956542,
-    "seen": 1797433820.3161535,
-    "ast_hash": "b8cb34aa3c9a723c4c5ef853c6c95d26",
+    "mtime": 1797564519.7086143,
+    "seen": 1797564617.8466523,
+    "ast_hash": "d3507009510276d7967122b8dcc2318c",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/routes/companion.routes.ts": {
@@ -414,15 +414,15 @@
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/runtime/python-interpreter.ts": {
-    "mtime": 1797433360.9544654,
-    "seen": 1797433820.3161535,
-    "ast_hash": "65540a61f1a9490db37a0317fd3165e0",
+    "mtime": 1797562265.8464403,
+    "seen": 1797562532.2683947,
+    "ast_hash": "3f00c991f97743e9ec40315202041b11",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/runtime/python-sidecar-gateway.ts": {
-    "mtime": 1797433652.1070933,
-    "seen": 1797433820.3161535,
-    "ast_hash": "32c827c872c23c843f27cbb83f882ce7",
+    "mtime": 1797564519.833973,
+    "seen": 1797564617.8466523,
+    "ast_hash": "7ce877acf74855f6f86d5d478b651356",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/runtime/request-registry.ts": {
@@ -438,9 +438,9 @@
     "semantic_hash": "98ef70559ae4d190df276787cfe85688"
   },
   "apps/desktop/electron/server/server.ts": {
-    "mtime": 1797259582.6052911,
-    "seen": 1797260403.4035306,
-    "ast_hash": "c7128c29d88cba954fe94ca7d4b1b581",
+    "mtime": 1797564253.670773,
+    "seen": 1797564513.084827,
+    "ast_hash": "849837914f8240f524d076ddcbaca611",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/context-composer.service.ts": {
@@ -462,16 +462,16 @@
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/local-model-manager.service.ts": {
-    "mtime": 1797259843.3730638,
-    "seen": 1797260403.4035306,
-    "ast_hash": "7c41326edbf3c1451357b0f00901d3e3",
+    "mtime": 1797562391.6744924,
+    "seen": 1797562532.2683947,
+    "ast_hash": "2c05ccac3c2499a1c8f9c446ee8fea2c",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/logger.ts": {
-    "mtime": 1795934285.266317,
-    "seen": 1796562348.4382873,
-    "ast_hash": "f4a440199f90eb523fd0f76ed9e19a20",
-    "semantic_hash": "f4a440199f90eb523fd0f76ed9e19a20"
+    "mtime": 1797564376.6483414,
+    "seen": 1797564513.084827,
+    "ast_hash": "e5c84ef4c52bd8da1ff15c559dc3d987",
+    "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/url-context.service.ts": {
     "mtime": 1797433518.3556778,
@@ -816,9 +816,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/ConnectionsView.vue": {
-    "mtime": 1797259847.2109287,
-    "seen": 1797260403.4035306,
-    "ast_hash": "e063c16f9d423a12cd7dbfa8a3c9b4ba",
+    "mtime": 1797527530.8819447,
+    "seen": 1797562532.2683947,
+    "ast_hash": "0bd1af147f333ae9970375648815a7cc",
     "semantic_hash": ""
   },
   "apps/desktop/src/workspace/views/DiagnosticsView.vue": {
@@ -918,9 +918,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/ai-runtime-contracts.spec.ts": {
-    "mtime": 1796739378.1747081,
-    "seen": 1796910068.4669993,
-    "ast_hash": "ebcd93ae0f453287b0ed2070a2a9accd",
+    "mtime": 1797564376.6677504,
+    "seen": 1797564513.084827,
+    "ast_hash": "06713ca4d145d53e21fda310791b609f",
     "semantic_hash": ""
   },
   "apps/desktop/tests/amem-11-regression-audit.spec.ts": {
@@ -1080,9 +1080,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/model-manager.spec.ts": {
-    "mtime": 1797259848.5942142,
-    "seen": 1797260403.4035306,
-    "ast_hash": "06ecda729d271731f1693e7606447d33",
+    "mtime": 1797562397.1043677,
+    "seen": 1797562532.2683947,
+    "ast_hash": "402ee6cb8bf2c33756560617ab8d6c5c",
     "semantic_hash": ""
   },
   "apps/desktop/tests/neural-memory-e2e.spec.ts": {
@@ -1260,9 +1260,9 @@
     "semantic_hash": ""
   },
   "packages/platform-contracts/src/index.ts": {
-    "mtime": 1797433561.7905803,
-    "seen": 1797433820.3161535,
-    "ast_hash": "ce37880824767fb45f38126b77588e5a",
+    "mtime": 1797527475.4428608,
+    "seen": 1797562532.2683947,
+    "ast_hash": "ff651aa5dd0a1d9e3bd67f4e773b76db",
     "semantic_hash": ""
   },
   "packages/platform-contracts/src/neural-memory.ts": {
@@ -1440,10 +1440,10 @@
     "semantic_hash": "e8b61a1d8ed3c70101faf17d0c706583"
   },
   "services/ai-runtime/src/ycw_runtime/logging_setup.py": {
-    "mtime": 1795934286.413506,
-    "seen": 1796562348.439285,
-    "ast_hash": "48df20f6c1ebf6e02e40661eae356fd8",
-    "semantic_hash": "48df20f6c1ebf6e02e40661eae356fd8"
+    "mtime": 1797564221.9119236,
+    "seen": 1797564513.085827,
+    "ast_hash": "3427845ae041941d0e21d8d39ba2c237",
+    "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/main.py": {
     "mtime": 1797433318.570043,
@@ -1494,9 +1494,9 @@
     "semantic_hash": "a679375a5bca9d8a63c53d10b12d71c4"
   },
   "services/ai-runtime/src/ycw_runtime/orchestration/agent_runner.py": {
-    "mtime": 1797259582.7840421,
-    "seen": 1797260403.4035306,
-    "ast_hash": "77b4de949fea59ef46cca3d37c8b835a",
+    "mtime": 1797564305.9101052,
+    "seen": 1797564513.085827,
+    "ast_hash": "fea36180a094d319c146ed24e1503ff1",
     "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/orchestration/context.py": {
@@ -1506,9 +1506,9 @@
     "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/orchestration/langchain_adapter.py": {
-    "mtime": 1797259582.7850423,
-    "seen": 1797260403.4035306,
-    "ast_hash": "f50dca3adf7fcddc9cf2d9372dfaeefd",
+    "mtime": 1797564305.7945278,
+    "seen": 1797564513.085827,
+    "ast_hash": "a479cb8405398cfb6f41cec22dced6f1",
     "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/protocol/__init__.py": {
@@ -1548,9 +1548,9 @@
     "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/providers/base.py": {
-    "mtime": 1797259582.7860425,
-    "seen": 1797260403.4035306,
-    "ast_hash": "35350727acbe0e7cf1300946d0b35e72",
+    "mtime": 1797564305.6463985,
+    "seen": 1797564513.085827,
+    "ast_hash": "f4906779a576cb8d85d27b737b672dfa",
     "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/providers/gemini.py": {
@@ -1560,9 +1560,9 @@
     "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/providers/local.py": {
-    "mtime": 1797433360.761346,
-    "seen": 1797433820.317151,
-    "ast_hash": "0cf1fa2c7e80bc1c2617840cb689cc4d",
+    "mtime": 1797564334.3058724,
+    "seen": 1797564513.085827,
+    "ast_hash": "d46ce8c219de99841e37121f7428b06e",
     "semantic_hash": ""
   },
   "services/ai-runtime/src/ycw_runtime/providers/openai.py": {
@@ -1614,9 +1614,9 @@
     "semantic_hash": "a04204e47b943e7f9d4908402408d484"
   },
   "services/ai-runtime/tests/test_local_provider_and_protocol.py": {
-    "mtime": 1797259582.7890413,
-    "seen": 1797260403.4035306,
-    "ast_hash": "2e03bb5c728adf87a0b27499c383f6cd",
+    "mtime": 1797563715.5283656,
+    "seen": 1797563774.6828508,
+    "ast_hash": "4d821259be4a41cb8db7eaa5bc2c0872",
     "semantic_hash": ""
   },
   "services/ai-runtime/tests/test_multimodal_attachments.py": {
@@ -1638,10 +1638,10 @@
     "semantic_hash": "1f1f44ae74eed21506c34cefc13ad7ab"
   },
   "services/ai-runtime/tests/test_protocol_and_redaction.py": {
-    "mtime": 1795932953.437161,
-    "seen": 1796562348.439285,
-    "ast_hash": "c40d2df55726ecc40cf1784e65ec43dc",
-    "semantic_hash": "c40d2df55726ecc40cf1784e65ec43dc"
+    "mtime": 1797564349.0567389,
+    "seen": 1797564513.085827,
+    "ast_hash": "4ce74d8c87fc2aac5eaf094f95ce4970",
+    "semantic_hash": ""
   },
   "services/ai-runtime/tests/test_provider_adapters_and_streaming.py": {
     "mtime": 1797011991.3345022,
@@ -3570,9 +3570,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/local-resource-monitor.service.ts": {
-    "mtime": 1797433619.1512196,
-    "seen": 1797433820.3161535,
-    "ast_hash": "289292f45c5d87e50501bfcc6a751d50",
+    "mtime": 1797562003.341337,
+    "seen": 1797562532.2683947,
+    "ast_hash": "2a31a272564161cf82442330a8d11912",
     "semantic_hash": ""
   },
   "apps/desktop/electron/server/services/model-usage.service.ts": {
@@ -4002,9 +4002,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/agent-vision.spec.ts": {
-    "mtime": 1796739378.1747081,
-    "seen": 1796910068.4669993,
-    "ast_hash": "ebb410819691e92ed4e3d57d172b80de",
+    "mtime": 1797562391.9619617,
+    "seen": 1797562532.2683947,
+    "ast_hash": "d97ff342e9be5b6dbb8681f511f54cb3",
     "semantic_hash": ""
   },
   "apps/desktop/tests/code-sandbox-packages.spec.ts": {
@@ -4032,9 +4032,9 @@
     "semantic_hash": ""
   },
   "apps/desktop/tests/model-usage-dashboard.spec.ts": {
-    "mtime": 1797432454.5302248,
-    "seen": 1797433820.3161535,
-    "ast_hash": "b8760bf58359490fcc7d0dbf1874069b",
+    "mtime": 1797562391.8480535,
+    "seen": 1797562532.2683947,
+    "ast_hash": "f93226774ff0319fb56d73d314733ad3",
     "semantic_hash": ""
   },
   "apps/desktop/tests/solaris-filesystem-security.spec.ts": {

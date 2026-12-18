@@ -179,6 +179,17 @@ const readyLocalModels = computed(() =>
   store.state.localModels.filter((m) => m.status === "ready"),
 );
 
+const hfSelectedFile = computed(
+  () =>
+    hfGgufFiles.value.find((f) => f.filename === hfSelectedFilename.value) ||
+    null,
+);
+
+const safetensorsRuntimeMissing = computed(() => {
+  const caps = store.state.localResourceTelemetry?.runtime?.localCapabilities;
+  return caps ? !caps.safetensorsReady : false;
+});
+
 const activeAgent = computed(
   () =>
     store.state.agents.find((a) => a.id === store.state.activeAgentId) ||
@@ -1290,6 +1301,22 @@ function eligibilityLabel(tier: LocalModelItem["eligibility"]["tier"]): string {
             {{ hfDownloading ? "Starting..." : "Download Model" }}
           </button>
         </div>
+        <p
+          v-if="
+            hfSelectedFile?.format === 'safetensors' &&
+            safetensorsRuntimeMissing
+          "
+          id="hf-safetensors-runtime-warning"
+          class="error-banner"
+          role="status"
+          style="margin-top: 10px; margin-bottom: 0"
+        >
+          Safetensors weights require <code>safetensors</code>,
+          <code>torch</code>, and <code>transformers</code> in the Python
+          runtime (currently unavailable). Install via
+          <code>setup.bat --with-safetensors</code> or choose a
+          <code>.gguf</code> repository for built-in zero-config inference.
+        </p>
       </section>
 
       <!-- Local Qwen3 Model Cards -->

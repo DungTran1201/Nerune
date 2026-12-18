@@ -72,10 +72,10 @@ function probePythonVersion(
       [
         ...prefixArgs,
         "-c",
-        "import sys, pydantic, httpx, langchain_core, langgraph; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')",
+        "import importlib.util, sys, pydantic, httpx; assert importlib.util.find_spec('langchain_core') and importlib.util.find_spec('langgraph'); print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')",
       ],
       {
-        timeout: 6000,
+        timeout: 12000,
         windowsHide: true,
         env: buildIsolatedPythonEnv(runtimeSrcDir),
       },

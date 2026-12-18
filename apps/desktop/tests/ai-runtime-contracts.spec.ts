@@ -3,7 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AI_RUNTIME_PROTOCOL_VERSION } from "@vrm/platform-contracts";
-import { redactSensitiveData } from "../electron/server/services/logger.js";
+import {
+  createExecutionTrace,
+  createLogger,
+  redactSensitiveData,
+} from "../electron/server/services/logger.js";
 import {
   sanitizeToolFunctionName,
   toToolJsonSchema,
@@ -117,5 +121,87 @@ describe("Phase 01 Contracts: AI Runtime Schemas, Sanitization & Secret Redactio
     expect(scrubbed.nested.note).not.toContain("AIzaSy");
     expect(scrubbed.nested.note).not.toContain("sk-ant-api03");
     expect(scrubbed.nested.note).toContain("[REDACTED]");
+  });
+
+  it("emits real-time numbered execution flow steps and per-step timings", async () => {
+    const prevVerbose = process.env.YCW_VERBOSE_TEST_LOGS;
+    const prevColor = process.env.YCW_LOG_COLOR;
+    const prevFormat = process.env.YCW_LOG_FORMAT;
+    const chunks: string[] = [];
+    const origWrite = process.stderr.write.bind(process.stderr);
+
+    process.env.YCW_VERBOSE_TEST_LOGS = "1";
+    process.env.YCW_LOG_COLOR = "0";
+    delete process.env.YCW_LOG_FORMAT;
+    (process.stderr as any).write = (chunk: string | Uint8Array) => {
+      chunks.push(
+        typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"),
+      );
+      return true;
+    };
+
+    try {
+      const testLogger = createLogger("ChatRoutes");
+      const trace = createExecutionTrace(testLogger, {
+        correlationId: "corr-99887766",
+        requestId: "req-step-1",
+      });
+
+      const syncVal = trace.measureSync(
+        "intent_routing",
+        () => "knowledge_query",
+        {
+          service: "ContextComposer.routeIntent",
+          describeOutput: (intent) => ({ intent }),
+        },
+      );
+      expect(syncVal).toBe("knowledge_query");
+
+      await trace.measureAsync(
+        "sidecar_call",
+        async () => {
+          await new Promise((r) => setTimeout(r, 15));
+          return { ok: true };
+        },
+        {
+          service: "PythonSidecarGateway",
+          describeOutput: (r) => r,
+        },
+      );
+
+      const breakdown = trace.getStepBreakdown();
+      expect(Object.keys(breakdown)).toEqual([
+        "intent_routing",
+        "sidecar_call",
+      ]);
+      expect(breakdown.sidecar_call).toBeGreaterThanOrEqual(5);
+
+      const prettyOut = chunks.join("");
+      expect(prettyOut).toContain("step=1.intent_routing");
+      expect(prettyOut).toContain("step=2.sidecar_call");
+      expect(prettyOut).toContain("corr=corr-998");
+      expect(prettyOut).toContain("req=req-step-1");
+      expect(prettyOut).toContain("@");
+
+      chunks.length = 0;
+      process.env.YCW_LOG_FORMAT = "json";
+      trace.step("persist_reply", {
+        service: "ConversationService",
+        durationMs: 4.3,
+        output: { saved: true },
+      });
+      const jsonLine = JSON.parse(chunks.join("").trim());
+      expect(jsonLine.step).toBe("3.persist_reply");
+      expect(jsonLine.durationMs).toBe(4.3);
+      expect(typeof jsonLine.elapsedMs).toBe("number");
+    } finally {
+      (process.stderr as any).write = origWrite;
+      if (prevVerbose === undefined) delete process.env.YCW_VERBOSE_TEST_LOGS;
+      else process.env.YCW_VERBOSE_TEST_LOGS = prevVerbose;
+      if (prevColor === undefined) delete process.env.YCW_LOG_COLOR;
+      else process.env.YCW_LOG_COLOR = prevColor;
+      if (prevFormat === undefined) delete process.env.YCW_LOG_FORMAT;
+      else process.env.YCW_LOG_FORMAT = prevFormat;
+    }
   });
 });

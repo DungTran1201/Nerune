@@ -774,6 +774,10 @@ export interface LocalResourceTelemetrySnapshot {
     cpuPercent: number;
     activeRequests: number;
     loadedLocalModels: LoadedLocalModelInfo[];
+    localCapabilities?: {
+      ggufReady: boolean;
+      safetensorsReady: boolean;
+    };
   };
 }
 

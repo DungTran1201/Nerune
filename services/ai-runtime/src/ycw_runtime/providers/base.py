@@ -142,6 +142,8 @@ class ProviderChatRequest:
     timeout_sec: float = 180.0
     base_url: str | None = None
     stable_prompt_prefix: str | None = None
+    request_id: str | None = None
+    correlation_id: str | None = None
 
 
 @dataclass

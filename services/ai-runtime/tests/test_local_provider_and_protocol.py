@@ -729,6 +729,287 @@ async def test_local_provider_loads_and_streams_safetensors_with_mocked_transfor
     assert adapter.unload_all() == 1
 
 
+@pytest.mark.anyio
+async def test_local_provider_safetensors_token_iterator_streaming(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import queue as py_queue
+    import struct
+
+    header_bytes = json.dumps({"__metadata__": {"format": "pt"}}).encode("utf-8")
+    st_file = tmp_path / "model.safetensors"
+    st_file.write_bytes(struct.pack("<Q", len(header_bytes)) + header_bytes)
+    (tmp_path / "config.json").write_text('{"model_type": "qwen3"}', encoding="utf-8")
+
+    class FakeTensor:
+        def __init__(self, shape: tuple[int, ...]) -> None:
+            self.shape = shape
+
+    class FakeInputs(dict):
+        def to(self, _device):
+            return self
+
+    class FakeTokenizer:
+        pad_token_id = None
+        eos_token_id = 151643
+
+        @classmethod
+        def from_pretrained(cls, _model_dir, **_kwargs):
+            return cls()
+
+        def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True):
+            return "\n".join(str(m.get("content") or "") for m in messages)
+
+        def __call__(self, _text, **_kwargs):
+            return FakeInputs({"input_ids": FakeTensor((1, 5))})
+
+        def encode(self, text: str, add_special_tokens=False):
+            return text.split()
+
+    class FakeStreamer:
+        def __init__(self, _tok, **_kwargs) -> None:
+            self._q: py_queue.Queue[str | None] = py_queue.Queue()
+
+        def push(self, piece: str) -> None:
+            self._q.put(piece)
+
+        def end(self) -> None:
+            self._q.put(None)
+
+        def __iter__(self):
+            while True:
+                item = self._q.get()
+                if item is None:
+                    return
+                yield item
+
+    class FakeStoppingCriteria:
+        pass
+
+    class FakeStoppingCriteriaList(list):
+        pass
+
+    class FakeModel:
+        device = "cpu"
+
+        @classmethod
+        def from_pretrained(cls, _model_dir, *, dtype=None, local_files_only=False, use_safetensors=False, low_cpu_mem_usage=False):
+            assert dtype == "auto"
+            assert local_files_only is True
+            assert use_safetensors is True
+            assert low_cpu_mem_usage is True
+            return cls()
+
+        def generate(self, **kwargs):
+            assert kwargs.get("pad_token_id") == 151643
+            streamer = kwargs["streamer"]
+            for tok in ("Hello ", "streamed ", "world!"):
+                streamer.push(tok)
+            streamer.end()
+
+    class _NoGrad:
+        def __enter__(self):
+            return None
+
+        def __exit__(self, *_args):
+            return False
+
+    fake_torch = SimpleNamespace(
+        cuda=SimpleNamespace(is_available=lambda: False),
+        no_grad=lambda: _NoGrad(),
+    )
+    fake_transformers = SimpleNamespace(
+        AutoTokenizer=FakeTokenizer,
+        AutoModelForCausalLM=FakeModel,
+        TextIteratorStreamer=FakeStreamer,
+        StoppingCriteria=FakeStoppingCriteria,
+        StoppingCriteriaList=FakeStoppingCriteriaList,
+    )
+    monkeypatch.setitem(sys.modules, "safetensors", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "transformers", fake_transformers)
+
+    adapter = LocalProviderAdapter()
+    deltas: list[str] = []
+
+    async def _on_delta(text: str | None, _usage) -> None:
+        if text:
+            deltas.append(text)
+
+    async with httpx.AsyncClient() as client:
+        res = await adapter.stream_chat(
+            client,
+            "",
+            ProviderChatRequest(
+                model="hf--Qwen--Qwen3-0.6B-Base",
+                messages=[],
+                system_prompt="Be concise",
+                model_path=str(st_file),
+                context_length=2048,
+            ),
+            _on_delta,
+        )
+
+    assert deltas == ["Hello ", "streamed ", "world!"]
+    assert res.content == "Hello streamed world!"
+    assert res.usage is not None
+    assert res.usage.promptTokens == 5
+    assert res.usage.completionTokens == 3
+    assert res.usage.totalTokens == 8
+    assert adapter.unload_all() == 1
+
+
+@pytest.mark.anyio
+async def test_local_provider_safetensors_strict_chat_template_and_empty_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Regression test for Qwen3.5 chat_template ('No user query found in messages.')
+    when history is empty or lacks a user message after budget trimming.
+    """
+    import struct
+
+    from ycw_runtime.orchestration.agent_runner import AgentRunner
+    from ycw_runtime.protocol.models import AgentSpec, ChatRequestPayload
+    from ycw_runtime.protocol.ndjson import NdjsonTransport
+    from ycw_runtime.providers.router import ProviderRouter
+    from ycw_runtime.runtime.tool_bridge import ToolBridge
+
+    model_dir = tmp_path / "hf--Qwen--Qwen3.5-0.8B-Base"
+    model_dir.mkdir(parents=True, exist_ok=True)
+    (model_dir / "config.json").write_text('{"architectures": ["Qwen3_5ForConditionalGeneration"]}')
+    st_file = model_dir / "model.safetensors-00001-of-00001.safetensors"
+    header = json.dumps({"__metadata__": {"format": "pt"}}).encode("utf-8")
+    st_file.write_bytes(struct.pack("<Q", len(header)) + header + b"\x00" * 16)
+
+    seen_template_messages: list[list[dict[str, str]]] = []
+
+    class FakeTensor:
+        def __init__(self, shape: tuple[int, ...]) -> None:
+            self.shape = shape
+
+        def __getitem__(self, item):
+            return self
+
+        def __len__(self) -> int:
+            return self.shape[-1]
+
+    class FakeInputs(dict):
+        def to(self, _device):
+            return self
+
+    class StrictQwen35Tokenizer:
+        pad_token_id = 248044
+        eos_token_id = 248044
+
+        @classmethod
+        def from_pretrained(cls, _model_dir, **_kwargs):
+            return cls()
+
+        def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True):
+            seen_template_messages.append([dict(m) for m in messages])
+            has_sys_after_first = any(
+                i > 0 and m.get("role") == "system" for i, m in enumerate(messages)
+            )
+            if has_sys_after_first:
+                raise RuntimeError("System message must be at the beginning.")
+            has_user_query = any(
+                m.get("role") == "user"
+                and not (
+                    str(m.get("content") or "").strip().startswith("<tool_response>")
+                    and str(m.get("content") or "").strip().endswith("</tool_response>")
+                )
+                for m in messages
+            )
+            if not has_user_query:
+                raise RuntimeError("No user query found in messages.")
+            return "\n".join(f"{m['role']}:{m['content']}" for m in messages)
+
+        def __call__(self, _text, **_kwargs):
+            return FakeInputs({"input_ids": FakeTensor((1, 4))})
+
+        def decode(self, _ids, skip_special_tokens=True):
+            return "Hello from Qwen3.5!"
+
+    class FakeModel:
+        device = "cpu"
+
+        @classmethod
+        def from_pretrained(cls, _model_dir, **_kwargs):
+            return cls()
+
+        def generate(self, **kwargs):
+            assert "top_p" not in kwargs  # greedy when temperature == 0.0
+            assert "top_k" not in kwargs
+            return [[1, 2, 3, 4, 10, 11]]
+
+    class _NoGrad:
+        def __enter__(self):
+            return None
+
+        def __exit__(self, *_args):
+            return False
+
+    fake_torch = SimpleNamespace(
+        cuda=SimpleNamespace(is_available=lambda: False),
+        no_grad=lambda: _NoGrad(),
+    )
+    fake_transformers = SimpleNamespace(
+        AutoTokenizer=StrictQwen35Tokenizer,
+        AutoModelForCausalLM=FakeModel,
+    )
+    monkeypatch.setitem(sys.modules, "safetensors", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "transformers", fake_transformers)
+
+    # 1. Direct adapter call with system-only messages must still inject a user turn
+    adapter = LocalProviderAdapter()
+    async with httpx.AsyncClient() as client:
+        direct_res = await adapter.generate_chat(
+            client,
+            "",
+            ProviderChatRequest(
+                model="hf--Qwen--Qwen3.5-0.8B-Base",
+                messages=[],
+                system_prompt="Be helpful.",
+                model_path=str(st_file),
+                temperature=0.0,
+            ),
+            stream=False,
+        )
+    assert direct_res.content == "Hello from Qwen3.5!"
+    assert any(m["role"] == "user" for m in seen_template_messages[-1])
+
+    # 2. AgentRunner call when TS budget manager trimmed history=[] must preserve req.userMessage
+    class CaptureTransport(NdjsonTransport):
+        async def emit(self, _msg_type, _req_id, _corr_id, _payload):
+            return None
+
+    transport = CaptureTransport()
+    router = ProviderRouter(adapters=[adapter])
+    runner = AgentRunner(router, transport, ToolBridge(transport))
+    req = ChatRequestPayload(
+        provider="local",
+        model="hf--Qwen--Qwen3.5-0.8B-Base",
+        modelPath=str(st_file),
+        userMessage="What is 2+2?",
+        history=[],
+        agent=AgentSpec(id="a1", name="Nerune"),
+        stream=False,
+        temperature=0.0,
+    )
+    out = await runner.run_chat("req-qwen35-1", "corr-qwen35-1", req)
+    await router.aclose()
+
+    assert out["content"] == "Hello from Qwen3.5!"
+    assert any(
+        m["role"] == "user" and "What is 2+2?" in m["content"]
+        for m in seen_template_messages[-1]
+    )
+
+
+
+
 
 
 

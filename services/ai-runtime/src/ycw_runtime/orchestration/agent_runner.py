@@ -24,9 +24,10 @@ from tenacity import (
     wait_exponential,
 )
 
-from ..logging_setup import log_stderr
+from ..logging_setup import ExecutionTrace, log_stderr
 from ..memory.retriever import MemoryRetriever
 from ..protocol.models import (
+    ChatMessageItem,
     ChatRequestPayload,
     StructuredToolCall,
     TokenUsage,
@@ -128,6 +129,8 @@ class _GraphRunContext:
     seen_recall_queries: set[str] = field(default_factory=set)
     recall_exhausted: bool = False
     streamed_text_parts: list[str] = field(default_factory=list)
+    trace: ExecutionTrace | None = None
+    first_token_logged: bool = False
 
 
 class AgentGraphState(TypedDict):
@@ -200,6 +203,17 @@ class AgentRunner:
     ) -> None:
         if text:
             ctx.streamed_text_parts.append(text)
+            if not ctx.first_token_logged and ctx.trace is not None:
+                ctx.first_token_logged = True
+                ctx.trace.step(
+                    "first_token_streamed",
+                    service=f"{ctx.req.provider.capitalize()}Stream",
+                    duration_ms=ctx.trace.elapsed_ms(),
+                    output_data={
+                        "ttftMs": ctx.trace.elapsed_ms(),
+                        "chunkChars": len(text),
+                    },
+                )
         if not ctx.req.stream:
             return
         if text:
@@ -228,22 +242,53 @@ class AgentRunner:
     ) -> dict[str, Any]:
         ctx: _GraphRunContext = config["configurable"]["ctx"]
         req = ctx.req
+        t0 = time.perf_counter()
         memory_summary: str | None = None
+        mem_rank_ms = 0.0
         if (
             req.agent.memoryRetention
             and req.candidateMemories
             and "<memory_capsule" not in (req.systemPrompt or "")
         ):
+            t_mem = time.perf_counter()
             ranked = await self._retriever.rank_and_compress(
                 req.userMessage,
                 req.candidateMemories,
                 top_k=4,
                 max_chars=2000,
             )
+            mem_rank_ms = (time.perf_counter() - t_mem) * 1000.0
             memory_summary = ranked["compressedSummary"] or None
 
         system_prompt = compose_system_prompt(req, memory_summary=memory_summary)
-        lc_messages = to_langchain_messages(system_prompt, req.history)
+        effective_history = list(req.history)
+        user_text = (req.userMessage or "").strip()
+        if user_text:
+            last_msg = effective_history[-1] if effective_history else None
+            has_user_msg = any(m.role == "user" for m in effective_history)
+            if not has_user_msg or (
+                last_msg is not None and last_msg.role == "assistant"
+            ):
+                effective_history.append(
+                    ChatMessageItem(
+                        role="user",
+                        content=req.userMessage,
+                        attachments=list(req.attachments or []),
+                    )
+                )
+        lc_messages = to_langchain_messages(system_prompt, effective_history)
+        if ctx.trace is not None:
+            ctx.trace.step(
+                "langgraph_prepare_context",
+                service="LangGraph.prepare_context",
+                duration_ms=(time.perf_counter() - t0) * 1000.0,
+                output_data={
+                    "messages": len(lc_messages),
+                    "promptChars": len(system_prompt),
+                    "candidateMemories": len(req.candidateMemories),
+                    "memRankMs": round(mem_rank_ms),
+                },
+            )
         return {
             "messages": lc_messages,
             "turn": 0,
@@ -344,6 +389,8 @@ class AgentRunner:
         self, state: AgentGraphState, config: RunnableConfig
     ) -> dict[str, Any]:
         ctx: _GraphRunContext = config["configurable"]["ctx"]
+        call_started = time.perf_counter()
+        turn_num = state["turn"] + 1
 
         if ctx.uses_native_lc_model:
             ai_msg = await self._invoke_native_lc_runnable(
@@ -394,6 +441,19 @@ class AgentRunner:
                 fallback_msg.content
             )
             ai_msg = fallback_msg
+
+        if ctx.trace is not None:
+            ctx.trace.step(
+                f"langgraph_model_turn_{turn_num}",
+                service=f"{ctx.req.provider.capitalize()}Model",
+                duration_ms=(time.perf_counter() - call_started) * 1000.0,
+                output_data={
+                    "turn": turn_num,
+                    "model": str(ai_msg.additional_kwargs.get("model") or state["final_model"]).removeprefix("models/"),
+                    "toolCalls": len(pending_calls),
+                    "chars": len(text_content),
+                },
+            )
 
         model_used = str(
             ai_msg.additional_kwargs.get("model") or state["final_model"]
@@ -449,6 +509,7 @@ class AgentRunner:
     ) -> dict[str, Any]:
         ctx: _GraphRunContext = config["configurable"]["ctx"]
         req = ctx.req
+        tools_started = time.perf_counter()
         confirmed_ids = set(req.confirmedToolCallIds)
         messages = list(state["messages"])
         needs_confirmation = False
@@ -632,6 +693,18 @@ class AgentRunner:
                 or f"Action requires your confirmation before running: {names}."
             )
 
+        if ctx.trace is not None:
+            ctx.trace.step(
+                f"langgraph_execute_tools_{state['turn'] + 1}",
+                service="ToolBridge",
+                duration_ms=(time.perf_counter() - tools_started) * 1000.0,
+                output_data={
+                    "calls": len(state["pending_calls"]),
+                    "succeeded": any_succeeded,
+                    "needsConfirmation": needs_confirmation,
+                },
+            )
+
         return updates
 
     def _route_after_tools(self, state: AgentGraphState) -> str:
@@ -653,6 +726,12 @@ class AgentRunner:
         started = time.perf_counter()
         adapter = self._router.get(req.provider)
         service_name = f"{req.provider.capitalize()}LangChainAdapter"
+        trace = ExecutionTrace(
+            "AgentRunner",
+            system="PY-AIRuntime",
+            request_id=request_id,
+            correlation_id=correlation_id,
+        )
 
         log_stderr(
             "info",
@@ -732,6 +811,8 @@ class AgentRunner:
                     timeout_sec=max(1.0, req.timeoutMs / 1000.0),
                     base_url=req.baseUrl,
                     streaming_enabled=req.stream,
+                    request_id=request_id,
+                    correlation_id=correlation_id,
                     on_delta=_stream_cb if req.stream else None,
                 )
 
@@ -750,6 +831,7 @@ class AgentRunner:
                 base_llm=base_llm,
                 uses_native_lc_model=uses_native,
                 cleanup_callbacks=cleanup_callbacks,
+                trace=trace,
             )
 
             initial_state: AgentGraphState = {
@@ -789,12 +871,14 @@ class AgentRunner:
                 request_id=request_id,
                 correlation_id=correlation_id,
                 duration_ms=latency_ms,
+                elapsed_ms=trace.elapsed_ms(),
                 output_data={
                     "model": final_state["final_model"],
                     "finish": final_state["finish_reason"],
                     "chars": len(final_state["final_content"]),
                     "tools": len(ctx.tool_executions),
                 },
+                meta={"stepsMs": trace.step_timings},
             )
             return out
         except ProviderError as exc:

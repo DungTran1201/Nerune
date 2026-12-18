@@ -51,6 +51,8 @@ class YcwProviderChatModel(BaseChatModel):
     base_url: str | None = None
     stable_prompt_prefix: str | None = None
     streaming_enabled: bool = True
+    request_id: str | None = None
+    correlation_id: str | None = None
 
     _adapter: ProviderAdapter = PrivateAttr()
     _client: httpx.AsyncClient = PrivateAttr()
@@ -81,6 +83,8 @@ class YcwProviderChatModel(BaseChatModel):
         base_url: str | None = None,
         stable_prompt_prefix: str | None = None,
         streaming_enabled: bool = True,
+        request_id: str | None = None,
+        correlation_id: str | None = None,
         on_delta: DeltaEmitter | None = None,
     ) -> None:
         super().__init__(
@@ -100,6 +104,8 @@ class YcwProviderChatModel(BaseChatModel):
             base_url=base_url,
             stable_prompt_prefix=stable_prompt_prefix,
             streaming_enabled=streaming_enabled,
+            request_id=request_id,
+            correlation_id=correlation_id,
         )
         self._adapter = adapter
         self._client = client
@@ -157,6 +163,8 @@ class YcwProviderChatModel(BaseChatModel):
             timeout_sec=self.timeout_sec,
             base_url=self.base_url,
             stable_prompt_prefix=self.stable_prompt_prefix,
+            request_id=self.request_id,
+            correlation_id=self.correlation_id,
         )
 
         emitted_text = False

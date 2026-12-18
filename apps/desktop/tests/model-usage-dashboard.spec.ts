@@ -391,7 +391,13 @@ describe("Unified Model Manager: API Key Vault, Real-Time Usage Dashboard & Reso
 
       // 429 automatic local fallback still works without quota limit rules
       await localManager.startDownload("qwen3-0.6b");
-      await new Promise((r) => setTimeout(r, 60));
+      for (
+        let i = 0;
+        i < 40 && !localManager.getReadyModelPath("qwen3-0.6b");
+        i++
+      ) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
       failGeminiWith429 = true;
 
       const fbRes = await api("/api/v1/chat/completions", {

@@ -22,6 +22,7 @@ set "ELECTRON_RUN_AS_NODE="
 rem --- Default options ---
 set "OPT_VERIFY=0"
 set "OPT_WITH_ML=0"
+set "OPT_WITH_SAFETENSORS=0"
 set "OPT_SKIP_PYTHON=0"
 set "OPT_SKIP_VRM=0"
 set "OPT_SKIP_BUILD=0"
@@ -41,6 +42,11 @@ if /i "%~1"=="--verify" (
 )
 if /i "%~1"=="--with-ml" (
     set "OPT_WITH_ML=1"
+    shift
+    goto :parse_args
+)
+if /i "%~1"=="--with-safetensors" (
+    set "OPT_WITH_SAFETENSORS=1"
     shift
     goto :parse_args
 )
@@ -91,6 +97,7 @@ echo.
 echo Options:
 echo   --verify           Run lint, typecheck, Vitest, pytest, and governance checks after setup
 echo   --with-ml          Install optional Python ML extras (numpy, onnxruntime) into .venv
+echo   --with-safetensors Install optional Safetensors engine (safetensors, torch, transformers, accelerate) into .venv
 echo   --skip-python      Skip Python AI sidecar .venv setup (uses LocalTSRuntimeGateway fallback)
 echo   --skip-vrm         Skip downloading AvatarSample_B.vrm (~21 MB)
 echo   --skip-build       Build shared workspace packages only; skip full desktop build
@@ -252,11 +259,21 @@ if errorlevel 1 (
 )
 
 if "%OPT_WITH_ML%"=="1" (
-    echo [INFO] Installing ycw-ai-runtime[dev,perf,ml] + pyyaml...
-    "%VENV_PY%" -m pip install -e ".\services\ai-runtime[dev,perf,ml]" pyyaml
+    if "%OPT_WITH_SAFETENSORS%"=="1" (
+        echo [INFO] Installing ycw-ai-runtime[dev,perf,ml,safetensors] + pyyaml...
+        "%VENV_PY%" -m pip install -e ".\services\ai-runtime[dev,perf,ml,safetensors]" pyyaml
+    ) else (
+        echo [INFO] Installing ycw-ai-runtime[dev,perf,ml] + pyyaml...
+        "%VENV_PY%" -m pip install -e ".\services\ai-runtime[dev,perf,ml]" pyyaml
+    )
 ) else (
-    echo [INFO] Installing ycw-ai-runtime[dev,perf] + pyyaml...
-    "%VENV_PY%" -m pip install -e ".\services\ai-runtime[dev,perf]" pyyaml
+    if "%OPT_WITH_SAFETENSORS%"=="1" (
+        echo [INFO] Installing ycw-ai-runtime[dev,perf,safetensors] + pyyaml...
+        "%VENV_PY%" -m pip install -e ".\services\ai-runtime[dev,perf,safetensors]" pyyaml
+    ) else (
+        echo [INFO] Installing ycw-ai-runtime[dev,perf] + pyyaml...
+        "%VENV_PY%" -m pip install -e ".\services\ai-runtime[dev,perf]" pyyaml
+    )
 )
 if errorlevel 1 (
     echo [ERROR] Failed to install Python AI Sidecar dependencies.

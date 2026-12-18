@@ -55,6 +55,8 @@ interface PendingChatHandler {
   correlationId: string;
   callbacks: ChatGatewayCallbacks;
   confirmedIds: Set<string>;
+  startedAt: number;
+  firstDeltaLogged: boolean;
   resolve: (result: ChatGatewayResult) => void;
   reject: (err: Error) => void;
   cleanupAbort?: () => void;
@@ -139,6 +141,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
   }
 
   private async spawnAndHandshake(): Promise<void> {
+    const bootStart = performance.now();
     const spec = this.resolvedSpec || (await resolvePythonRuntimeSpec());
     if (!spec) {
       throw new SidecarGatewayError(
@@ -148,6 +151,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
       );
     }
     this.resolvedSpec = spec;
+    const resolveMs = performance.now() - bootStart;
 
     // Guard rapid crash-restart spin loops
     const sinceLast = Date.now() - this.lastRestartAt;
@@ -228,6 +232,7 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
       }
     });
 
+    const hsStart = performance.now();
     const hsId = `hs_${crypto.randomUUID()}`;
     const hsAck = await this.rpcCall<{ capabilities?: string[] }>(
       "handshake",
@@ -244,10 +249,18 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
     this.negotiatedCapabilities = new Set(
       Array.isArray(hsAck?.capabilities) ? hsAck.capabilities : [],
     );
+    const totalBootMs = performance.now() - bootStart;
+    const handshakeMs = performance.now() - hsStart;
     logger.info("sidecar_handshake_ok", {
-      meta: {
+      durationMs: totalBootMs,
+      output: {
         pythonVersion: spec.version,
         pid: proc.pid,
+        resolveMs: Math.round(resolveMs),
+        handshakeMs: Math.round(handshakeMs),
+        capabilitiesCount: this.negotiatedCapabilities.size,
+      },
+      meta: {
         capabilities: Array.from(this.negotiatedCapabilities),
       },
     });
@@ -282,7 +295,26 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
     if (frame.type === "chat_delta") {
       const chat = this.pendingChats.get(reqId);
       if (chat) {
-        chat.callbacks.onDelta?.(frame.payload as ChatTurnDelta);
+        const delta = frame.payload as ChatTurnDelta;
+        if (
+          !chat.firstDeltaLogged &&
+          delta.kind === "text_delta" &&
+          typeof delta.text === "string" &&
+          delta.text.length > 0
+        ) {
+          chat.firstDeltaLogged = true;
+          logger.info("sidecar_first_token", {
+            system: "TS-ControlPlane",
+            correlationId: chat.correlationId,
+            requestId: reqId,
+            durationMs: performance.now() - chat.startedAt,
+            output: {
+              ttftMs: Math.round(performance.now() - chat.startedAt),
+              firstChunkChars: delta.text.length,
+            },
+          });
+        }
+        chat.callbacks.onDelta?.(delta);
       }
       return;
     }
@@ -371,9 +403,39 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
     };
     const isConfirmed =
       Boolean(payload.confirmed) || chat.confirmedIds.has(call.callId);
+    const toolStartedAt = performance.now();
+
+    logger.info("tool_mediation_started", {
+      system: "TS-ControlPlane",
+      service: "ToolExecutor",
+      correlationId: chat.correlationId,
+      requestId,
+      input: {
+        tool: call.name,
+        callId: call.callId,
+        confirmed: isConfirmed,
+      },
+    });
 
     try {
       const result = await chat.callbacks.onToolCall(call, isConfirmed);
+      const toolDurationMs = performance.now() - toolStartedAt;
+      logger.info("tool_mediation_completed", {
+        system: "TS-ControlPlane",
+        service: "ToolExecutor",
+        correlationId: chat.correlationId,
+        requestId,
+        durationMs: toolDurationMs,
+        elapsedMs: toolStartedAt
+          ? performance.now() - chat.startedAt
+          : undefined,
+        output: {
+          tool: call.name,
+          toolId: result.toolId,
+          success: result.success,
+          ...(result.error ? { errorCode: result.error.code } : {}),
+        },
+      });
       this.sendFrame(
         this.buildEnvelope("tool_call_result", requestId, chat.correlationId, {
           callId: call.callId,
@@ -385,6 +447,17 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
         }),
       );
     } catch (err: any) {
+      logger.warn("tool_mediation_failed", {
+        system: "TS-ControlPlane",
+        service: "ToolExecutor",
+        correlationId: chat.correlationId,
+        requestId,
+        durationMs: performance.now() - toolStartedAt,
+        output: {
+          tool: call.name,
+          error: err?.message || "TypeScript tool execution failed",
+        },
+      });
       this.sendFrame(
         this.buildEnvelope("tool_call_result", requestId, chat.correlationId, {
           callId: call.callId,
@@ -564,6 +637,8 @@ export class PythonSidecarGateway implements AIRuntimeGateway {
         correlationId: input.correlationId,
         callbacks,
         confirmedIds: new Set(input.confirmedToolCallIds || []),
+        startedAt: performance.now(),
+        firstDeltaLogged: false,
         resolve,
         reject,
         cleanupAbort: () => {

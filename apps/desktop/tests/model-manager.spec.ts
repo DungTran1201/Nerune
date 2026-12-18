@@ -710,7 +710,13 @@ describe("Model Manager: Hardware Evaluation, Local Qwen3 Gate, Parameters & Fal
           makeSyntheticGgufResponse(new TextEncoder().encode("GGUF_TELEMETRY")),
       );
       await localMgr.startDownload("qwen3-0.6b");
-      await new Promise((r) => setTimeout(r, 60));
+      for (
+        let i = 0;
+        i < 40 && !localMgr.getReadyModelPath("qwen3-0.6b");
+        i++
+      ) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
 
       const monitor = new LocalResourceMonitorService(
         evaluator,

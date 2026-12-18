@@ -308,6 +308,7 @@ export class LearningJobScheduler {
       await this.executeDocumentJob(job);
       return;
     }
+    const jobStartMs = performance.now();
     try {
       const parsed = JSON.parse(job.payloadJson || "{}") as {
         userUtterance?: string;
@@ -360,6 +361,7 @@ export class LearningJobScheduler {
         llmConfig: resolvedLlmConfig,
       };
 
+      const routeStartMs = performance.now();
       let routed: MemoryRouteResultPayload;
       if (this.runtimeGateway?.routeMemoryTurn) {
         try {
@@ -376,6 +378,7 @@ export class LearningJobScheduler {
       } else {
         routed = localDet;
       }
+      const routeMs = performance.now() - routeStartMs;
 
       if (this.stopping) {
         this.jobRepo.releaseJobToPending(job.id);
@@ -417,7 +420,9 @@ export class LearningJobScheduler {
         return;
       }
 
+      let integrateMs = 0;
       if (routed.decision === "changeset" && routed.changeSet) {
+        const integrateStartMs = performance.now();
         this.integration.integrateChangeSet(
           job.userId,
           {
@@ -432,9 +437,21 @@ export class LearningJobScheduler {
             sourceUtterance: parsed.userUtterance || "",
           },
         );
+        integrateMs = performance.now() - integrateStartMs;
       }
 
       this.jobRepo.markJobCompleted(job.id);
+      logger.info("learning_job_completed", {
+        service: "MemoryEngine.LearningScheduler",
+        durationMs: performance.now() - jobStartMs,
+        output: {
+          jobId: job.id,
+          decision: routed.decision,
+          claimOps: routed.changeSet?.claimOps.length ?? 0,
+          routeMs: Math.round(routeMs),
+          integrateMs: Math.round(integrateMs),
+        },
+      });
     } catch (err: any) {
       const msg = String(err?.message || "Learning job failed");
       const delaySec = Math.min(300, Math.pow(2, job.attempts) * 5);

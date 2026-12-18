@@ -524,6 +524,39 @@ export function createManagedServer(
     );
     const pathname = url.pathname;
     const method = req.method || "GET";
+    const reqStartMs = performance.now();
+
+    const isQuietPollingRoute =
+      method === "GET" &&
+      (pathname === "/health" ||
+        pathname.startsWith("/assets/") ||
+        pathname === "/api/v1/runtime/telemetry" ||
+        pathname === "/api/v1/models/local/telemetry" ||
+        pathname === "/api/v1/vision/dashboard" ||
+        pathname === "/api/v1/models/usage");
+
+    res.on("finish", () => {
+      const durationMs = performance.now() - reqStartMs;
+      const shouldLog =
+        process.env.YCW_LOG_POLLING === "1" ||
+        !isQuietPollingRoute ||
+        res.statusCode >= 400 ||
+        durationMs >= 250;
+      if (!shouldLog) return;
+      const level =
+        res.statusCode >= 500
+          ? "error"
+          : res.statusCode >= 400
+            ? "warn"
+            : "info";
+      logger.log(level, "http_request_completed", {
+        service: "HTTPServer",
+        correlationId,
+        durationMs,
+        input: { method, pathname },
+        output: { status: res.statusCode },
+      });
+    });
 
     const baseCtx: HttpRequestContext = {
       req,
